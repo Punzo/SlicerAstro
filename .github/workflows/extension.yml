@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [master, update-slicer-5.13]
+    branches: [main, master]
     paths-ignore: ["docs/**", "**.md"]
 
 concurrency:
