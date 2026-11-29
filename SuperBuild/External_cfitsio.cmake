@@ -80,6 +80,8 @@ if((NOT DEFINED CFITSIO_INCLUDE_DIR OR NOT DEFINED CFITSIO_LIBRARY_DIR)
 
   set(CFITSIO_INCLUDE_DIR ${EP_INSTALL_DIR}/include)
   set(CFITSIO_LIBRARY_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_LIB_DIR})
+  # the DLL on Windows (installed by SlicerAstro)
+  set(CFITSIO_RUNTIME_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_BIN_DIR})
 
 else()
   ExternalProject_Add_Empty(${proj} DEPENDS ${${proj}_DEPENDS})
@@ -92,6 +94,7 @@ mark_as_superbuild(
   VARS
     CFITSIO_INCLUDE_DIR:PATH
     CFITSIO_LIBRARY_DIR:PATH
+    CFITSIO_RUNTIME_DIR:PATH
   )
 
 ExternalProject_Message(${proj} "CFITSIO_INCLUDE_DIR:${CFITSIO_INCLUDE_DIR}")

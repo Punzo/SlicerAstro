@@ -79,6 +79,8 @@ if((NOT DEFINED BBAROLO_INCLUDE_DIR OR NOT DEFINED BBAROLO_LIBRARY_DIR)
 
   set(BBAROLO_INCLUDE_DIR ${EP_SOURCE_DIR}/src)
   set(BBAROLO_LIBRARY_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_LIB_DIR})
+  # the DLL on Windows (installed by SlicerAstro)
+  set(BBAROLO_RUNTIME_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_BIN_DIR})
 
 else()
   ExternalProject_Add_Empty(${proj} DEPENDS ${${proj}_DEPENDS})
@@ -91,6 +93,7 @@ mark_as_superbuild(
   VARS
     BBAROLO_INCLUDE_DIR:PATH
     BBAROLO_LIBRARY_DIR:PATH
+    BBAROLO_RUNTIME_DIR:PATH
   )
 
 ExternalProject_Message(${proj} "BBAROLO_INCLUDE_DIR:${BBAROLO_INCLUDE_DIR}")

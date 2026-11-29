@@ -69,6 +69,8 @@ if((NOT DEFINED FFTW3_INCLUDE_DIR OR NOT DEFINED FFTW3_LIBRARY_DIR)
 
   set(FFTW3_INCLUDE_DIR ${EP_INSTALL_DIR}/include)
   set(FFTW3_LIBRARY_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_LIB_DIR})
+  # the DLL on Windows (installed by SlicerAstro)
+  set(FFTW3_RUNTIME_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_BIN_DIR})
 
 else()
   ExternalProject_Add_Empty(${proj} DEPENDS ${${proj}_DEPENDS})
@@ -81,6 +83,7 @@ mark_as_superbuild(
   VARS
     FFTW3_INCLUDE_DIR:PATH
     FFTW3_LIBRARY_DIR:PATH
+    FFTW3_RUNTIME_DIR:PATH
   )
 
 ExternalProject_Message(${proj} "FFTW3_INCLUDE_DIR:${FFTW3_INCLUDE_DIR}")

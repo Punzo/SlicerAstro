@@ -68,6 +68,8 @@ if((NOT DEFINED ERFA_INCLUDE_DIR OR NOT DEFINED ERFA_LIBRARY_DIR)
 
   set(ERFA_INCLUDE_DIR ${EP_INSTALL_DIR}/include)
   set(ERFA_LIBRARY_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_LIB_DIR})
+  # the DLL on Windows (installed by SlicerAstro)
+  set(ERFA_RUNTIME_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_BIN_DIR})
 
 else()
   ExternalProject_Add_Empty(${proj} DEPENDS ${${proj}_DEPENDS})
@@ -80,6 +82,7 @@ mark_as_superbuild(
   VARS
     ERFA_INCLUDE_DIR:PATH
     ERFA_LIBRARY_DIR:PATH
+    ERFA_RUNTIME_DIR:PATH
   )
 
 ExternalProject_Message(${proj} "ERFA_INCLUDE_DIR:${ERFA_INCLUDE_DIR}")

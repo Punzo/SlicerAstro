@@ -71,6 +71,8 @@ if((NOT DEFINED WCSLIB_INCLUDE_DIR OR NOT DEFINED WCSLIB_LIBRARY_DIR)
     ${EP_INSTALL_DIR}/include/wcslib
     )
   set(WCSLIB_LIBRARY_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_LIB_DIR})
+  # the DLL on Windows (installed by SlicerAstro)
+  set(WCSLIB_RUNTIME_DIR ${CMAKE_BINARY_DIR}/${Slicer_THIRDPARTY_BIN_DIR})
 
 else()
   ExternalProject_Add_Empty(${proj} DEPENDS ${${proj}_DEPENDS})
@@ -83,6 +85,7 @@ mark_as_superbuild(
   VARS
     WCSLIB_INCLUDE_DIR:PATH
     WCSLIB_LIBRARY_DIR:PATH
+    WCSLIB_RUNTIME_DIR:PATH
   )
 
 ExternalProject_Message(${proj} "WCSLIB_INCLUDE_DIR:${WCSLIB_INCLUDE_DIR}")
