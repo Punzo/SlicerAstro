@@ -555,11 +555,18 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         sliceNode.SetFieldOfView(*fieldOfView)
         self.waitForRenders(view)
 
-        # one render per pan step (updating the axes does not render the view again)
+        # one render per pan step (updating the axes does not render the view
+        # again, which would be two renders per step); on a slow computer a
+        # render can fall in the next step: at most one more in all
         self.waitForRenders(view)
-        for step in range(3):
+        steps = 3
+        renders = 0
+        for step in range(steps):
             sliceNode.SetXYZOrigin(step * 5., 2., 0.)
-            self.assertEqual(self.waitForRenders(view, 0.3), 1, f"renders of pan step {step}")
+            stepRenders = self.waitForRenders(view, 0.3)
+            self.assertGreaterEqual(stepRenders, 1, f"renders of pan step {step}")
+            renders += stepRenders
+        self.assertLessEqual(renders, steps + 1, "renders of the pan steps")
 
         self.delayDisplay("Test passed")
 

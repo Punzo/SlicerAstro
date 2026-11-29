@@ -2,6 +2,7 @@ import glob
 import json
 import math
 import os
+import time
 
 import numpy as np
 
@@ -71,8 +72,17 @@ class AstroFITSRealDataTestTest(ScriptedLoadableModuleTest):
         if directory and os.path.exists(os.path.join(directory, expected["file"])):
             return os.path.join(directory, expected["file"])
         import SampleData
-        return SampleData.SampleDataLogic().downloadFileIntoCache(
-            expected["url"], expected["file"], checksum="SHA256:" + expected["sha256"])
+        # a few attempts: the release downloads of GitHub fail now and then
+        # (e.g. HTTP 500)
+        attempts = 3
+        for attempt in range(attempts):
+            try:
+                return SampleData.SampleDataLogic().downloadFileIntoCache(
+                    expected["url"], expected["file"], checksum="SHA256:" + expected["sha256"])
+            except ValueError:
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(10 * (attempt + 1))
 
     def test_RealData(self):
         cases = expectedValues()
