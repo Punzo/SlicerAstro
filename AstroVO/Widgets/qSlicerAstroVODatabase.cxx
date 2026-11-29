@@ -60,6 +60,12 @@ class qSlicerAstroVODatabasePrivate
 {
 public:
   QSqlDatabase Database;
+  /// Connection of the model of the results (paged): its unfinished query
+  /// keeps a read snapshot of the database (no other query sees newer data on
+  /// this connection), and a connection with an open snapshot cannot write
+  /// after a worker wrote (SQLITE_BUSY at once, without the busy timeout).
+  /// The writes and the short reads (finished at once) use Database.
+  QSqlDatabase ReadDatabase;
   QString ConnectionName;
   QString Directory;
   QString LastError;
@@ -263,6 +269,17 @@ bool qSlicerAstroVODatabase::open(const QString& directory)
   QSqlQuery pragma(d->Database);
   pragma.exec("PRAGMA journal_mode = WAL");
   pragma.exec("PRAGMA foreign_keys = ON");
+  d->ReadDatabase = QSqlDatabase::addDatabase("QSQLITE", d->ConnectionName + "-read");
+  d->ReadDatabase.setDatabaseName(folder.absoluteFilePath("VO.sqlite"));
+  d->ReadDatabase.setConnectOptions("QSQLITE_BUSY_TIMEOUT=30000");
+  if (!d->ReadDatabase.open())
+    {
+    d->LastError = d->ReadDatabase.lastError().text();
+    this->close();
+    return false;
+    }
+  QSqlQuery readOnly(d->ReadDatabase);
+  readOnly.exec("PRAGMA query_only = 1");
   const int version = d->value("PRAGMA user_version").toInt();
   if (version > SchemaVersion)
     {
@@ -301,9 +318,18 @@ void qSlicerAstroVODatabase::close()
     d->Database.close();
     }
   d->Database = QSqlDatabase();
+  if (d->ReadDatabase.isValid())
+    {
+    d->ReadDatabase.close();
+    }
+  d->ReadDatabase = QSqlDatabase();
   if (QSqlDatabase::contains(d->ConnectionName))
     {
     QSqlDatabase::removeDatabase(d->ConnectionName);
+    }
+  if (QSqlDatabase::contains(d->ConnectionName + "-read"))
+    {
+    QSqlDatabase::removeDatabase(d->ConnectionName + "-read");
     }
   d->Directory.clear();
   if (wasOpen)
@@ -358,7 +384,7 @@ QString qSlicerAstroVODatabase::thumbnailsDirectory() const
 QSqlDatabase qSlicerAstroVODatabase::database() const
 {
   Q_D(const qSlicerAstroVODatabase);
-  return d->Database;
+  return d->ReadDatabase;
 }
 
 //-----------------------------------------------------------------------------
@@ -536,6 +562,15 @@ bool qSlicerAstroVODatabase::removeSearch(int id)
     emit this->filesChanged();
     }
   return removed;
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVODatabase::searches() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT s.*, (SELECT COUNT(*) FROM results r WHERE r.search_id = s.id) AS results "
+    "FROM searches s ORDER BY s.id DESC");
 }
 
 //-----------------------------------------------------------------------------

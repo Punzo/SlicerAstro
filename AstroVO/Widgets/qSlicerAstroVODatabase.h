@@ -66,7 +66,9 @@ public:
   Q_INVOKABLE QString databasePath() const;
   Q_INVOKABLE QString dataDirectory() const;
   Q_INVOKABLE QString thumbnailsDirectory() const;
-  /// The connection (models of the browser)
+  /// The read-only connection of the model of the results (its query stays
+  /// open while it pages through them; one model on it: an open query keeps
+  /// the snapshot of the connection)
   QSqlDatabase database() const;
 
   /// Services (rows of the services table, by name)
@@ -94,6 +96,8 @@ public:
   /// Remove a search with its results, their products and pictures (the
   /// retrieved files stay)
   Q_INVOKABLE bool removeSearch(int id);
+  /// The searches, newest first, with their numbers of results ("results")
+  Q_INVOKABLE QVariantList searches() const;
   /// Number of searches, of results of a search
   Q_INVOKABLE int searchCount() const;
   Q_INVOKABLE int resultCount(int search) const;

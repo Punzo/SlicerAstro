@@ -15,9 +15,11 @@
 ==============================================================================*/
 
 // Qt includes
+#include <QAbstractListModel>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
@@ -45,7 +47,15 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QtMath>
+#include <QStyledItemDelegate>
+#include <QPainterPath>
+#include <QPainter>
+#include <QPaintEvent>
+#include <QMouseEvent>
+#include <QFontMetricsF>
 #include <QPointer>
+#include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -68,7 +78,6 @@
 #include <qSlicerApplication.h>
 #include <qSlicerCoreApplication.h>
 #include <qSlicerCoreIOManager.h>
-#include <qSlicerPythonManager.h>
 
 // MRML includes
 #include <vtkMRMLNode.h>
@@ -131,7 +140,8 @@ QString AngleText(double degrees)
     }
   if (std::fabs(degrees) < 1. / 60.)
     {
-    return Number(degrees * 3600., 3) + "″";
+    // arcseconds with one decimal (e.g. 0.0″ for the position itself)
+    return QString::number(degrees * 3600., 'f', 1).replace('-', QChar(0x2212)) + "″";
     }
   if (std::fabs(degrees) < 1.)
     {
@@ -364,58 +374,78 @@ public:
   }
 };
 
+// roles of the models for the delegates
+const int PixmapRole = Qt::UserRole + 1;
+const int SubtitleRole = Qt::UserRole + 2;
+const int KindRole = Qt::UserRole + 3;
+const int StatusRole = Qt::UserRole + 4;
+const int TitleRole = Qt::UserRole + 5;
+const int FormatRole = Qt::UserRole + 6;
+const int SizeRole = Qt::UserRole + 7;
+const int MutedRole = Qt::UserRole + 8;
+
 //-----------------------------------------------------------------------------
-/// The searches, newest first
-class SearchesModel : public QueryModel
+/// The searches, newest first: a few rows, read at once (no query left open)
+class SearchesModel : public QAbstractListModel
 {
 public:
   explicit SearchesModel(QObject* parent)
-    : QueryModel(parent)
+    : QAbstractListModel(parent)
   {
   }
-  void refresh(const QSqlDatabase& database)
+  QVariantList Rows;
+  void refresh(qSlicerAstroVODatabase* database)
   {
-    if (!database.isOpen())
-      {
-      this->detach();
-      return;
-      }
-    this->setQuery("SELECT s.id, s.target, s.created, s.status, s.spectral, s.product_type, s.radius, "
-                   "(SELECT COUNT(*) FROM results r WHERE r.search_id = s.id) AS results "
-                   "FROM searches s ORDER BY s.id DESC", database);
-    while (this->canFetchMore())
-      {
-      this->fetchMore();
-      }
+    this->beginResetModel();
+    this->Rows = database && database->isOpen() ? database->searches() : QVariantList();
+    this->endResetModel();
   }
-  int columnCount(const QModelIndex& parent = QModelIndex()) const override
+  void clearRows()
   {
-    return parent.isValid() ? 0 : 1;
+    this->beginResetModel();
+    this->Rows.clear();
+    this->endResetModel();
+  }
+  int rowCount(const QModelIndex& parent = QModelIndex()) const override
+  {
+    return parent.isValid() ? 0 : this->Rows.size();
   }
   QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override
   {
-    if (!index.isValid())
+    if (!index.isValid() || index.row() >= this->Rows.size())
       {
       return QVariant();
       }
-    const QSqlRecord record = this->rowRecord(index.row());
+    const QVariantMap record = this->Rows.at(index.row()).toMap();
     if (role == Qt::UserRole)
       {
       return record.value("id");
       }
+    if (role == StatusRole)
+      {
+      return record.value("status");
+      }
+    if (role == TitleRole)
+      {
+      return record.value("target");
+      }
     const QString status = record.value("status").toString();
     const int results = record.value("results").toInt();
     const QDateTime created = QDateTime::fromString(record.value("created").toString(), Qt::ISODate);
-    QString when = created.isValid() ? QLocale().toString(created.toLocalTime(), QLocale::ShortFormat) : QString();
+    const QString when = created.isValid() ? QLocale().toString(created.toLocalTime(), QLocale::ShortFormat) : QString();
+    QString count = status == "running" ? Tr("searching…") :
+                                          (results == 1 ? Tr("1 result") : Tr("%1 results").arg(results));
+    if (status == "failed")
+      {
+      count = Tr("failed");
+      }
     if (role == Qt::DisplayRole)
       {
-      QString second = status == "running" ? Tr("searching...") :
-                                             (results == 1 ? Tr("1 result") : Tr("%1 results").arg(results));
-      if (status == "failed")
-        {
-        second = Tr("failed");
-        }
-      return QString("%1\n%2 · %3").arg(record.value("target").toString(), second, when);
+      return QString("%1\n%2 · %3").arg(record.value("target").toString(), count, when);
+      }
+    if (role == SubtitleRole)
+      {
+      return QString("%1 · %2").arg(count, when);
       }
     if (role == Qt::ToolTipRole)
       {
@@ -481,10 +511,14 @@ public:
       "results.access_estsize", "results.separation", "services.name COLLATE NOCASE", "results.separation"};
     const QString order = QString("%1 %2, results.id").arg(orders[this->SortColumn],
                                                            this->Order == Qt::AscendingOrder ? "ASC" : "DESC");
+    // the open query keeps the snapshot of the connection: finished first,
+    // the new query sees the data written meanwhile
+    this->detach();
     this->setQuery(QString("SELECT results.id, results.obs_collection, results.facility_name, results.instrument_name, "
                            "results.target_name, results.dataproduct_type, results.em_min, results.em_max, "
                            "results.s_resolution, results.access_estsize, results.separation, results.thumbnail, "
-                           "results.calib_level, results.obs_publisher_did, services.name AS service "
+                           "results.calib_level, results.obs_publisher_did, results.thumbnail_kind, "
+                           "services.name AS service "
                            "FROM results JOIN services ON services.id = results.service_id "
                            "WHERE results.search_id = %1 ORDER BY %2").arg(this->Search).arg(order),
                    this->Database->database());
@@ -602,7 +636,7 @@ public:
       }
     const QString collection = record.value("obs_collection").toString();
     const QString target = record.value("target_name").toString();
-    if (role == Qt::DecorationRole && (index.column() == CollectionColumn || index.column() == CardColumn))
+    if (role == PixmapRole)
       {
       const QString path = self->thumbnailFile(id);
       if (path.isEmpty())
@@ -612,7 +646,7 @@ public:
           self->Requested.insert(id);
           self->ThumbnailNeeded(id);
           }
-        return qSlicerAstroTheme::instance()->icon("telescope", "subtle");
+        return QPixmap();
         }
       QPixmap pixmap;
       const QString key = QString("astrovo:%1").arg(path);
@@ -621,12 +655,28 @@ public:
         pixmap.load(path);
         if (!pixmap.isNull())
           {
-          pixmap = pixmap.scaled(160, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+          pixmap = pixmap.scaled(400, 400, Qt::KeepAspectRatio, Qt::SmoothTransformation);
           QPixmapCache::insert(key, pixmap);
           }
         }
-      return pixmap.isNull() ? QVariant(qSlicerAstroTheme::instance()->icon("telescope", "subtle")) :
-                               QVariant(QIcon(pixmap));
+      return pixmap;
+      }
+    if (role == SubtitleRole)
+      {
+      QStringList parts;
+      if (!target.isEmpty())
+        {
+        parts << target;
+        }
+      if (!telescope.isEmpty())
+        {
+        parts << telescope;
+        }
+      return parts.join(" · ");
+      }
+    if (role == KindRole)
+      {
+      return record.value("thumbnail_kind");
       }
     if (role == Qt::ToolTipRole)
       {
@@ -689,6 +739,579 @@ public:
       }
   }
 };
+
+//-----------------------------------------------------------------------------
+QColor Token(const char* name)
+{
+  return qSlicerAstroTheme::instance()->color(name);
+}
+
+QFont ThemeFont(const char* role, int pixelSize = 0, QFont::Weight weight = QFont::Normal)
+{
+  QFont font = qSlicerAstroTheme::instance()->font(role);
+  if (pixelSize > 0)
+    {
+    font.setPixelSize(pixelSize);
+    }
+  if (weight != QFont::Normal)
+    {
+    font.setWeight(weight);
+    }
+  return font;
+}
+
+/// A picture filling a rounded rectangle (cropped to its shape), or the
+/// telescope icon while there is none
+void DrawPicture(QPainter* painter, const QRectF& rect, const QPixmap& pixmap, double radius)
+{
+  QPainterPath path;
+  path.addRoundedRect(rect, radius, radius);
+  painter->save();
+  painter->setClipPath(path);
+  painter->fillPath(path, Token("view"));
+  if (!pixmap.isNull())
+    {
+    const qreal ratio = painter->device() ? painter->device()->devicePixelRatioF() : 1.;
+    const QSize size(qCeil(rect.width() * ratio), qCeil(rect.height() * ratio));
+    const QString key = QString("astrovo-fill:%1:%2x%3").arg(pixmap.cacheKey()).arg(size.width()).arg(size.height());
+    QPixmap filled;
+    if (!QPixmapCache::find(key, &filled))
+      {
+      filled = pixmap.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+      QPixmapCache::insert(key, filled);
+      }
+    const QPointF origin(rect.center().x() - filled.width() / ratio / 2., rect.center().y() - filled.height() / ratio / 2.);
+    filled.setDevicePixelRatio(ratio);
+    painter->drawPixmap(origin, filled);
+    }
+  else
+    {
+    const double side = std::min(rect.width(), rect.height()) * 0.38;
+    const QRectF iconRect(rect.center().x() - side / 2., rect.center().y() - side / 2., side, side);
+    qSlicerAstroTheme::instance()->icon("telescope", "subtle").paint(painter, iconRect.toRect());
+    }
+  painter->restore();
+  painter->setPen(QPen(Token("line"), 1.));
+  painter->setBrush(Qt::NoBrush);
+  painter->drawPath(path);
+}
+
+/// A rounded label (chip) at a point; returns its width
+double DrawChip(QPainter* painter, const QPointF& origin, const QString& text, const QFont& font,
+                const QColor& foreground, const QColor& background, const QColor& border = QColor())
+{
+  const QFontMetricsF metrics(font);
+  const double height = metrics.height() + 4.;
+  const QRectF chip(origin.x(), origin.y(), metrics.horizontalAdvance(text) + 12., height);
+  QPainterPath path;
+  path.addRoundedRect(chip, height / 2., height / 2.);
+  painter->fillPath(path, background);
+  if (border.isValid())
+    {
+    painter->setPen(QPen(border, 1.));
+    painter->drawPath(path);
+    }
+  painter->setFont(font);
+  painter->setPen(foreground);
+  painter->drawText(chip, Qt::AlignCenter, text);
+  return chip.width();
+}
+
+/// A rounded label (chip) as a widget, in the colour of a token
+QLabel* ChipLabel(const QString& text, const char* token, QWidget* parent)
+{
+  QLabel* label = new QLabel(text, parent);
+  const QColor colour = qSlicerAstroTheme::instance()->color(token);
+  QColor tint = colour;
+  tint.setAlpha(38);
+  label->setStyleSheet(QString("QLabel { color: %1; background: rgba(%2, %3, %4, %5); border-radius: 9px; "
+                               "padding: 2px 9px; font-size: 11px; font-weight: 600; }")
+                         .arg(colour.name()).arg(tint.red()).arg(tint.green()).arg(tint.blue()).arg(tint.alpha()));
+  return label;
+}
+
+QString Elided(const QString& text, const QFont& font, double width)
+{
+  return QFontMetricsF(font).elidedText(text, Qt::ElideRight, width);
+}
+
+/// Background and border of an item: selected, under the mouse, or at rest
+void DrawItem(QPainter* painter, const QRectF& rect, double radius, const QStyleOptionViewItem& option,
+              bool restFill = true)
+{
+  const bool selected = option.state & QStyle::State_Selected;
+  const bool hover = option.state & QStyle::State_MouseOver;
+  QPainterPath path;
+  path.addRoundedRect(rect, radius, radius);
+  if (selected)
+    {
+    painter->fillPath(path, Token("raised"));
+    painter->setPen(QPen(Token("accent"), 1.6));
+    painter->drawPath(path);
+    }
+  else if (hover)
+    {
+    painter->fillPath(path, Token("hover"));
+    painter->setPen(QPen(Token("line-strong"), 1.));
+    painter->drawPath(path);
+    }
+  else if (restFill)
+    {
+    painter->fillPath(path, Token("panel"));
+    painter->setPen(QPen(Token("line"), 1.));
+    painter->drawPath(path);
+    }
+}
+
+//-----------------------------------------------------------------------------
+/// Results as cards: the picture (rounded), the archive on it, the
+/// collection, the target and telescope, the type, spectral range and size
+class CardDelegate : public QStyledItemDelegate
+{
+public:
+  explicit CardDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  static QSize cardSize() { return QSize(204, 252); }
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return cardSize(); }
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    const QRectF card = QRectF(option.rect).adjusted(6., 6., -6., -6.);
+    DrawItem(painter, card, 14., option);
+    const QRectF picture(card.left() + 8., card.top() + 8., card.width() - 16., 142.);
+    DrawPicture(painter, picture, index.data(PixmapRole).value<QPixmap>(), 10.);
+    // the archive on the picture; "sky" when the picture is the sky at the position
+    const QFont small = ThemeFont("label", 10, QFont::DemiBold);
+    QColor shade(0, 0, 0, 150);
+    const QString archive = index.sibling(index.row(), ResultsModel::ArchiveColumn).data().toString();
+    DrawChip(painter, QPointF(picture.left() + 7., picture.top() + 7.), archive, small, QColor(255, 255, 255), shade);
+    if (index.data(KindRole).toString() == "sky")
+      {
+      const QFontMetricsF metrics(small);
+      const QString sky = Tr("sky");
+      DrawChip(painter, QPointF(picture.right() - metrics.horizontalAdvance(sky) - 19., picture.bottom() - metrics.height() - 11.),
+               sky, small, QColor(255, 255, 255, 220), shade);
+      }
+    // texts
+    const double left = card.left() + 12.;
+    const double width = card.width() - 24.;
+    double y = picture.bottom() + 9.;
+    const QFont title = ThemeFont("body", 13, QFont::DemiBold);
+    painter->setFont(title);
+    painter->setPen(Token("text"));
+    const double titleHeight = QFontMetricsF(title).height();
+    painter->drawText(QRectF(left, y, width, titleHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.sibling(index.row(), ResultsModel::CollectionColumn).data().toString(), title, width));
+    y += titleHeight + 1.;
+    const QFont subtitle = ThemeFont("label", 12);
+    painter->setFont(subtitle);
+    painter->setPen(Token("muted"));
+    const double subtitleHeight = QFontMetricsF(subtitle).height();
+    painter->drawText(QRectF(left, y, width, subtitleHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.data(SubtitleRole).toString(), subtitle, width));
+    y += subtitleHeight + 7.;
+    // type chip, then the spectral range and the size
+    const QFont chip = ThemeFont("monoSmall", 10);
+    const QString type = index.sibling(index.row(), ResultsModel::TypeColumn).data().toString();
+    double x = left;
+    if (!type.isEmpty())
+      {
+      QColor tint = Token("accent");
+      tint.setAlpha(40);
+      x += DrawChip(painter, QPointF(x, y), type, chip, Token("accent"), tint) + 6.;
+      }
+    QStringList facts;
+    const QString spectral = index.sibling(index.row(), ResultsModel::SpectralColumn).data().toString();
+    if (!spectral.isEmpty())
+      {
+      facts << spectral;
+      }
+    const QString size = index.sibling(index.row(), ResultsModel::SizeColumn).data().toString();
+    if (!size.isEmpty())
+      {
+      facts << size;
+      }
+    painter->setFont(chip);
+    painter->setPen(Token("subtle"));
+    painter->drawText(QRectF(x, y, card.right() - 12. - x, QFontMetricsF(chip).height() + 4.),
+                      Qt::AlignLeft | Qt::AlignVCenter, Elided(facts.join(" · "), chip, card.right() - 12. - x));
+    painter->restore();
+  }
+};
+
+//-----------------------------------------------------------------------------
+/// Columns of the rows of the list (right of the picture and the titles);
+/// the narrow lists drop the last ones
+struct RowColumn
+{
+  int Column;
+  double Width;
+};
+
+QVector<RowColumn> RowColumns(double width)
+{
+  QVector<RowColumn> columns;
+  columns << RowColumn{ResultsModel::TypeColumn, 74.} << RowColumn{ResultsModel::SpectralColumn, 176.};
+  if (width > 760.)
+    {
+    columns << RowColumn{ResultsModel::ResolutionColumn, 76.};
+    }
+  if (width > 640.)
+    {
+    columns << RowColumn{ResultsModel::SizeColumn, 72.};
+    }
+  columns << RowColumn{ResultsModel::DistanceColumn, 72.};
+  if (width > 860.)
+    {
+    columns << RowColumn{ResultsModel::ArchiveColumn, 70.};
+    }
+  return columns;
+}
+
+const double RowPicture = 46.;
+const double RowMargin = 6.;
+
+/// x of each column of a row of the given width (the first: the titles)
+QVector<QPair<int, QRectF>> RowLayout(const QRectF& row)
+{
+  QVector<QPair<int, QRectF>> layout;
+  const QVector<RowColumn> columns = RowColumns(row.width());
+  double right = row.right() - 14.;
+  QVector<QPair<int, QRectF>> reversed;
+  for (int index = columns.size() - 1; index >= 0; --index)
+    {
+    const double left = right - columns[index].Width;
+    reversed << qMakePair(columns[index].Column, QRectF(left, row.top(), columns[index].Width, row.height()));
+    right = left - 10.;
+    }
+  const double titleLeft = row.left() + 10. + RowPicture + 12.;
+  layout << qMakePair(static_cast<int>(ResultsModel::CollectionColumn),
+                      QRectF(titleLeft, row.top(), std::max(40., right - titleLeft), row.height()));
+  for (int index = reversed.size() - 1; index >= 0; --index)
+    {
+    layout << reversed[index];
+    }
+  return layout;
+}
+
+/// Results as a list: rounded rows with the picture, the collection with the
+/// target and telescope, and the columns
+class RowDelegate : public QStyledItemDelegate
+{
+public:
+  explicit RowDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+  {
+    return QSize(option.rect.width(), static_cast<int>(RowPicture + 2. * RowMargin + 10.));
+  }
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    const QRectF row = QRectF(option.rect).adjusted(4., 3., -4., -3.);
+    DrawItem(painter, row, 12., option);
+    const QRectF picture(row.left() + 10., row.center().y() - RowPicture / 2., RowPicture, RowPicture);
+    DrawPicture(painter, picture, index.data(PixmapRole).value<QPixmap>(), 9.);
+    const QVector<QPair<int, QRectF>> layout = RowLayout(row);
+    const QFont title = ThemeFont("body", 13, QFont::DemiBold);
+    const QFont subtitle = ThemeFont("label", 12);
+    const QFont value = ThemeFont("mono", 12);
+    for (const QPair<int, QRectF>& cell : layout)
+      {
+      const QRectF rect = cell.second;
+      if (cell.first == ResultsModel::CollectionColumn)
+        {
+        const double titleHeight = QFontMetricsF(title).height();
+        const double subtitleHeight = QFontMetricsF(subtitle).height();
+        const double top = rect.center().y() - (titleHeight + subtitleHeight + 2.) / 2.;
+        painter->setFont(title);
+        painter->setPen(Token("text"));
+        painter->drawText(QRectF(rect.left(), top, rect.width(), titleHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                          Elided(index.sibling(index.row(), ResultsModel::CollectionColumn).data().toString(), title,
+                                 rect.width()));
+        painter->setFont(subtitle);
+        painter->setPen(Token("muted"));
+        painter->drawText(QRectF(rect.left(), top + titleHeight + 2., rect.width(), subtitleHeight),
+                          Qt::AlignLeft | Qt::AlignVCenter, Elided(index.data(SubtitleRole).toString(), subtitle,
+                                                                   rect.width()));
+        continue;
+        }
+      const QString text = index.sibling(index.row(), cell.first).data().toString();
+      if (text.isEmpty())
+        {
+        continue;
+        }
+      if (cell.first == ResultsModel::TypeColumn)
+        {
+        const QFont chip = ThemeFont("monoSmall", 10);
+        QColor tint = Token("accent");
+        tint.setAlpha(40);
+        const double height = QFontMetricsF(chip).height() + 4.;
+        DrawChip(painter, QPointF(rect.left(), rect.center().y() - height / 2.), Elided(text, chip, rect.width() - 12.),
+                 chip, Token("accent"), tint);
+        continue;
+        }
+      painter->setFont(value);
+      painter->setPen(cell.first == ResultsModel::SpectralColumn ? Token("text") : Token("muted"));
+      const Qt::Alignment alignment = cell.first == ResultsModel::SpectralColumn ||
+                                      cell.first == ResultsModel::ArchiveColumn ? Qt::AlignLeft : Qt::AlignRight;
+      painter->drawText(rect, alignment | Qt::AlignVCenter, Elided(text, value, rect.width()));
+      }
+    painter->restore();
+  }
+};
+
+//-----------------------------------------------------------------------------
+/// Header of the list: the names of the columns of the rows; a click sorts
+/// by a column (again: the other order)
+class ResultsHeader : public QWidget
+{
+public:
+  ResultsHeader(QListView* list, ResultsModel* model, QWidget* parent)
+    : QWidget(parent)
+    , List(list)
+    , Model(model)
+  {
+    this->setObjectName("AstroVOResultsHeader");
+    this->setFixedHeight(26);
+    this->setCursor(Qt::PointingHandCursor);
+    this->setToolTip(Tr("Sort the results: click a column (again: the other order)."));
+    list->viewport()->installEventFilter(this);
+  }
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() == QEvent::Resize)
+      {
+      this->update();
+      }
+    return QWidget::eventFilter(watched, event);
+  }
+  QVector<QPair<int, QRectF>> cells() const
+  {
+    // the rows: the width of the viewport of the list, at its left
+    const int offset = this->List->viewport()->mapTo(this->parentWidget(), QPoint(0, 0)).x() -
+                       this->mapTo(this->parentWidget(), QPoint(0, 0)).x();
+    QVector<QPair<int, QRectF>> layout = RowLayout(QRectF(offset + 4., 0., this->List->viewport()->width() - 8.,
+                                                          this->height()));
+    // the titles from the picture
+    layout[0].second.setLeft(offset + 14.);
+    return layout;
+  }
+  void paintEvent(QPaintEvent*) override
+  {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QFont font = ThemeFont("overline", 10, QFont::Bold);
+    painter.setFont(font);
+    const QVector<QPair<int, QRectF>> layout = this->cells();
+    for (const QPair<int, QRectF>& cell : layout)
+      {
+      const bool sorted = cell.first == this->Model->SortColumn ||
+                          (cell.first == ResultsModel::CollectionColumn &&
+                           this->Model->SortColumn == ResultsModel::CollectionColumn);
+      QString text = this->Model->headerData(cell.first, Qt::Horizontal).toString().toUpper();
+      if (sorted)
+        {
+        text += this->Model->Order == Qt::AscendingOrder ? QString(" ↑") : QString(" ↓");
+        }
+      painter.setPen(sorted ? Token("accent") : Token("subtle"));
+      const bool right = cell.first == ResultsModel::ResolutionColumn || cell.first == ResultsModel::SizeColumn ||
+                         cell.first == ResultsModel::DistanceColumn;
+      painter.drawText(cell.second, (right ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
+                       Elided(text, font, cell.second.width()));
+      }
+  }
+  void mousePressEvent(QMouseEvent* event) override
+  {
+    const QVector<QPair<int, QRectF>> layout = this->cells();
+    for (const QPair<int, QRectF>& cell : layout)
+      {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      const QPointF point = event->position();
+#else
+      const QPointF point = event->localPos();
+#endif
+      if (cell.second.adjusted(-5., 0., 5., 0.).contains(point))
+        {
+        const Qt::SortOrder order = cell.first == this->Model->SortColumn && this->Model->Order == Qt::AscendingOrder ?
+                                      Qt::DescendingOrder : Qt::AscendingOrder;
+        this->Model->sort(cell.first, order);
+        this->update();
+        return;
+        }
+      }
+  }
+
+  QListView* List;
+  ResultsModel* Model;
+};
+
+//-----------------------------------------------------------------------------
+/// The searches: rounded entries with the target, the number of results and
+/// the date, and a dot of the state (searching, done, failed)
+class SearchDelegate : public QStyledItemDelegate
+{
+public:
+  explicit SearchDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+  {
+    return QSize(option.rect.width(), 58);
+  }
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF entry = QRectF(option.rect).adjusted(2., 3., -2., -3.);
+    DrawItem(painter, entry, 12., option);
+    const QString status = index.data(StatusRole).toString();
+    QColor dot = Token("ok");
+    if (status == "running")
+      {
+      dot = Token("accent");
+      }
+    else if (status == "failed")
+      {
+      dot = Token("err");
+      }
+    else if (status == "cancelled")
+      {
+      dot = Token("subtle");
+      }
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(dot);
+    painter->drawEllipse(QPointF(entry.left() + 15., entry.top() + 18.), 4., 4.);
+    const double left = entry.left() + 28.;
+    const double width = entry.width() - 38.;
+    const QFont title = ThemeFont("body", 13, QFont::DemiBold);
+    const QFont subtitle = ThemeFont("label", 11);
+    painter->setFont(title);
+    painter->setPen(Token("text"));
+    painter->drawText(QRectF(left, entry.top() + 8., width, 20.), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.data(TitleRole).toString(), title, width));
+    painter->setFont(subtitle);
+    painter->setPen(Token("muted"));
+    painter->drawText(QRectF(left, entry.top() + 28., width, 18.), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.data(SubtitleRole).toString(), subtitle, width));
+    painter->restore();
+  }
+};
+
+//-----------------------------------------------------------------------------
+/// Products and retrieved files: rounded rows with an icon on a rounded tile,
+/// a name with a line under it, a format chip and a size
+class EntryDelegate : public QStyledItemDelegate
+{
+public:
+  explicit EntryDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+  {
+    return QSize(option.rect.width(), 52);
+  }
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF entry = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+    DrawItem(painter, entry, 11., option);
+    const bool muted = index.data(MutedRole).toBool();
+    // icon on a rounded tile
+    const QRectF tile(entry.left() + 8., entry.center().y() - 15., 30., 30.);
+    QPainterPath tilePath;
+    tilePath.addRoundedRect(tile, 8., 8.);
+    painter->fillPath(tilePath, Token("view"));
+    const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
+    icon.paint(painter, tile.adjusted(6., 6., -6., -6.).toRect());
+    // format chip and size on the right
+    double right = entry.right() - 10.;
+    const QFont mono = ThemeFont("monoSmall", 11);
+    const QString size = index.data(SizeRole).toString();
+    if (!size.isEmpty())
+      {
+      const double width = QFontMetricsF(mono).horizontalAdvance(size);
+      painter->setFont(mono);
+      painter->setPen(Token("muted"));
+      painter->drawText(QRectF(right - width, entry.top(), width, entry.height()), Qt::AlignRight | Qt::AlignVCenter, size);
+      right -= width + 8.;
+      }
+    const QString format = index.data(FormatRole).toString();
+    if (!format.isEmpty())
+      {
+      const QFont chip = ThemeFont("monoSmall", 10);
+      const double width = QFontMetricsF(chip).horizontalAdvance(format) + 12.;
+      const double height = QFontMetricsF(chip).height() + 4.;
+      QColor tint = Token("data");
+      tint.setAlpha(36);
+      DrawChip(painter, QPointF(right - width, entry.center().y() - height / 2.), format, chip, Token("data"), tint);
+      right -= width + 8.;
+      }
+    // name and the line under it
+    const double left = tile.right() + 10.;
+    const double width = std::max(20., right - left);
+    const QFont title = ThemeFont("body", 13, QFont::DemiBold);
+    const QFont subtitle = ThemeFont("label", 11);
+    painter->setFont(title);
+    painter->setPen(muted ? Token("subtle") : Token("text"));
+    painter->drawText(QRectF(left, entry.top() + 7., width, 19.), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.data(Qt::DisplayRole).toString(), title, width));
+    painter->setFont(subtitle);
+    painter->setPen(Token(muted ? "subtle" : "muted"));
+    painter->drawText(QRectF(left, entry.top() + 26., width, 17.), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(index.data(SubtitleRole).toString(), subtitle, width));
+    painter->restore();
+  }
+};
+
+/// A list of rounded items: no frame, no background of its own (the items
+/// are drawn by a delegate), the items under the mouse highlighted
+void StyleItemView(QListView* view)
+{
+  view->setFrameShape(QFrame::NoFrame);
+  view->setMouseTracking(true);
+  view->viewport()->setAttribute(Qt::WA_Hover, true);
+  view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  view->setSelectionMode(QAbstractItemView::SingleSelection);
+  view->setStyleSheet("QListView { background: transparent; border: none; outline: 0; }");
+  view->viewport()->setAutoFillBackground(false);
+}
+
+/// A picture with rounded corners (the details of a result), with a caption
+/// on it
+QPixmap RoundedPixmap(const QPixmap& pixmap, const QSize& size, double radius, qreal ratio,
+                      const QString& caption = QString())
+{
+  QPixmap rounded(size * ratio);
+  rounded.setDevicePixelRatio(ratio);
+  rounded.fill(Qt::transparent);
+  QPainter painter(&rounded);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform);
+  DrawPicture(&painter, QRectF(0.5, 0.5, size.width() - 1., size.height() - 1.), pixmap, radius);
+  if (!caption.isEmpty())
+    {
+    const QFont font = ThemeFont("label", 11, QFont::DemiBold);
+    const double height = QFontMetricsF(font).height() + 4.;
+    DrawChip(&painter, QPointF(10., size.height() - height - 10.), caption, font, QColor(255, 255, 255),
+             QColor(0, 0, 0, 160));
+    }
+  return rounded;
+}
+
 } // end of anonymous namespace
 
 //-----------------------------------------------------------------------------
@@ -756,9 +1379,11 @@ public:
   QLabel* SearchTitle{nullptr};
   QLabel* SearchStatus{nullptr};
   QStackedWidget* ResultsStack{nullptr};
-  QTableView* ResultsTable{nullptr};
+  QListView* ResultsList{nullptr};
+  QWidget* ResultsHeaderWidget{nullptr};
+  QWidget* ResultsListPage{nullptr};
   QListView* ResultsCards{nullptr};
-  QToolButton* TableButton{nullptr};
+  QToolButton* ListButton{nullptr};
   QToolButton* CardsButton{nullptr};
 
   // details
@@ -768,8 +1393,11 @@ public:
   QLabel* DetailsPictureNote{nullptr};
   QLabel* DetailsTitle{nullptr};
   QLabel* DetailsFields{nullptr};
+  QLabel* DetailsSubtitle{nullptr};
+  QWidget* DetailsChips{nullptr};
+  QFrame* DetailsCard{nullptr};
   qSlicerAstroMessageWidget* DetailsMessage{nullptr};
-  QTableWidget* ProductsTable{nullptr};
+  QListWidget* ProductsTable{nullptr};
   QPushButton* DownloadButton{nullptr};
   QFrame* CutoutFrame{nullptr};
   qSlicerAstroValueField* CutoutRAField{nullptr};
@@ -781,6 +1409,7 @@ public:
   QString CutoutSpectralUnit;
   QPushButton* CutoutButton{nullptr};
   QListWidget* FilesList{nullptr};
+  QLabel* FilesHeader{nullptr};
   QPushButton* ImportButton{nullptr};
   QPushButton* FolderButton{nullptr};
   QPushButton* RemoveFileButton{nullptr};
@@ -826,7 +1455,7 @@ void qSlicerAstroVOBrowserPrivate::init()
   QObject::connect(this->SearchesTimer, &QTimer::timeout, q, [this]()
     {
     const int current = this->CurrentSearch;
-    this->Searches->refresh(this->Database->database());
+    this->Searches->refresh(this->Database);
     for (int row = 0; row < this->Searches->rowCount(); ++row)
       {
       if (this->Searches->index(row, 0).data(Qt::UserRole).toInt() == current)
@@ -856,9 +1485,9 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->SearchesView = new QListView(history);
   this->SearchesView->setObjectName("AstroVOSearchesView");
   this->SearchesView->setModel(this->Searches);
-  this->SearchesView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  StyleItemView(this->SearchesView);
+  this->SearchesView->setItemDelegate(new SearchDelegate(this->SearchesView));
   this->SearchesView->setContextMenuPolicy(Qt::CustomContextMenu);
-  this->SearchesView->setSpacing(2);
   historyLayout->addWidget(this->SearchesView, 1);
   history->setMinimumWidth(170);
 
@@ -872,17 +1501,17 @@ void qSlicerAstroVOBrowserPrivate::init()
   qSlicerAstroTheme::setLabelRole(this->SearchTitle, "section");
   this->SearchTitle->setObjectName("AstroVOSearchTitle");
   resultsHeader->addWidget(this->SearchTitle, 1);
-  this->TableButton = new QToolButton(results);
-  this->TableButton->setObjectName("AstroVOTableButton");
-  this->TableButton->setIcon(qSlicerAstroTheme::instance()->icon("table", "text"));
-  this->TableButton->setToolTip(Tr("Results as a table"));
-  this->TableButton->setCheckable(true);
+  this->ListButton = new QToolButton(results);
+  this->ListButton->setObjectName("AstroVOListButton");
+  this->ListButton->setIcon(qSlicerAstroTheme::instance()->icon("list", "text"));
+  this->ListButton->setToolTip(Tr("Results as a list"));
+  this->ListButton->setCheckable(true);
   this->CardsButton = new QToolButton(results);
   this->CardsButton->setObjectName("AstroVOCardsButton");
   this->CardsButton->setIcon(qSlicerAstroTheme::instance()->icon("grid", "text"));
   this->CardsButton->setToolTip(Tr("Results as cards with their pictures"));
   this->CardsButton->setCheckable(true);
-  resultsHeader->addWidget(this->TableButton);
+  resultsHeader->addWidget(this->ListButton);
   resultsHeader->addWidget(this->CardsButton);
   resultsLayout->addLayout(resultsHeader);
   this->SearchStatus = Note(QString(), results);
@@ -890,40 +1519,34 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->SearchStatus->setTextFormat(Qt::RichText);
   resultsLayout->addWidget(this->SearchStatus);
   this->ResultsStack = new QStackedWidget(results);
-  this->ResultsTable = new QTableView(this->ResultsStack);
-  this->ResultsTable->setObjectName("AstroVOResultsTable");
-  this->ResultsTable->setModel(this->Results);
-  this->ResultsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-  this->ResultsTable->setSelectionMode(QAbstractItemView::SingleSelection);
-  this->ResultsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  this->ResultsTable->setSortingEnabled(true);
-  this->ResultsTable->sortByColumn(ResultsModel::DistanceColumn, Qt::AscendingOrder);
-  this->ResultsTable->setIconSize(QSize(32, 32));
-  this->ResultsTable->verticalHeader()->setVisible(false);
-  this->ResultsTable->verticalHeader()->setDefaultSectionSize(38);
-  this->ResultsTable->horizontalHeader()->setStretchLastSection(true);
-  this->ResultsTable->setColumnHidden(ResultsModel::CardColumn, true);
-  const int widths[ResultsModel::CardColumn] = {170, 170, 130, 70, 200, 90, 80, 80, 80};
-  for (int column = 0; column < ResultsModel::CardColumn; ++column)
-    {
-    this->ResultsTable->horizontalHeader()->resizeSection(column, widths[column]);
-    }
-  this->ResultsTable->setWordWrap(false);
+  // the list: a header to sort, rounded rows
+  this->ResultsListPage = new QWidget(this->ResultsStack);
+  QVBoxLayout* listLayout = new QVBoxLayout(this->ResultsListPage);
+  listLayout->setContentsMargins(0, 0, 0, 0);
+  listLayout->setSpacing(2);
+  this->ResultsList = new QListView(this->ResultsListPage);
+  this->ResultsList->setObjectName("AstroVOResultsList");
+  this->ResultsList->setModel(this->Results);
+  StyleItemView(this->ResultsList);
+  this->ResultsList->setUniformItemSizes(true);
+  this->ResultsList->setItemDelegate(new RowDelegate(this->ResultsList));
+  this->ResultsHeaderWidget = new ResultsHeader(this->ResultsList, this->Results, this->ResultsListPage);
+  listLayout->addWidget(this->ResultsHeaderWidget);
+  listLayout->addWidget(this->ResultsList, 1);
+  // the cards: rounded cards with the pictures, in a grid
   this->ResultsCards = new QListView(this->ResultsStack);
   this->ResultsCards->setObjectName("AstroVOResultsCards");
   this->ResultsCards->setModel(this->Results);
-  this->ResultsCards->setModelColumn(ResultsModel::CardColumn);
+  StyleItemView(this->ResultsCards);
   this->ResultsCards->setViewMode(QListView::IconMode);
   this->ResultsCards->setResizeMode(QListView::Adjust);
   this->ResultsCards->setMovement(QListView::Static);
-  this->ResultsCards->setIconSize(QSize(150, 150));
-  this->ResultsCards->setGridSize(QSize(176, 206));
   this->ResultsCards->setUniformItemSizes(true);
-  this->ResultsCards->setWordWrap(true);
-  this->ResultsCards->setSpacing(6);
-  this->ResultsCards->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  this->ResultsCards->setSelectionModel(this->ResultsTable->selectionModel());
-  this->ResultsStack->addWidget(this->ResultsTable);
+  this->ResultsCards->setGridSize(CardDelegate::cardSize());
+  this->ResultsCards->setSpacing(0);
+  this->ResultsCards->setItemDelegate(new CardDelegate(this->ResultsCards));
+  this->ResultsCards->setSelectionModel(this->ResultsList->selectionModel());
+  this->ResultsStack->addWidget(this->ResultsListPage);
   this->ResultsStack->addWidget(this->ResultsCards);
   resultsLayout->addWidget(this->ResultsStack, 1);
 
@@ -1015,18 +1638,18 @@ void qSlicerAstroVOBrowserPrivate::init()
                 search.value("spectral").toString());
       }
     });
-  QObject::connect(this->ResultsTable->selectionModel(), &QItemSelectionModel::currentRowChanged, q,
+  QObject::connect(this->ResultsList->selectionModel(), &QItemSelectionModel::currentRowChanged, q,
                    [this](const QModelIndex& current, const QModelIndex&)
     {
     Q_Q(qSlicerAstroVOBrowser);
     q->selectResult(current.isValid() ? this->Results->resultId(current.row()) : -1);
     });
-  QObject::connect(this->TableButton, &QToolButton::clicked, q, [q]()
+  QObject::connect(this->ListButton, &QToolButton::clicked, q, [q]()
     {
-    q->setResultsView("table");
+    q->setResultsView("list");
     if (KeepChoices())
       {
-      QSettings().setValue("SlicerAstro/VOResultsView", "table");
+      QSettings().setValue("SlicerAstro/VOResultsView", "list");
       }
     });
   QObject::connect(this->CardsButton, &QToolButton::clicked, q, [q]()
@@ -1055,7 +1678,7 @@ void qSlicerAstroVOBrowserPrivate::init()
     this->ResultsTimer->stop();
     this->SearchesTimer->stop();
     this->Results->detach();
-    this->Searches->detach();
+    this->Searches->clearRows();
     });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::searchesChanged, q, [this]() { this->SearchesTimer->start(); });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::resultsChanged, q, [this](int search)
@@ -1093,8 +1716,17 @@ void qSlicerAstroVOBrowserPrivate::init()
   QObject::connect(this->Jobs, &qSlicerAstroVOJobManager::packagesMissing, q,
                    [this](const QStringList& packages) { this->showPackagesMessage(packages); });
 
+  // the delegates draw with the colours of the theme
+  QObject::connect(qSlicerAstroTheme::instance(), &qSlicerAstroTheme::themeChanged, q, [this]()
+    {
+    this->SearchesView->viewport()->update();
+    this->ResultsList->viewport()->update();
+    this->ResultsCards->viewport()->update();
+    this->ResultsHeaderWidget->update();
+    this->updateDetails();
+    });
   this->JobsPanel->setVisible(false);
-  q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "table").toString());
+  q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "list").toString());
   qSlicerAstroTheme::instance()->applyTo(q);
   q->resize(1320, 820);
   const QByteArray geometry = KeepChoices() ? QSettings().value(GeometryKey).toByteArray() : QByteArray();
@@ -1400,30 +2032,35 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   qSlicerAstroTheme::setLabelRole(this->DetailsTitle, "section");
   this->DetailsTitle->setWordWrap(true);
   layout->addWidget(this->DetailsTitle);
-  this->DetailsFields = new QLabel(this->Details);
-  this->DetailsFields->setObjectName("AstroVODetailsFields");
-  this->DetailsFields->setTextFormat(Qt::RichText);
-  this->DetailsFields->setWordWrap(true);
-  this->DetailsFields->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  layout->addWidget(this->DetailsFields);
+  this->DetailsSubtitle = Note(QString(), this->Details);
+  this->DetailsSubtitle->setObjectName("AstroVODetailsSubtitle");
+  layout->addWidget(this->DetailsSubtitle);
+  this->DetailsChips = new QWidget(this->Details);
+  this->DetailsChips->setObjectName("AstroVODetailsChips");
+  QHBoxLayout* chips = new QHBoxLayout(this->DetailsChips);
+  chips->setContentsMargins(0, 0, 0, 0);
+  chips->setSpacing(6);
+  layout->addWidget(this->DetailsChips);
+  // the metadata: a rounded card in groups (sky, spectral, observation)
+  this->DetailsCard = new QFrame(this->Details);
+  this->DetailsCard->setObjectName("AstroVODetailsCard");
+  this->DetailsCard->setProperty("astroRole", "card");
+  QVBoxLayout* card = new QVBoxLayout(this->DetailsCard);
+  card->setContentsMargins(14, 12, 14, 12);
+  card->setSpacing(10);
+  layout->addWidget(this->DetailsCard);
+  this->DetailsFields = nullptr;
   this->DetailsMessage = new qSlicerAstroMessageWidget(this->Details);
   this->DetailsMessage->setObjectName("AstroVODetailsMessage");
   layout->addWidget(this->DetailsMessage);
 
   // products
   layout->addWidget(Overline(Tr("Products"), this->Details));
-  this->ProductsTable = new QTableWidget(0, 3, this->Details);
-  this->ProductsTable->setObjectName("AstroVOProductsTable");
-  this->ProductsTable->setHorizontalHeaderLabels(QStringList() << Tr("Product") << Tr("Format") << Tr("Size"));
-  this->ProductsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-  this->ProductsTable->setSelectionMode(QAbstractItemView::SingleSelection);
-  this->ProductsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  this->ProductsTable->verticalHeader()->setVisible(false);
-  this->ProductsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-  this->ProductsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  this->ProductsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-  this->ProductsTable->setMinimumHeight(120);
-  this->ProductsTable->setWordWrap(false);
+  this->ProductsTable = new QListWidget(this->Details);
+  this->ProductsTable->setObjectName("AstroVOProductsList");
+  StyleItemView(this->ProductsTable);
+  this->ProductsTable->setItemDelegate(new EntryDelegate(this->ProductsTable));
+  this->ProductsTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   layout->addWidget(this->ProductsTable);
   QHBoxLayout* productButtons = new QHBoxLayout();
   this->DownloadButton = new QPushButton(qSlicerAstroTheme::instance()->icon("download", "on-accent"),
@@ -1487,10 +2124,13 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   layout->addWidget(this->CutoutFrame);
 
   // retrieved files
-  layout->addWidget(Overline(Tr("Retrieved"), this->Details));
+  this->FilesHeader = Overline(Tr("Retrieved"), this->Details);
+  layout->addWidget(this->FilesHeader);
   this->FilesList = new QListWidget(this->Details);
   this->FilesList->setObjectName("AstroVOFilesList");
-  this->FilesList->setMinimumHeight(70);
+  StyleItemView(this->FilesList);
+  this->FilesList->setItemDelegate(new EntryDelegate(this->FilesList));
+  this->FilesList->setFixedHeight(60);
   layout->addWidget(this->FilesList);
   QHBoxLayout* fileButtons = new QHBoxLayout();
   this->ImportButton = new QPushButton(qSlicerAstroTheme::instance()->icon("fileData", "text"),
@@ -1509,7 +2149,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   layout->addLayout(fileButtons);
   layout->addStretch(1);
 
-  QObject::connect(this->ProductsTable, &QTableWidget::itemSelectionChanged, q, [this]() { this->updateProducts(); });
+  QObject::connect(this->ProductsTable, &QListWidget::itemSelectionChanged, q, [this]() { this->updateProducts(); });
   QObject::connect(this->ImportCheckBox, &QCheckBox::toggled, q, [](bool checked)
     {
     if (KeepChoices())
@@ -1707,6 +2347,7 @@ void qSlicerAstroVOBrowserPrivate::refreshResults()
   this->Results->Search = this->CurrentSearch;
   this->Results->Thumbnails.clear();
   this->Results->refresh();
+  this->ResultsHeaderWidget->update();
   const QVariantMap search = this->Database->search(this->CurrentSearch);
   if (search.isEmpty())
     {
@@ -1732,8 +2373,8 @@ void qSlicerAstroVOBrowserPrivate::refreshResults()
     const int row = this->Results->rowOfResult(selected);
     if (row >= 0)
       {
-      const QSignalBlocker blocker(this->ResultsTable->selectionModel());
-      this->ResultsTable->selectRow(row);
+      const QSignalBlocker blocker(this->ResultsList->selectionModel());
+      this->ResultsList->setCurrentIndex(this->Results->index(row, 0));
       }
     }
   this->updateSearchStatus();
@@ -1919,39 +2560,104 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
   QPixmap pixmap;
   if (!picture.isEmpty() && pixmap.load(picture))
     {
-    this->DetailsPicture->setPixmap(pixmap.scaled(300, 260, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    this->DetailsPictureNote->setText(result.value("thumbnail_kind").toString() == "sky" ?
-                                        Tr("The sky at the position (DSS2 colour, CDS hips2fits)") :
-                                        Tr("Preview of the archive"));
+    const bool sky = result.value("thumbnail_kind").toString() == "sky";
+    this->DetailsPicture->setPixmap(RoundedPixmap(pixmap, QSize(320, 220), 14., this->DetailsPicture->devicePixelRatioF(),
+                                                  sky ? Tr("Sky at the position · DSS2") : Tr("Preview of the archive")));
+    this->DetailsPicture->setToolTip(sky ? Tr("No preview from the archive: the sky at the position of the data "
+                                              "(DSS2 colour survey, from the hips2fits service of the CDS).") :
+                                           Tr("Preview of the data given by the archive (DataLink)."));
     }
   else
     {
-    this->DetailsPicture->setPixmap(qSlicerAstroTheme::instance()->icon("telescope", "subtle").pixmap(96, 96));
-    this->DetailsPictureNote->setText(result.value("thumbnail").isNull() ? Tr("Picture coming…") : QString());
+    this->DetailsPicture->setPixmap(RoundedPixmap(QPixmap(), QSize(320, 220), 14., this->DetailsPicture->devicePixelRatioF(),
+                                                  result.value("thumbnail").isNull() ? Tr("Picture coming…") : QString()));
+    this->DetailsPicture->setToolTip(QString());
     }
+  this->DetailsPictureNote->setVisible(false);
   const QString collection = result.value("obs_collection").toString();
   this->DetailsTitle->setText(collection.isEmpty() ? result.value("service").toString() : collection);
-  // fields
-  QStringList rows;
-  const QColor muted = qSlicerAstroTheme::instance()->color("muted");
-  std::function<void(const QString&, const QString&)> add = [&rows, &muted](const QString& name, const QString& value)
+  QStringList subtitle;
+  for (const char* key : {"target_name", "facility_name", "instrument_name"})
     {
-    if (!value.trimmed().isEmpty())
+    const QString text = result.value(key).toString();
+    if (!text.isEmpty() && !subtitle.contains(text))
       {
-      rows << QString("<tr><td style=\"color:%1; padding-right:10px\">%2</td><td>%3</td></tr>")
-                .arg(muted.name(), name.toHtmlEscaped(), value.toHtmlEscaped());
+      subtitle << text;
       }
+    }
+  this->DetailsSubtitle->setText(subtitle.join(" · "));
+  this->DetailsSubtitle->setVisible(!subtitle.isEmpty());
+  // chips: type, calibration level, archive
+  QLayout* chips = this->DetailsChips->layout();
+  while (QLayoutItem* item = chips->takeAt(0))
+    {
+    delete item->widget();
+    delete item;
+    }
+  if (!result.value("dataproduct_type").toString().isEmpty())
+    {
+    chips->addWidget(ChipLabel(result.value("dataproduct_type").toString(), "accent", this->DetailsChips));
+    }
+  if (!result.value("calib_level").isNull())
+    {
+    QLabel* level = ChipLabel(Tr("level %1").arg(result.value("calib_level").toInt()), "data", this->DetailsChips);
+    level->setToolTip(Tr("Calibration level (ObsCore): 0 raw, 1 instrumental, 2 calibrated, 3 science ready, "
+                         "4 analysis products."));
+    chips->addWidget(level);
+    }
+  chips->addWidget(ChipLabel(result.value("service").toString(), "muted", this->DetailsChips));
+  static_cast<QHBoxLayout*>(chips)->addStretch(1);
+  // the metadata, in groups
+  QLayout* card = this->DetailsCard->layout();
+  while (QLayoutItem* item = card->takeAt(0))
+    {
+    if (item->widget())
+      {
+      item->widget()->hide();
+      item->widget()->deleteLater();
+      }
+    delete item;
+    }
+  QGridLayout* grid = nullptr;
+  int row = 0;
+  std::function<void(const QString&)> group = [this, card, &grid, &row](const QString& title)
+    {
+    QWidget* section = new QWidget(this->DetailsCard);
+    QVBoxLayout* sectionLayout = new QVBoxLayout(section);
+    sectionLayout->setContentsMargins(0, 0, 0, 0);
+    sectionLayout->setSpacing(6);
+    sectionLayout->addWidget(Overline(title, section));
+    QWidget* rows = new QWidget(section);
+    grid = new QGridLayout(rows);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(12);
+    grid->setVerticalSpacing(5);
+    grid->setColumnStretch(1, 1);
+    sectionLayout->addWidget(rows);
+    card->addWidget(section);
+    row = 0;
     };
-  add(Tr("Archive"), result.value("service").toString());
-  add(Tr("Target"), result.value("target_name").toString());
-  add(Tr("Telescope"), result.value("facility_name").toString());
-  add(Tr("Instrument"), result.value("instrument_name").toString());
-  add(Tr("Type"), result.value("dataproduct_type").toString() +
-                    (result.value("calib_level").isNull() ? QString() :
-                                                            Tr(" (calibration level %1)").arg(result.value("calib_level").toInt())));
+  std::function<void(const QString&, const QString&)> add = [&grid, &row](const QString& name, const QString& value)
+    {
+    if (value.trimmed().isEmpty() || !grid)
+      {
+      return;
+      }
+    QWidget* parent = grid->parentWidget();
+    QLabel* key = new QLabel(name, parent);
+    key->setProperty("astroRole", "label");
+    QLabel* text = new QLabel(value, parent);
+    text->setFont(qSlicerAstroTheme::instance()->font("mono"));
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    text->setWordWrap(true);
+    grid->addWidget(key, row, 0, Qt::AlignTop);
+    grid->addWidget(text, row, 1);
+    row++;
+    };
+  group(Tr("On the sky"));
   if (!result.value("s_ra").isNull())
     {
-    add(Tr("Position"), QString("%1°, %2°").arg(result.value("s_ra").toDouble(), 0, 'f', 5)
+    add(Tr("Position"), QString("%1°  %2°").arg(result.value("s_ra").toDouble(), 0, 'f', 5)
                           .arg(result.value("s_dec").toDouble(), 0, 'f', 5));
     }
   if (!result.value("s_fov").isNull())
@@ -1962,11 +2668,27 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     {
     add(Tr("Resolution"), AngleText(result.value("s_resolution").toDouble() / 3600.));
     }
-  add(Tr("Spectral range"), SpectralText(result.value("em_min"), result.value("em_max"), true));
-  if (!result.value("em_res_power").isNull())
+  if (!result.value("separation").isNull())
     {
-    add(Tr("Resolving power"), Number(result.value("em_res_power").toDouble(), 4));
+    add(Tr("Distance"), AngleText(result.value("separation").toDouble()));
     }
+  if (!result.value("em_min").isNull())
+    {
+    group(Tr("Spectral"));
+    add(Tr("Range"), SpectralText(result.value("em_min"), result.value("em_max")));
+    const double low = result.value("em_min").toDouble();
+    const double high = result.value("em_max").toDouble();
+    if (IsHI(low, high))
+      {
+      add(Tr("HI velocity"), QString("%1 – %2 km/s").arg(Number(VelocityOfWavelength(low), 5),
+                                                          Number(VelocityOfWavelength(high), 5)));
+      }
+    if (!result.value("em_res_power").isNull())
+      {
+      add(Tr("Resolving power"), Number(result.value("em_res_power").toDouble(), 4));
+      }
+    }
+  group(Tr("Observation"));
   if (!result.value("t_exptime").isNull())
     {
     add(Tr("Exposure"), QString("%1 s").arg(Number(result.value("t_exptime").toDouble(), 5)));
@@ -1975,8 +2697,33 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     {
     add(Tr("Size"), SizeText(result.value("access_estsize").toDouble() * 1.e3));
     }
-  add(Tr("Identifier"), result.value("obs_publisher_did").toString());
-  this->DetailsFields->setText(QString("<table>%1</table>").arg(rows.join(QString())));
+  // the identifier, with a copy button
+  const QString did = result.value("obs_publisher_did").toString();
+  if (!did.isEmpty() && grid)
+    {
+    QWidget* parent = grid->parentWidget();
+    QLabel* key = new QLabel(Tr("Identifier"), parent);
+    key->setProperty("astroRole", "label");
+    QWidget* value = new QWidget(parent);
+    QHBoxLayout* valueLayout = new QHBoxLayout(value);
+    valueLayout->setContentsMargins(0, 0, 0, 0);
+    valueLayout->setSpacing(4);
+    QLabel* text = new QLabel(did, value);
+    text->setFont(qSlicerAstroTheme::instance()->font("monoSmall"));
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    text->setWordWrap(true);
+    QToolButton* copy = new QToolButton(value);
+    copy->setObjectName("AstroVOCopyIdentifierButton");
+    copy->setIcon(qSlicerAstroTheme::instance()->icon("copy", "muted"));
+    copy->setAutoRaise(true);
+    copy->setToolTip(Tr("Copy the identifier of the data (publisher DID)"));
+    QObject::connect(copy, &QToolButton::clicked, copy, [did]() { QApplication::clipboard()->setText(did); });
+    valueLayout->addWidget(text, 1);
+    valueLayout->addWidget(copy, 0, Qt::AlignTop);
+    grid->addWidget(key, row, 0, Qt::AlignTop);
+    grid->addWidget(value, row, 1);
+    row++;
+    }
 
   // products
   const QString status = result.value("products_status").toString();
@@ -2000,21 +2747,26 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     {
     this->DetailsMessage->showMessage("warning", result.value("products_message").toString());
     }
-  QTableWidget* table = this->ProductsTable;
-  const QSignalBlocker blocker(table);
+  QListWidget* list = this->ProductsTable;
+  const QSignalBlocker blocker(list);
   const int previous = this->selectedProduct();
-  table->setRowCount(0);
+  list->clear();
   const QVariantList products = this->Database->products(this->CurrentResult);
   int preferred = -1;
   for (const QVariant& value : products)
     {
     const QVariantMap product = value.toMap();
-    const int row = table->rowCount();
-    table->insertRow(row);
-    QString name = SemanticsText(product.value("semantics").toString());
-    const QString description = product.value("description").toString();
-    QTableWidgetItem* item = new QTableWidgetItem(name);
+    const QString semantics = product.value("semantics").toString();
+    QListWidgetItem* item = new QListWidgetItem(list);
+    item->setText(SemanticsText(semantics));
     item->setData(Qt::UserRole, product.value("id"));
+    const QString description = product.value("description").toString();
+    item->setData(SubtitleRole, description.isEmpty() ? semantics : description);
+    item->setData(FormatRole, FormatText(product.value("content_type").toString()));
+    item->setData(SizeRole, SizeText(static_cast<double>(product.value("content_length").toLongLong())));
+    const QString icon = semantics == "#this" ? "fileData" : semantics == "#preview" || semantics == "#thumbnail" ?
+                         "eye" : semantics == "#cutout" ? "crop" : semantics == "#package" ? "archive" : "file";
+    item->setIcon(qSlicerAstroTheme::instance()->icon(icon, semantics == "#this" ? "accent" : "muted"));
     QString tip = description;
     if (!product.value("access_url").toString().isEmpty())
       {
@@ -2023,36 +2775,29 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     if (!product.value("error_message").toString().isEmpty())
       {
       tip += "\n" + product.value("error_message").toString();
-      item->setForeground(qSlicerAstroTheme::instance()->color("muted"));
+      item->setData(MutedRole, true);
       }
     item->setToolTip(tip);
-    table->setItem(row, 0, item);
-    QTableWidgetItem* format = new QTableWidgetItem(FormatText(product.value("content_type").toString()));
-    format->setToolTip(product.value("content_type").toString());
-    table->setItem(row, 1, format);
-    const qint64 length = product.value("content_length").toLongLong();
-    QTableWidgetItem* size = new QTableWidgetItem(SizeText(static_cast<double>(length)));
-    size->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    table->setItem(row, 2, size);
     const int id = product.value("id").toInt();
     if (id == previous)
       {
-      preferred = row;
+      preferred = list->count() - 1;
       }
-    else if (preferred < 0 && product.value("semantics").toString() == "#this" &&
-             IsFITSType(product.value("content_type").toString()))
+    else if (preferred < 0 && semantics == "#this" && IsFITSType(product.value("content_type").toString()))
       {
-      preferred = row;
+      preferred = list->count() - 1;
       }
     }
-  if (preferred < 0 && table->rowCount() > 0)
+  if (preferred < 0 && list->count() > 0)
     {
     preferred = 0;
     }
   if (preferred >= 0)
     {
-    table->selectRow(preferred);
+    list->setCurrentRow(preferred);
     }
+  list->setFixedHeight(std::max(1, std::min(list->count(), 5)) * 52 + 4);
+  list->setVisible(list->count() > 0);
   if (products.isEmpty())
     {
     this->DetailsMessage->showMessage(status == "failed" ? "warning" : "info",
@@ -2069,15 +2814,8 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
 //-----------------------------------------------------------------------------
 int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 {
-  const QList<QTableWidgetItem*> items = this->ProductsTable->selectedItems();
-  for (QTableWidgetItem* item : items)
-    {
-    if (item->column() == 0)
-      {
-      return item->data(Qt::UserRole).toInt();
-      }
-    }
-  return -1;
+  const QListWidgetItem* item = this->ProductsTable->currentItem();
+  return item ? item->data(Qt::UserRole).toInt() : -1;
 }
 
 //-----------------------------------------------------------------------------
@@ -2235,19 +2973,18 @@ void qSlicerAstroVOBrowserPrivate::updateFiles()
     {
     const QVariantMap file = value.toMap();
     const QString path = file.value("absolute_path").toString();
-    QString text = QFileInfo(path).fileName();
-    const QString size = SizeText(file.value("size").toDouble());
-    if (!size.isEmpty())
-      {
-      text += QString(" · %1").arg(size);
-      }
-    if (!file.value("cutout").isNull())
-      {
-      text += QString(" · %1").arg(Tr("cutout"));
-      }
-    QListWidgetItem* item = new QListWidgetItem(qSlicerAstroTheme::instance()->icon(IsFITSName(path) ? "fileData" : "file",
-                                                                                     "text"), text, this->FilesList);
+    const bool fits = IsFITSName(path);
+    QListWidgetItem* item = new QListWidgetItem(
+      qSlicerAstroTheme::instance()->icon(file.value("cutout").isNull() ? (fits ? "fileData" : "file") : "crop",
+                                          "accent"),
+      QFileInfo(path).fileName(), this->FilesList);
     item->setData(Qt::UserRole, file.value("id"));
+    const QDateTime created = QDateTime::fromString(file.value("created").toString(), Qt::ISODate);
+    item->setData(SubtitleRole, QString("%1 · %2").arg(
+      file.value("cutout").isNull() ? Tr("whole data") : Tr("cutout"),
+      created.isValid() ? QLocale().toString(created.toLocalTime(), QLocale::ShortFormat) : QString()));
+    item->setData(FormatRole, fits ? QString("FITS") : QFileInfo(path).suffix());
+    item->setData(SizeRole, SizeText(file.value("size").toDouble()));
     item->setToolTip(QDir::toNativeSeparators(path));
     if (file.value("id").toInt() == previous)
       {
@@ -2262,6 +2999,15 @@ void qSlicerAstroVOBrowserPrivate::updateFiles()
   this->ImportButton->setEnabled(selected);
   this->FolderButton->setEnabled(selected);
   this->RemoveFileButton->setEnabled(selected);
+  this->FilesList->setFixedHeight(std::max(1, std::min(this->FilesList->count(), 4)) * 52 + 4);
+  this->FilesList->setVisible(this->CurrentResult >= 0 && this->FilesList->count() > 0);
+  this->ImportButton->setVisible(this->FilesList->isVisibleTo(this->Details));
+  this->FolderButton->setVisible(this->FilesList->isVisibleTo(this->Details));
+  this->RemoveFileButton->setVisible(this->FilesList->isVisibleTo(this->Details));
+  if (this->FilesHeader)
+    {
+    this->FilesHeader->setVisible(this->FilesList->isVisibleTo(this->Details));
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -2364,17 +3110,26 @@ void qSlicerAstroVOBrowserPrivate::showPackagesMessage(const QStringList& packag
       {
       return;
       }
-    qSlicerApplication* app = qSlicerApplication::application();
-    if (!app || !app->pythonManager())
+    // pip in its own process (PythonSlicer): the application stays responsive
+    this->SearchMessage->showMessage("info", Tr("Installing the Python packages (pyvo, astropy)… The application "
+                                                "can be used meanwhile."));
+    QProcess* pip = new QProcess(this->SearchMessage);
+    QObject::connect(pip, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this->SearchMessage,
+                     [this, pip](int code, QProcess::ExitStatus status)
       {
-      return;
-      }
-    this->SearchMessage->showMessage("info", Tr("Installing the Python packages…"));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    app->pythonManager()->executeString("slicer.util.pip_install('pyvo astropy')");
-    QApplication::restoreOverrideCursor();
-    this->SearchMessage->showMessage("success", Tr("Installed: search again."));
-    this->Jobs->restartWorkers();
+      if (status == QProcess::NormalExit && code == 0)
+        {
+        this->SearchMessage->showMessage("success", Tr("pyvo and astropy are installed: search again."));
+        this->Jobs->restartWorkers();
+        }
+      else
+        {
+        const QString output = QString::fromUtf8(pip->readAllStandardError()).trimmed().section('\n', -3);
+        this->SearchMessage->showMessage("error", Tr("The installation failed: %1").arg(output));
+        }
+      pip->deleteLater();
+      });
+    pip->start(this->Jobs->pythonExecutable(), QStringList() << "-m" << "pip" << "install" << "pyvo>=1.6" << "astropy>=7");
     }, Qt::UniqueConnection);
 }
 
@@ -2456,7 +3211,7 @@ bool qSlicerAstroVOBrowser::openDatabase(const QString& directory)
   d->SearchJobs.clear();
   d->ProductsRequested.clear();
   d->Results->Requested.clear();
-  d->Searches->refresh(d->Database->database());
+  d->Searches->refresh(d->Database);
   if (!opened)
     {
     d->SearchMessage->showMessage("error", d->Database->lastError());
@@ -2564,7 +3319,7 @@ void qSlicerAstroVOBrowser::showSearch(int id)
     }
   d->CurrentSearch = id;
   d->CurrentResult = -1;
-  d->Searches->refresh(d->Database->database());
+  d->Searches->refresh(d->Database);
   for (int row = 0; row < d->Searches->rowCount(); ++row)
     {
     if (d->Searches->index(row, 0).data(Qt::UserRole).toInt() == id)
@@ -2590,10 +3345,10 @@ void qSlicerAstroVOBrowser::selectResult(int id)
   Q_D(qSlicerAstroVOBrowser);
   d->CurrentResult = id;
   const int row = d->Results->rowOfResult(id);
-  if (row >= 0 && d->ResultsTable->currentIndex().row() != row)
+  if (row >= 0 && d->ResultsList->currentIndex().row() != row)
     {
-    const QSignalBlocker blocker(d->ResultsTable->selectionModel());
-    d->ResultsTable->selectRow(row);
+    const QSignalBlocker blocker(d->ResultsList->selectionModel());
+    d->ResultsList->setCurrentIndex(d->Results->index(row, 0));
     }
   d->updateDetails();
 }
@@ -2789,9 +3544,8 @@ void qSlicerAstroVOBrowser::setResultsView(const QString& view)
 {
   Q_D(qSlicerAstroVOBrowser);
   const bool cards = view == "cards";
-  d->ResultsStack->setCurrentWidget(cards ? static_cast<QWidget*>(d->ResultsCards) :
-                                            static_cast<QWidget*>(d->ResultsTable));
-  d->TableButton->setChecked(!cards);
+  d->ResultsStack->setCurrentWidget(cards ? static_cast<QWidget*>(d->ResultsCards) : d->ResultsListPage);
+  d->ListButton->setChecked(!cards);
   d->CardsButton->setChecked(cards);
 }
 
@@ -2799,7 +3553,7 @@ void qSlicerAstroVOBrowser::setResultsView(const QString& view)
 QString qSlicerAstroVOBrowser::resultsView() const
 {
   Q_D(const qSlicerAstroVOBrowser);
-  return d->ResultsStack->currentWidget() == d->ResultsCards ? QString("cards") : QString("table");
+  return d->ResultsStack->currentWidget() == d->ResultsCards ? QString("cards") : QString("list");
 }
 
 //-----------------------------------------------------------------------------

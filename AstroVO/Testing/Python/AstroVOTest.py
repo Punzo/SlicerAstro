@@ -127,6 +127,11 @@ class Archive:
                          2.69, 0.01, 1.0, "", 0.0025, 0.0026, f"{base}/files/cube3.fits", "application/fits", 120)]
                     if "dataproduct_type = 'image'" in adql:
                         rows = []
+                    if "dataproduct_type = 'spectrum'" in adql:
+                        # more rows than a model fetches at once (256)
+                        rows = [(f"ivo://fixture/spectra?{index}", "Fixture spectra", "WSRT", "", f"S{index}", "spectrum",
+                                 2, 190.7 + index * 1e-4, 2.69, 0.01, 10.0, "", 0.2108, 0.2131,
+                                 f"{base}/files/spectrum{index}.fits", "application/fits", 10) for index in range(300)]
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
                 if path == "/slowtap/sync":
                     time.sleep(20)
@@ -500,4 +505,33 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         browser.setResultsView("cards")
         self.assertEqual(browser.resultsView(), "cards")
         browser.setResultsView("table")
+        self.assertEqual(browser.resultsView(), "list")
+
+        # many results: the model pages through them (its query stays open)
+        # while the workers write the pictures; the browser still writes
+        many = browser.search("190.7077 2.6878", 10., "spectrum")
+        self.assertTrue(self.wait(jobs, 60))
+        self.assertEqual(database.resultCount(many), 300)
+        # the list refreshes, then its rows ask their pictures
+        end = time.time() + 2.
+        while time.time() < end:
+            slicer.app.processEvents()
+            time.sleep(0.02)
+        self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
+        self.assertGreater(len(os.listdir(database.thumbnailsDirectory())), 3)
+        after = browser.search("190.7077 2.6878", 10., "cube")
+        self.assertGreater(after, 0, database.lastError())
+        self.assertTrue(self.wait(jobs, 60))
+        self.assertEqual(database.search(after)["status"], "done")
+        self.assertEqual(slicer.util.findChild(browser, "AstroVOSearchMessage").text, "")
+        # the history shows the searches as they are now (no stale snapshot)
+        end = time.time() + 1.
+        while time.time() < end:
+            slicer.app.processEvents()
+            time.sleep(0.02)
+        history = slicer.util.findChild(browser, "AstroVOSearchesView").model()
+        subtitles = [history.index(row, 0).data(qt.Qt.UserRole + 2) for row in range(history.rowCount())]
+        self.assertEqual(len(subtitles), 4)
+        self.assertFalse([subtitle for subtitle in subtitles if "searching" in subtitle], subtitles)
+        self.assertIn("300 results", subtitles[1])
         browser.close()

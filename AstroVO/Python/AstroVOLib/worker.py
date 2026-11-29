@@ -460,8 +460,13 @@ def fetch(context, url, timeout, maximumBytes=None):
     return response
 
 
-def isDatalink(accessFormat):
-    return "datalink" in (accessFormat or "").lower()
+def isDatalink(accessFormat, accessUrl=None):
+    """The access URL of a result is a DataLink service (some ObsCore tables
+    cut access_format, e.g. ALMA: "applicati")."""
+    if "datalink" in (accessFormat or "").lower():
+        return True
+    path = urllib.parse.urlparse(accessUrl or "").path.lower()
+    return "/datalink" in path or path.endswith("/links")
 
 
 def actionDatalink(context, result=None, timeout=60, **parameters):
@@ -475,7 +480,7 @@ def actionDatalink(context, result=None, timeout=60, **parameters):
         raise WorkerError("The result is not in the database.", "input")
     products = []
     services = {}
-    if isDatalink(row["access_format"]):
+    if isDatalink(row["access_format"], row["access_url"]):
         try:
             response = fetch(context, row["access_url"], timeout)
             with warnings.catch_warnings():
