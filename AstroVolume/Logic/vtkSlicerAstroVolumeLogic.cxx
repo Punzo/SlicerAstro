@@ -680,7 +680,7 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
 
     for (int ii = 0; ii < 85; ii++)
       {
-      double RGBRed[3], RGBGreen[3], RGBA[4];
+      double RGBRed[4], RGBGreen[4], RGBA[4];
       RedLookupTable->GetTableValue(ii, RGBRed);
       GreenLookupTable->GetTableValue(ii, RGBGreen);
 
@@ -692,7 +692,7 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
       }
     for (int ii = 85; ii < 171; ii++)
       {
-      double RGBGreen[3], RGBA[4];
+      double RGBGreen[4], RGBA[4];
       GreenLookupTable->GetTableValue(ii, RGBGreen);
 
       RGBA[0] = 1.;
@@ -703,7 +703,7 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
       }
     for (int ii = 171; ii < 256; ii++)
       {
-      double RGBGreen[3], RGBBlue[3], RGBA[4];
+      double RGBGreen[4], RGBBlue[4], RGBA[4];
       GreenLookupTable->GetTableValue(ii, RGBGreen);
       BlueLookupTable->GetTableValue(ii - 171, RGBBlue);
 
@@ -882,7 +882,7 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
     VelocityFieldColorTableNode->GetLookupTable()->SetTableValue(0, 0, 0, 0);
     for (int ii = 1; ii < 128; ii++)
       {
-      double RGBBlue[3], RGBGreen[3], RGBA[4];
+      double RGBBlue[4], RGBGreen[4], RGBA[4];
       int blueIndex = 128 - ii;
       BlueLookupTable->GetTableValue(blueIndex, RGBBlue);
       GreenLookupTable->GetTableValue(ii, RGBGreen);
@@ -896,7 +896,7 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
       }
     for (int ii = 128; ii < 255; ii++)
       {
-      double RGBGreen[3], RGBRed[3], RGBA[4];
+      double RGBGreen[4], RGBRed[4], RGBA[4];
       int redIndex = ii - 128;
       int greeIndex = 128 - (redIndex);
       GreenLookupTable->GetTableValue(greeIndex, RGBGreen);
