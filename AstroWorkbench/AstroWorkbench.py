@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 
@@ -1355,12 +1356,19 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertTrue(home.visible)
             self.assertFalse(workbench().drawer.visible)
             # newer than the sample loaded before (the load times are in the
-            # settings of the user: tests running at the same time add theirs)
+            # settings of the user: tests running at the same time add theirs,
+            # and one may load the sample again after the save)
             names = home.recentNames()
             self.assertIn("Home test", names)
             samples = [index for index, name in enumerate(names) if name.startswith("WEIN069")
                        and not name.endswith("_cat.txt")]
-            if samples:
+            loadTimes = qt.QSettings().value("SlicerAstro/Welcome/LoadTimes") or {}
+            sampleTime = max((time for path, time in loadTimes.items()
+                              if os.path.basename(path).startswith("WEIN069") and not path.endswith("_cat.txt")),
+                             default="")
+            sceneTime = next(entry["time"] for entry in json.loads(Scenes.recentJSON(limit=100))
+                             if entry["name"] == "Home test")
+            if samples and sampleTime < sceneTime:
                 self.assertLess(names.index("Home test"), samples[0])
             clear = slicer.util.findChild(home, "ClearRecentButton")
             self.assertEqual(clear.text, "Clear history")
