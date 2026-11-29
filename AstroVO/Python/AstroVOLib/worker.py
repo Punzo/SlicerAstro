@@ -46,7 +46,7 @@ import warnings
 # the error output)
 PROTOCOL = sys.stdout
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 USER_AGENT = "SlicerAstro-VO"
 HI_REST_WAVELENGTH = 0.21106114054160  # m
 SPEED_OF_LIGHT = 299792.458  # km/s
@@ -106,10 +106,11 @@ def createDatabase(path, services=None):
     database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     for service in services or []:
         database.execute(
-            "INSERT OR IGNORE INTO services (name, title, url, enabled, builtin, geometry, mode, note) "
-            "VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+            "INSERT OR IGNORE INTO services (name, title, url, enabled, builtin, geometry, mode, note, account) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
             (service["name"], service.get("title"), service["url"], int(service.get("enabled", True)),
-             service.get("geometry"), service.get("mode", "sync"), service.get("note")))
+             service.get("geometry"), service.get("mode", "sync"), service.get("note"),
+             json.dumps(service["account"]) if service.get("account") else None))
     database.commit()
     return database
 
@@ -444,8 +445,8 @@ def describeService(resource):
     return description
 
 
-def fetch(context, url, timeout, maximumBytes=None):
-    response = context.session.get(url, timeout=timeout, stream=maximumBytes is not None)
+def fetch(context, url, timeout, maximumBytes=None, auth=None):
+    response = context.session.get(url, timeout=timeout, stream=maximumBytes is not None, auth=auth)
     if response.status_code >= 400:
         raise httpError(response.status_code)
     if maximumBytes is None:
@@ -460,6 +461,80 @@ def fetch(context, url, timeout, maximumBytes=None):
     return response
 
 
+# --------------------------------------------------------------------------
+# accounts (e.g. CASDA: a CSIRO OPAL account). The password is given with a
+# job (kept by the browser for the session only) or is in the keyring of the
+# system (remembered); it is never written to the database.
+
+KEYRING_PREFIX = "SlicerAstro VO"
+
+
+def serviceAccount(serviceRow):
+    try:
+        return json.loads(serviceRow["account"]) if serviceRow["account"] else None
+    except (ValueError, IndexError, KeyError):
+        return None
+
+
+def keyringName(account):
+    return f"{KEYRING_PREFIX} {urllib.parse.urlparse(account.get('login', '')).netloc or account.get('kind', '')}"
+
+
+def credentials(account, username, password):
+    """(username, password) of an account: the password given, or the one
+    remembered in the keyring; None without a user name."""
+    if not account or not username:
+        return None
+    if not password:
+        try:
+            import keyring
+            password = keyring.get_password(keyringName(account), username)
+        except Exception:
+            password = None
+    return (username, password) if password else None
+
+
+def actionLogin(context, service=None, username="", password="", remember=False, timeout=30, **parameters):
+    """Check the user name and password of the account of a service; with
+    remember, the password goes to the keyring of the system."""
+    row = context.database.execute("SELECT * FROM services WHERE id = ?", (service,)).fetchone()
+    account = serviceAccount(row) if row else None
+    if not account:
+        raise WorkerError("This archive needs no account.", "input")
+    if not username or not password:
+        raise WorkerError("Type the user name and the password.", "input")
+    try:
+        response = context.session.get(account["login"], auth=(username, password), timeout=timeout)
+    except Exception as error:
+        raise friendlyError(error, timeout)
+    if response.status_code in (401, 403):
+        raise WorkerError("The user name or the password is not right.", "account")
+    if response.status_code >= 400:
+        raise httpError(response.status_code)
+    remembered = False
+    if remember:
+        try:
+            import keyring
+            keyring.set_password(keyringName(account), username, password)
+            remembered = True
+        except Exception:
+            remembered = False
+    return {"ok": True, "remembered": remembered}
+
+
+def actionLogout(context, service=None, username="", **parameters):
+    """Forget the password of an account in the keyring."""
+    row = context.database.execute("SELECT * FROM services WHERE id = ?", (service,)).fetchone()
+    account = serviceAccount(row) if row else None
+    if account and username:
+        try:
+            import keyring
+            keyring.delete_password(keyringName(account), username)
+        except Exception:
+            pass
+    return {}
+
+
 def isDatalink(accessFormat, accessUrl=None):
     """The access URL of a result is a DataLink service (some ObsCore tables
     cut access_format, e.g. ALMA: "applicati")."""
@@ -469,20 +544,23 @@ def isDatalink(accessFormat, accessUrl=None):
     return "/datalink" in path or path.endswith("/links")
 
 
-def actionDatalink(context, result=None, timeout=60, **parameters):
+def actionDatalink(context, result=None, timeout=60, username="", password="", **parameters):
     """The products of a result (its DataLink rows); without DataLink the
-    access URL of the result is its only product."""
+    access URL of the result is its only product. Archives with accounts
+    (CASDA) give their DataLink with the user name and password."""
     from astropy.io import votable
     import pyvo
     database = context.database
     row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
     if row is None:
         raise WorkerError("The result is not in the database.", "input")
+    serviceRow = database.execute("SELECT * FROM services WHERE id = ?", (row["service_id"],)).fetchone()
+    auth = credentials(serviceAccount(serviceRow), username, password)
     products = []
     services = {}
     if isDatalink(row["access_format"], row["access_url"]):
         try:
-            response = fetch(context, row["access_url"], timeout)
+            response = fetch(context, row["access_url"], timeout, auth=auth)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 table = votable.parse(io.BytesIO(response.content), verify="ignore")
@@ -496,27 +574,30 @@ def actionDatalink(context, result=None, timeout=60, **parameters):
         for resource in links.iter_adhocservices():
             if resource.ID:
                 services[resource.ID] = describeService(resource)
+        tokens = "authenticated_id_token" in links.fieldnames
         for link in links:
             products.append({
                 "semantics": plain(link.semantics), "description": plain(link.description),
                 "content_type": plain(link.content_type), "content_length": number(link.content_length),
                 "access_url": plain(link.access_url), "service_def": plain(link.service_def),
-                "error_message": plain(link.error_message)})
+                "error_message": plain(link.error_message),
+                "token": plain(link["authenticated_id_token"]) if tokens else None})
     elif row["access_url"]:
         products.append({
             "semantics": "#this", "description": "The data", "content_type": row["access_format"],
             "content_length": row["access_estsize"] * 1024 if row["access_estsize"] else None,
-            "access_url": row["access_url"], "service_def": None, "error_message": None})
+            "access_url": row["access_url"], "service_def": None, "error_message": None, "token": None})
     database.execute("DELETE FROM products WHERE result_id = ?", (result,))
     for product in products:
         service = services.get(product["service_def"]) if product["service_def"] else None
         length = product["content_length"]
         database.execute(
             "INSERT INTO products (result_id, semantics, description, content_type, content_length, access_url, "
-            "service_def, service, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "service_def, service, error_message, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (result, product["semantics"], product["description"], product["content_type"],
              int(length) if length is not None and length > 0 else None, product["access_url"],
-             product["service_def"], json.dumps(service) if service else None, product["error_message"]))
+             product["service_def"], json.dumps(service) if service else None, product["error_message"],
+             product["token"] or None))
     database.execute("UPDATE results SET products_status = ?, products_message = NULL WHERE id = ?",
                      ("done" if products else "none", result))
     database.commit()
@@ -632,7 +713,91 @@ def actionCutout(context, product=None, circle=None, band=None, **parameters):
             "result": row["result_id"]}
 
 
+UWS_NS = {"uws": "http://www.ivoa.net/xml/UWS/v1.0", "xlink": "http://www.w3.org/1999/xlink"}
+
+
+def actionStage(context, result=None, circle=None, band=None, username="", password="", timeout=1800,
+                interval=10, **parameters):
+    """The data of a result of an archive that stages its files (CASDA): an
+    asynchronous SODA job (UWS) with the authenticated identifiers of the
+    DataLink products, a cutout if circle [ra, dec, radius] (deg) or band
+    [minimum, maximum] (m); the files are brought online (minutes for large
+    cubes) and their URLs returned."""
+    from xml.etree import ElementTree
+    database = context.database
+    row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
+    if row is None:
+        raise WorkerError("The result is not in the database.", "input")
+    serviceRow = database.execute("SELECT * FROM services WHERE id = ?", (row["service_id"],)).fetchone()
+    account = serviceAccount(serviceRow)
+    auth = credentials(account, username, password)
+    if auth is None:
+        raise WorkerError("Sign in to the archive first (its data need an account).", "account")
+    send(id=context.requestId, event="progress", progress=2, message="Reading the products")
+    actionDatalink(context, result=result, timeout=min(timeout, 60), username=auth[0], password=auth[1])
+    serviceName = "cutout_service" if circle or band else "async_service"
+    products = database.execute("SELECT * FROM products WHERE result_id = ? AND service_def = ? AND token IS NOT NULL",
+                                (result, serviceName)).fetchall()
+    if not products:
+        raise WorkerError("The account has no access to these data (not released, or of another project).",
+                          "account")
+    service = json.loads(products[0]["service"] or "{}")
+    accessUrl = service.get("accessURL")
+    if not accessUrl:
+        raise WorkerError("The archive gives no service for these data.", "service")
+    session = context.session
+    try:
+        response = session.post(accessUrl, params=[("ID", product["token"]) for product in products], timeout=60)
+        if response.status_code >= 400:
+            raise httpError(response.status_code)
+        job = response.url
+        cutout = {}
+        if circle:
+            cutout["POS"] = "CIRCLE %.8f %.8f %.8f" % tuple(circle)
+        if band:
+            cutout["BAND"] = "%.10g %.10g" % tuple(sorted(band))
+        if cutout:
+            response = session.post(job + "/parameters", data=cutout, timeout=60)
+            if response.status_code >= 400:
+                raise httpError(response.status_code)
+        session.post(job + "/phase", data={"phase": "RUN"}, timeout=60)
+        started = time.monotonic()
+        while True:
+            response = session.get(job, timeout=60)
+            if response.status_code >= 400:
+                raise httpError(response.status_code)
+            details = ElementTree.fromstring(response.content)
+            phase = (details.findtext("uws:phase", default="", namespaces=UWS_NS) or "").strip()
+            if phase == "COMPLETED":
+                break
+            if phase in ("ERROR", "ABORTED"):
+                message = details.findtext("uws:errorSummary/uws:message", default="", namespaces=UWS_NS) or phase
+                raise WorkerError(f"The archive could not prepare the data: {message.strip()}", "service")
+            elapsed = time.monotonic() - started
+            if elapsed > timeout:
+                raise WorkerError(f"The archive did not prepare the data in {int(timeout / 60)} minutes.", "timeout")
+            send(id=context.requestId, event="progress", progress=min(90, 5 + int(85 * elapsed / timeout)),
+                 message=f"The archive prepares the data ({phase.lower() or 'waiting'}, {int(elapsed)} s)")
+            time.sleep(interval)
+    except WorkerError:
+        raise
+    except Exception as error:
+        raise friendlyError(error, 60)
+    urls = []
+    results = details.find("uws:results", UWS_NS)
+    for item in results.findall("uws:result", UWS_NS) if results is not None else []:
+        url = urllib.parse.unquote(item.get("{http://www.w3.org/1999/xlink}href") or "")
+        if url and not url.lower().endswith(".checksum"):
+            urls.append(url)
+    if not urls:
+        raise WorkerError("The archive prepared no files.", "service")
+    return {"urls": urls, "cutout": cutout}
+
+
 ACTIONS = {
+    "login": actionLogin,
+    "logout": actionLogout,
+    "stage": actionStage,
     "ping": actionPing,
     "resolve": actionResolve,
     "query": actionQuery,

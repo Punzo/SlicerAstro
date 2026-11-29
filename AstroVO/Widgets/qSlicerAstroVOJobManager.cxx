@@ -79,6 +79,15 @@ QString HttpErrorText(int status)
   return qSlicerAstroVOJobManager::tr("The archive answered HTTP %1.").arg(status);
 }
 
+/// The parameters of a job without the secrets (e.g. the password of an
+/// account): for the jobs table and the scripts
+QVariantMap Public(const QVariantMap& parameters)
+{
+  QVariantMap copy = parameters;
+  copy.remove("password");
+  return copy;
+}
+
 QString HttpErrorKind(int status)
 {
   if (status == 401 || status == 403)
@@ -207,7 +216,7 @@ int qSlicerAstroVOJobManagerPrivate::add(Job* job)
     q->endInsertRows();
     if (this->Database && this->Database->isOpen())
       {
-      job->DatabaseId = this->Database->addJob(job->Kind, job->Title, job->Parameters);
+      job->DatabaseId = this->Database->addJob(job->Kind, job->Title, Public(job->Parameters));
       }
     }
   this->Queue.append(job->Id);
@@ -1056,7 +1065,7 @@ QVariantMap qSlicerAstroVOJobManager::job(int id) const
   map.insert("message", job->Message);
   map.insert("errorKind", job->ErrorKind);
   map.insert("result", job->Result);
-  map.insert("parameters", job->Parameters);
+  map.insert("parameters", Public(job->Parameters));
   return map;
 }
 

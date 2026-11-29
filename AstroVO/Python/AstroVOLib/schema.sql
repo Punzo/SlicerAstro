@@ -1,7 +1,8 @@
 -- Database of the Virtual Observatory searches and retrievals of SlicerAstro
 -- (<VO folder>/VO.sqlite). The only contract between the browser (C++, Qt
 -- SQL) and the worker processes (Python, sqlite3). The browser creates and
--- migrates it (PRAGMA user_version = schema version); the workers only open
+-- migrates it (PRAGMA user_version = schema version; the migrations are in
+-- qSlicerAstroVODatabase.cxx); the workers only open
 -- it. Angles in degrees, wavelengths in metres, times in MJD (ObsCore units),
 -- dates as ISO 8601 text (UTC).
 
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS services (
   geometry TEXT,                   -- intersects (s_region) or contains (s_ra, s_dec); NULL: tried in this order
   mode TEXT NOT NULL DEFAULT 'sync', -- sync or async (UWS) queries
   note TEXT,                       -- e.g. what it holds, if downloads need an account
+  account TEXT,                    -- the account the data need (JSON: kind, login, signup), NULL: none
   status TEXT,                     -- outcome of the last query: ok, error
   status_message TEXT,
   checked TEXT                     -- date of the last query
@@ -95,7 +97,8 @@ CREATE TABLE IF NOT EXISTS products (
   access_url TEXT,
   service_def TEXT,
   service TEXT,                    -- the service descriptor (JSON: access URL, standard, input parameters)
-  error_message TEXT
+  error_message TEXT,
+  token TEXT                       -- authenticated identifier of the data for the service (e.g. CASDA)
 );
 CREATE INDEX IF NOT EXISTS products_result ON products(result_id);
 

@@ -88,8 +88,25 @@ public:
   /// asks the URL of the cutout (the download follows).
   Q_INVOKABLE int downloadCutout(int productId, double ra, double dec, double radius, double emMinimum = -1.,
                                  double emMaximum = -1., bool import = true);
+  /// Download the data of a result of an archive that prepares (stages) its
+  /// files and needs an account (CASDA), or a cutout of them (radius > 0:
+  /// circle on the sky, deg; spectral range in m). Returns the id of the job
+  /// that prepares the files (the downloads follow).
+  Q_INVOKABLE int downloadStaged(int resultId, double ra = 0., double dec = 0., double radius = -1.,
+                                 double emMinimum = -1., double emMaximum = -1., bool import = true);
   /// Import a retrieved file into the scene; the IDs of the nodes loaded
   Q_INVOKABLE QStringList importFile(int fileId);
+
+  /// Accounts of the archives (e.g. CASDA, a CSIRO OPAL account): sign in,
+  /// checked by the archive. remember: the password goes to the keyring of
+  /// the system; otherwise it is kept for this session only. It is never
+  /// written to the settings or the database. Returns the id of the job.
+  Q_INVOKABLE int signIn(int serviceId, const QString& username, const QString& password, bool remember = true);
+  Q_INVOKABLE void signOut(int serviceId);
+  /// The user name of the account of a service (empty: not signed in)
+  Q_INVOKABLE QString accountUser(int serviceId) const;
+  /// The sign in dialog of the account of a service
+  Q_INVOKABLE void showSignIn(int serviceId);
 
   /// "table" or "cards"
   Q_INVOKABLE void setResultsView(const QString& view);
@@ -104,6 +121,8 @@ signals:
   void fileImported(int fileId, const QStringList& nodeIds);
   /// A search finished (all the services answered or failed)
   void searchFinished(int searchId);
+  /// The archive answered a sign in (ok, or the reason)
+  void signedIn(int serviceId, bool ok, const QString& message);
 
 protected:
   void closeEvent(QCloseEvent* event) override;

@@ -24,6 +24,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1345,6 +1346,13 @@ public:
   QStringList keptFiles() const;
   int selectedProduct() const;
   QVariantMap sodaService(int result) const;
+  /// The result is of an archive that stages its files with an account (CASDA)
+  bool isStaged(const QVariantMap& result) const;
+  /// user name and session password of the account of a service (job parameters)
+  QVariantMap accountParameters(int serviceId) const;
+  void updateAccount(const QVariantMap& result);
+  void requestProducts(int result);
+  QString accountKey(int serviceId) const;
   void showPackagesMessage(const QStringList& packages);
 
   qSlicerAstroVODatabase* Database{nullptr};
@@ -1400,6 +1408,12 @@ public:
   QListWidget* ProductsTable{nullptr};
   QPushButton* DownloadButton{nullptr};
   QFrame* CutoutFrame{nullptr};
+  QFrame* AccountFrame{nullptr};
+  QLabel* AccountLabel{nullptr};
+  QPushButton* SignInButton{nullptr};
+  QPushButton* SignOutButton{nullptr};
+  QHash<int, QString> Users;
+  QHash<int, QString> SessionPasswords;
   qSlicerAstroValueField* CutoutRAField{nullptr};
   qSlicerAstroValueField* CutoutDecField{nullptr};
   qSlicerAstroValueField* CutoutRadiusField{nullptr};
@@ -2054,6 +2068,32 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->DetailsMessage->setObjectName("AstroVODetailsMessage");
   layout->addWidget(this->DetailsMessage);
 
+  // account of the archive (e.g. CASDA)
+  this->AccountFrame = new QFrame(this->Details);
+  this->AccountFrame->setObjectName("AstroVOAccountFrame");
+  this->AccountFrame->setProperty("astroRole", "card");
+  QVBoxLayout* account = new QVBoxLayout(this->AccountFrame);
+  account->setContentsMargins(14, 10, 14, 12);
+  account->setSpacing(8);
+  this->AccountLabel = Note(QString(), this->AccountFrame);
+  this->AccountLabel->setObjectName("AstroVOAccountLabel");
+  this->AccountLabel->setTextFormat(Qt::RichText);
+  this->AccountLabel->setOpenExternalLinks(true);
+  account->addWidget(this->AccountLabel);
+  QHBoxLayout* accountButtons = new QHBoxLayout();
+  this->SignInButton = new QPushButton(qSlicerAstroTheme::instance()->icon("unlock", "on-accent"), Tr("Sign in…"),
+                                       this->AccountFrame);
+  this->SignInButton->setObjectName("AstroVOSignInButton");
+  this->SignInButton->setProperty("astroRole", "primary");
+  this->SignOutButton = new QPushButton(qSlicerAstroTheme::instance()->icon("lock", "text"), Tr("Sign out"),
+                                        this->AccountFrame);
+  this->SignOutButton->setObjectName("AstroVOSignOutButton");
+  accountButtons->addWidget(this->SignInButton);
+  accountButtons->addWidget(this->SignOutButton);
+  accountButtons->addStretch(1);
+  account->addLayout(accountButtons);
+  layout->addWidget(this->AccountFrame);
+
   // products
   layout->addWidget(Overline(Tr("Products"), this->Details));
   this->ProductsTable = new QListWidget(this->Details);
@@ -2160,6 +2200,12 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   QObject::connect(this->DownloadButton, &QPushButton::clicked, q, [this]()
     {
     Q_Q(qSlicerAstroVOBrowser);
+    const QVariantMap result = this->Database->result(this->CurrentResult);
+    if (this->isStaged(result))
+      {
+      q->downloadStaged(this->CurrentResult, 0., 0., -1., -1., -1., this->ImportCheckBox->isChecked());
+      return;
+      }
     const int product = this->selectedProduct();
     if (product < 0)
       {
@@ -2206,6 +2252,12 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
         emMaximum = high * 1.e-6;
         }
       }
+    if (this->isStaged(this->Database->result(this->CurrentResult)))
+      {
+      q->downloadStaged(this->CurrentResult, this->CutoutRAField->value(), this->CutoutDecField->value(),
+                        this->CutoutRadiusField->value() / 60., emMinimum, emMaximum, this->ImportCheckBox->isChecked());
+      return;
+      }
     int product = this->selectedProduct();
     if (product < 0)
       {
@@ -2217,6 +2269,16 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
       }
     q->downloadCutout(product, this->CutoutRAField->value(), this->CutoutDecField->value(),
                       this->CutoutRadiusField->value() / 60., emMinimum, emMaximum, this->ImportCheckBox->isChecked());
+    });
+  QObject::connect(this->SignInButton, &QPushButton::clicked, q, [this]()
+    {
+    Q_Q(qSlicerAstroVOBrowser);
+    q->showSignIn(this->Database->result(this->CurrentResult).value("service_id").toInt());
+    });
+  QObject::connect(this->SignOutButton, &QPushButton::clicked, q, [this]()
+    {
+    Q_Q(qSlicerAstroVOBrowser);
+    q->signOut(this->Database->result(this->CurrentResult).value("service_id").toInt());
     });
   QObject::connect(this->CutoutSpectralCheckBox, &QCheckBox::toggled, q, [this](bool checked)
     {
@@ -2689,7 +2751,7 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
       }
     }
   group(Tr("Observation"));
-  if (!result.value("t_exptime").isNull())
+  if (result.value("t_exptime").toDouble() > 0.)
     {
     add(Tr("Exposure"), QString("%1 s").arg(Number(result.value("t_exptime").toDouble(), 5)));
     }
@@ -2729,21 +2791,10 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
   const QString status = result.value("products_status").toString();
   if (result.value("products_status").isNull() && !this->ProductsRequested.contains(this->CurrentResult))
     {
-    this->ProductsRequested.insert(this->CurrentResult);
-    QVariantMap parameters;
-    parameters.insert("result", this->CurrentResult);
-    parameters.insert("timeout", 60);
-    const int id = this->CurrentResult;
-    this->Jobs->submit(
-      "datalink", Tr("Products of %1").arg(this->DetailsTitle->text()), parameters,
-      [this, id](const QVariantMap&) { this->Database->notifyProductsChanged(id); },
-      [this, id](const QString&, const QString&)
-      {
-        this->ProductsRequested.remove(id);
-        this->Database->notifyProductsChanged(id);
-      });
+    this->requestProducts(this->CurrentResult);
     }
-  if (status == "failed")
+  this->updateAccount(result);
+  if (status == "failed" && !(this->isStaged(result) && this->accountParameters(result.value("service_id").toInt()).isEmpty()))
     {
     this->DetailsMessage->showMessage("warning", result.value("products_message").toString());
     }
@@ -2798,7 +2849,8 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     }
   list->setFixedHeight(std::max(1, std::min(list->count(), 5)) * 52 + 4);
   list->setVisible(list->count() > 0);
-  if (products.isEmpty())
+  if (products.isEmpty() && !(status == "failed" && this->isStaged(result) &&
+                              this->accountParameters(result.value("service_id").toInt()).isEmpty()))
     {
     this->DetailsMessage->showMessage(status == "failed" ? "warning" : "info",
                                       status == "failed" ? result.value("products_message").toString() :
@@ -2821,6 +2873,17 @@ int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 //-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::updateProducts()
 {
+  const QVariantMap result = this->Database->result(this->CurrentResult);
+  if (this->isStaged(result))
+    {
+    // the archive prepares the files of the result (all its products)
+    const bool signedIn = !this->accountParameters(result.value("service_id").toInt()).isEmpty();
+    this->DownloadButton->setEnabled(signedIn);
+    this->DownloadButton->setToolTip(signedIn ? Tr("The archive prepares the data (minutes for large cubes), then "
+                                                   "they are downloaded into the VO folder.") :
+                                                Tr("Sign in to the archive first."));
+    return;
+    }
   const QVariantMap product = this->Database->product(this->selectedProduct());
   const bool downloadable = !product.isEmpty() && !product.value("access_url").toString().isEmpty() &&
                             product.value("service_def").toString().isEmpty() &&
@@ -2859,15 +2922,23 @@ QVariantMap qSlicerAstroVOBrowserPrivate::sodaService(int result) const
 void qSlicerAstroVOBrowserPrivate::updateCutout()
 {
   const QVariantMap service = this->sodaService(this->CurrentResult);
-  this->CutoutFrame->setVisible(!service.isEmpty());
-  if (service.isEmpty())
+  const QVariantMap result = this->Database->result(this->CurrentResult);
+  const bool staged = this->isStaged(result);
+  this->CutoutFrame->setVisible(!service.isEmpty() || staged);
+  if (service.isEmpty() && !staged)
     {
     return;
     }
-  const QVariantMap result = this->Database->result(this->CurrentResult);
+  this->CutoutButton->setEnabled(!staged || !this->accountParameters(result.value("service_id").toInt()).isEmpty());
   const QVariantMap search = this->Database->search(result.value("search_id").toInt());
   QVariantMap circle;
   QVariantMap band;
+  if (staged)
+    {
+    // the cutout service of the archive (POS, BAND)
+    circle.insert("name", "CIRCLE");
+    band.insert("name", "BAND");
+    }
   const QVariantList parameters = service.value("parameters").toList();
   for (const QVariant& value : parameters)
     {
@@ -3008,6 +3079,89 @@ void qSlicerAstroVOBrowserPrivate::updateFiles()
     {
     this->FilesHeader->setVisible(this->FilesList->isVisibleTo(this->Details));
     }
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVOBrowserPrivate::isStaged(const QVariantMap& result) const
+{
+  if (result.isEmpty())
+    {
+    return false;
+    }
+  return this->Database->serviceAccount(result.value("service_id").toInt()).value("kind").toString() == "casda";
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVOBrowserPrivate::accountKey(int serviceId) const
+{
+  return QString("SlicerAstro/VOAccounts/%1").arg(QUrl(this->Database->service(serviceId).value("url").toString()).host());
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVOBrowserPrivate::accountParameters(int serviceId) const
+{
+  Q_Q(const qSlicerAstroVOBrowser);
+  QVariantMap parameters;
+  const QString user = q->accountUser(serviceId);
+  if (!user.isEmpty())
+    {
+    parameters.insert("username", user);
+    if (this->SessionPasswords.contains(serviceId))
+      {
+      parameters.insert("password", this->SessionPasswords.value(serviceId));
+      }
+    }
+  return parameters;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::updateAccount(const QVariantMap& result)
+{
+  const int serviceId = result.value("service_id").toInt();
+  const QVariantMap account = this->Database->serviceAccount(serviceId);
+  this->AccountFrame->setVisible(!account.isEmpty());
+  if (account.isEmpty())
+    {
+    return;
+    }
+  const QString user = this->accountParameters(serviceId).value("username").toString();
+  const QString title = account.value("title", Tr("account")).toString().toHtmlEscaped();
+  const QString archive = result.value("service").toString().toHtmlEscaped();
+  if (user.isEmpty())
+    {
+    QString text = Tr("The data of %1 need a <b>%2</b>.").arg(archive, title);
+    if (!account.value("signup").toString().isEmpty())
+      {
+      text += " " + Tr("<a href=\"%1\">Create one</a> (free).").arg(account.value("signup").toString().toHtmlEscaped());
+      }
+    this->AccountLabel->setText(text);
+    }
+  else
+    {
+    this->AccountLabel->setText(Tr("%1: signed in as <b>%2</b>.").arg(title, user.toHtmlEscaped()));
+    }
+  this->SignInButton->setVisible(user.isEmpty());
+  this->SignOutButton->setVisible(!user.isEmpty());
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::requestProducts(int result)
+{
+  this->ProductsRequested.insert(result);
+  QVariantMap parameters = this->accountParameters(this->Database->result(result).value("service_id").toInt());
+  parameters.insert("result", result);
+  parameters.insert("timeout", 60);
+  const QVariantMap row = this->Database->result(result);
+  const QString name = row.value("obs_collection").toString().isEmpty() ? row.value("service").toString() :
+                                                                           row.value("obs_collection").toString();
+  this->Jobs->submit(
+    "datalink", Tr("Products of %1").arg(name), parameters,
+    [this, result](const QVariantMap&) { this->Database->notifyProductsChanged(result); },
+    [this, result](const QString&, const QString&)
+    {
+      this->ProductsRequested.remove(result);
+      this->Database->notifyProductsChanged(result);
+    });
 }
 
 //-----------------------------------------------------------------------------
@@ -3479,6 +3633,235 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
         d->DetailsMessage->showMessage("error", message);
         }
     });
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, double radius, double emMinimum,
+                                          double emMaximum, bool import)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  const QVariantMap result = d->Database->result(resultId);
+  if (result.isEmpty())
+    {
+    return -1;
+    }
+  QVariantMap parameters = d->accountParameters(result.value("service_id").toInt());
+  parameters.insert("result", resultId);
+  parameters.insert("timeout", 1800);
+  if (radius > 0.)
+    {
+    parameters.insert("circle", QVariantList() << ra << dec << radius);
+    }
+  if (emMinimum > 0. && emMaximum > 0.)
+    {
+    parameters.insert("band", QVariantList() << std::min(emMinimum, emMaximum) << std::max(emMinimum, emMaximum));
+    }
+  const bool cutout = parameters.contains("circle") || parameters.contains("band");
+  const QString name = result.value("obs_collection").toString().isEmpty() ? result.value("service").toString() :
+                                                                               result.value("obs_collection").toString();
+  return d->Jobs->submit(
+    "stage", cutout ? tr("Prepare a cutout of %1").arg(name) : tr("Prepare %1").arg(name), parameters,
+    [this, d, resultId, import, cutout](const QVariantMap& answer)
+    {
+      const QString cut = cutout ? QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(
+                                     answer.value("cutout").toMap())).toJson(QJsonDocument::Compact)) : QString();
+      const QString folder = QDir(d->Database->dataDirectory())
+                               .absoluteFilePath(SafeName(d->Database->result(resultId).value("service").toString()) +
+                                                 (cutout ? "/cutouts" : ""));
+      const QStringList urls = answer.value("urls").toStringList();
+      for (const QString& url : urls)
+        {
+        QString name = SafeName(QFileInfo(QUrl(url).path()).fileName());
+        if (name.isEmpty())
+          {
+          name = QString("result-%1.fits").arg(resultId);
+          }
+        d->Jobs->download(
+          QUrl(url), UniquePath(QDir(folder).absoluteFilePath(name)), tr("Download %1").arg(name),
+          [d, resultId, import, cut](const QVariantMap& download)
+          {
+            d->downloadFinished(resultId, -1, download, cut, import);
+          },
+          [d, resultId](const QString& message, const QString& kind)
+          {
+            if (resultId == d->CurrentResult && kind != "cancelled")
+              {
+              d->DetailsMessage->showMessage("error", message);
+              }
+          });
+        }
+      Q_UNUSED(this);
+    },
+    [d, resultId](const QString& message, const QString& kind)
+    {
+      if (resultId == d->CurrentResult && kind != "cancelled")
+        {
+        d->DetailsMessage->showMessage(kind == "account" ? "warning" : "error", message);
+        }
+    });
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowser::signIn(int serviceId, const QString& username, const QString& password, bool remember)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  QVariantMap parameters;
+  parameters.insert("service", serviceId);
+  parameters.insert("username", username.trimmed());
+  parameters.insert("password", password);
+  parameters.insert("remember", remember);
+  const QString user = username.trimmed();
+  return d->Jobs->submit(
+    "login", tr("Sign in to %1").arg(d->Database->service(serviceId).value("name").toString()), parameters,
+    [this, d, serviceId, user, password](const QVariantMap& answer)
+    {
+      d->Users.insert(serviceId, user);
+      if (KeepChoices())
+        {
+        QSettings().setValue(d->accountKey(serviceId), user);
+        }
+      // not in the keyring (not wanted, or no keyring): for this session only
+      if (answer.value("remembered").toBool())
+        {
+        d->SessionPasswords.remove(serviceId);
+        }
+      else
+        {
+        d->SessionPasswords.insert(serviceId, password);
+        }
+      const QVariantMap result = d->Database->result(d->CurrentResult);
+      if (result.value("service_id").toInt() == serviceId)
+        {
+        d->Database->resetProducts(d->CurrentResult);
+        d->ProductsRequested.remove(d->CurrentResult);
+        d->updateDetails();
+        }
+      emit this->signedIn(serviceId, true, QString());
+    },
+    [this, serviceId](const QString& message, const QString&)
+    {
+      emit this->signedIn(serviceId, false, message);
+    });
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowser::signOut(int serviceId)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  const QString user = this->accountUser(serviceId);
+  if (!user.isEmpty())
+    {
+    QVariantMap parameters;
+    parameters.insert("service", serviceId);
+    parameters.insert("username", user);
+    d->Jobs->submit("logout", tr("Sign out of %1").arg(d->Database->service(serviceId).value("name").toString()),
+                    parameters);
+    }
+  d->Users.remove(serviceId);
+  d->SessionPasswords.remove(serviceId);
+  if (KeepChoices())
+    {
+    QSettings().remove(d->accountKey(serviceId));
+    }
+  d->Users.insert(serviceId, QString());
+  d->updateDetails();
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVOBrowser::accountUser(int serviceId) const
+{
+  Q_D(const qSlicerAstroVOBrowser);
+  if (d->Users.contains(serviceId))
+    {
+    return d->Users.value(serviceId);
+    }
+  return KeepChoices() ? QSettings().value(d->accountKey(serviceId)).toString() : QString();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowser::showSignIn(int serviceId)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  const QVariantMap account = d->Database->serviceAccount(serviceId);
+  const QString archive = d->Database->service(serviceId).value("name").toString();
+  QDialog dialog(this);
+  dialog.setObjectName("AstroVOSignInDialog");
+  dialog.setWindowTitle(tr("Sign in to %1").arg(archive));
+  dialog.setMinimumWidth(420);
+  QVBoxLayout* layout = new QVBoxLayout(&dialog);
+  layout->setContentsMargins(20, 18, 20, 16);
+  layout->setSpacing(10);
+  QLabel* title = new QLabel(tr("Sign in to %1").arg(archive), &dialog);
+  qSlicerAstroTheme::setLabelRole(title, "section");
+  layout->addWidget(title);
+  QString text = tr("The data of %1 need a %2.").arg(archive.toHtmlEscaped(),
+                                                     account.value("title", tr("account")).toString().toHtmlEscaped());
+  if (!account.value("signup").toString().isEmpty())
+    {
+    text += " " + tr("<a href=\"%1\">Create one</a> (free).").arg(account.value("signup").toString().toHtmlEscaped());
+    }
+  QLabel* note = Note(text, &dialog);
+  note->setTextFormat(Qt::RichText);
+  note->setOpenExternalLinks(true);
+  layout->addWidget(note);
+  QFormLayout* form = new QFormLayout();
+  form->setSpacing(8);
+  QLineEdit* user = new QLineEdit(this->accountUser(serviceId), &dialog);
+  user->setObjectName("AstroVOSignInUser");
+  user->setPlaceholderText(tr("user name (e-mail)"));
+  QLineEdit* password = new QLineEdit(&dialog);
+  password->setObjectName("AstroVOSignInPassword");
+  password->setEchoMode(QLineEdit::Password);
+  form->addRow(tr("User"), user);
+  form->addRow(tr("Password"), password);
+  layout->addLayout(form);
+  QCheckBox* remember = new QCheckBox(tr("Remember the password (keyring of the system)"), &dialog);
+  remember->setObjectName("AstroVOSignInRemember");
+  remember->setChecked(true);
+  remember->setToolTip(tr("Kept by the system (e.g. Keychain, Windows Credential Manager, Secret Service). "
+                          "Otherwise it is kept for this session only."));
+  layout->addWidget(remember);
+  qSlicerAstroMessageWidget* message = new qSlicerAstroMessageWidget(&dialog);
+  layout->addWidget(message);
+  QHBoxLayout* buttons = new QHBoxLayout();
+  QPushButton* cancel = new QPushButton(tr("Cancel"), &dialog);
+  QPushButton* ok = new QPushButton(tr("Sign in"), &dialog);
+  ok->setObjectName("AstroVOSignInOk");
+  ok->setProperty("astroRole", "primary");
+  ok->setDefault(true);
+  buttons->addStretch(1);
+  buttons->addWidget(cancel);
+  buttons->addWidget(ok);
+  layout->addLayout(buttons);
+  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+  QObject::connect(ok, &QPushButton::clicked, &dialog, [this, serviceId, user, password, remember, ok, message]()
+    {
+    ok->setEnabled(false);
+    message->showMessage("info", tr("Checking with the archive…"));
+    this->signIn(serviceId, user->text(), password->text(), remember->isChecked());
+    });
+  QObject::connect(this, &qSlicerAstroVOBrowser::signedIn, &dialog,
+                   [&dialog, serviceId, ok, message](int service, bool success, const QString& text)
+    {
+    if (service != serviceId)
+      {
+      return;
+      }
+    if (success)
+      {
+      dialog.accept();
+      return;
+      }
+    ok->setEnabled(true);
+    message->showMessage("error", text);
+    });
+  qSlicerAstroTheme::instance()->applyToDialog(&dialog);
+  user->setFocus();
+  if (!user->text().isEmpty())
+    {
+    password->setFocus();
+    }
+  dialog.exec();
 }
 
 //-----------------------------------------------------------------------------

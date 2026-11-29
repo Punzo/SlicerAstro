@@ -32,7 +32,7 @@
 
 namespace
 {
-const int SchemaVersion = 1;
+const int SchemaVersion = 2;
 
 QString Now()
 {
@@ -148,6 +148,7 @@ public:
     return id.isValid() ? id.toLongLong() : 0;
   }
   bool createSchema();
+  bool migrate(int version);
   void addServices();
 };
 
@@ -185,6 +186,27 @@ bool qSlicerAstroVODatabasePrivate::createSchema()
 }
 
 //-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabasePrivate::migrate(int version)
+{
+  // version 1 -> 2: accounts of the services, authenticated tokens of the products
+  if (version == 1)
+    {
+    this->Database.transaction();
+    QSqlQuery query(this->Database);
+    if (!query.exec("ALTER TABLE services ADD COLUMN account TEXT") ||
+        !query.exec("ALTER TABLE products ADD COLUMN token TEXT"))
+      {
+      this->LastError = query.lastError().text();
+      this->Database.rollback();
+      return false;
+      }
+    query.exec(QString("PRAGMA user_version = %1").arg(SchemaVersion));
+    return this->Database.commit();
+    }
+  return this->createSchema();
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroVODatabasePrivate::addServices()
 {
   QFile file(":/AstroVO/services.json");
@@ -203,21 +225,25 @@ void qSlicerAstroVODatabasePrivate::addServices()
       continue;
       }
     const QVariant geometry = service.contains("geometry") ? QVariant(service.value("geometry").toString()) : QVariant();
+    const QVariant account = service.contains("account") ?
+      QVariant(QString::fromUtf8(QJsonDocument(service.value("account").toObject()).toJson(QJsonDocument::Compact))) :
+      QVariant();
     const QVariant existing = this->value("SELECT id FROM services WHERE url = ?", {url});
     if (existing.isValid())
       {
       // the description follows SlicerAstro; enabled stays the user's choice
-      this->run("UPDATE services SET name = ?, title = ?, builtin = 1, geometry = ?, mode = ?, note = ? WHERE id = ?",
+      this->run("UPDATE services SET name = ?, title = ?, builtin = 1, geometry = ?, mode = ?, note = ?, account = ? "
+                "WHERE id = ?",
                 {service.value("name").toString(), service.value("title").toString(), geometry,
-                 service.value("mode").toString("sync"), service.value("note").toString(), existing});
+                 service.value("mode").toString("sync"), service.value("note").toString(), account, existing});
       }
     else
       {
-      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note) "
-                "VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note, account) "
+                "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
                 {service.value("name").toString(), service.value("title").toString(), url,
                  service.value("enabled").toBool(true) ? 1 : 0, geometry, service.value("mode").toString("sync"),
-                 service.value("note").toString()});
+                 service.value("note").toString(), account});
       }
     }
   this->Database.commit();
@@ -287,7 +313,7 @@ bool qSlicerAstroVODatabase::open(const QString& directory)
     this->close();
     return false;
     }
-  if (version < SchemaVersion && !d->createSchema())
+  if (version < SchemaVersion && !(version == 0 ? d->createSchema() : d->migrate(version)))
     {
     const QString error = d->LastError;
     this->close();
@@ -455,6 +481,34 @@ int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, 
     emit this->servicesChanged();
     }
   return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::serviceAccount(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  const QString account = const_cast<qSlicerAstroVODatabasePrivate*>(d)->value(
+    "SELECT account FROM services WHERE id = ?", {id}).toString();
+  return account.isEmpty() ? QVariantMap() : QJsonDocument::fromJson(account.toUtf8()).object().toVariantMap();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setServiceAccount(int id, const QVariantMap& account)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->run("UPDATE services SET account = ? WHERE id = ?",
+         {account.isEmpty() ? QVariant() :
+                              QVariant(QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(account))
+                                                           .toJson(QJsonDocument::Compact))), id});
+  emit this->servicesChanged();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::resetProducts(int result)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->run("UPDATE results SET products_status = NULL, products_message = NULL WHERE id = ?", {result});
+  emit this->productsChanged(result);
 }
 
 //-----------------------------------------------------------------------------

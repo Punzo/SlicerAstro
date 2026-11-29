@@ -79,6 +79,12 @@ public:
   /// Add a TAP service with an ObsCore table; its id (or of the service with
   /// the same URL), -1 on error
   Q_INVOKABLE int addService(const QString& name, const QString& url, const QString& title = QString());
+  /// The account the data of a service need (keys: kind, title, login,
+  /// signup; empty: none). Set for services added by the user.
+  Q_INVOKABLE QVariantMap serviceAccount(int id) const;
+  Q_INVOKABLE void setServiceAccount(int id, const QVariantMap& account);
+  /// The products of a result read again (e.g. after a sign in)
+  Q_INVOKABLE void resetProducts(int result);
   /// Remove a service added by the user (not one of the list of SlicerAstro)
   Q_INVOKABLE bool removeService(int id);
 

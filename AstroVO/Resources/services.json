@@ -15,7 +15,13 @@
     "enabled": true,
     "geometry": "intersects",
     "mode": "sync",
-    "note": "ASKAP surveys, e.g. the WALLABY HI cubes. Downloads need a CSIRO OPAL account."
+    "note": "ASKAP surveys, e.g. the WALLABY HI cubes. Downloads need a CSIRO OPAL account (free).",
+    "account": {
+      "kind": "casda",
+      "title": "CSIRO OPAL account",
+      "login": "https://data.csiro.au/casda_vo_proxy/vo/tap/availability",
+      "signup": "https://opal.atnf.csiro.au/"
+    }
   },
   {
     "name": "ALMA",

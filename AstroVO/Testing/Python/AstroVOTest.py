@@ -94,6 +94,7 @@ class Archive:
         self.cube = cube
         self.picture = picture
         self.requests = []
+        self.polls = 0
         archive = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -105,13 +106,44 @@ class Archive:
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", 0))
-                self.answer(self.rfile.read(length).decode("utf-8"))
+                body = self.rfile.read(length).decode("utf-8")
+                query = urllib.parse.urlparse(self.path).query
+                self.answer("&".join(part for part in (query, body) if part))
+
+            def signedIn(self):
+                import base64
+                header = self.headers.get("Authorization", "")
+                return header == "Basic " + base64.b64encode(b"user:secret").decode()
 
             def answer(self, query):
                 path = urllib.parse.urlparse(self.path).path
                 parameters = {key: values[0] for key, values in urllib.parse.parse_qs(query).items()}
                 archive.requests.append((path, parameters))
                 base = archive.url
+                # an archive with accounts that stages its files (as CASDA)
+                if path == "/casda/login":
+                    return self.send(200 if self.signedIn() else 401, "text/plain", b"")
+                if path == "/casda/tap/sync":
+                    rows = [("ivo://fixture/casda?cube-9", "Fixture WALLABY", "ASKAP", "", "NGC 4636", "cube", 4,
+                             190.7077, 2.6878, 1.0, 30.0, "", 0.2108, 0.2131, f"{base}/casda/datalink?ID=cube-9",
+                             "application/x-votable+xml;content=datalink", 2000)]
+                    return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
+                if path == "/casda/datalink":
+                    if not self.signedIn():
+                        return self.send(401, "text/html", b"<html>401</html>")
+                    return self.send(200, "application/x-votable+xml;content=datalink", archive.casdaDatalink())
+                if path == "/casda/async" and self.command == "POST":
+                    archive.polls = 0
+                    self.send_response(303)
+                    self.send_header("Location", f"{base}/casda/async/job1")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if path in ("/casda/async/job1/parameters", "/casda/async/job1/phase"):
+                    return self.send(200, "text/plain", b"")
+                if path == "/casda/async/job1":
+                    archive.polls += 1
+                    return self.send(200, "text/xml", archive.uwsJob("EXECUTING" if archive.polls < 2 else "COMPLETED"))
                 if path == "/tap/sync":
                     adql = parameters.get("QUERY", "")
                     if "INTERSECTS" in adql.upper():
@@ -187,6 +219,34 @@ class Archive:
 </VOTABLE>"""
         return table.replace("</VOTABLE>", service).encode("utf-8")
 
+    def casdaDatalink(self):
+        base = self.url
+        fields = (("ID", "char"), ("access_url", "char"), ("service_def", "char"), ("error_message", "char"),
+                  ("semantics", "char"), ("description", "char"), ("content_type", "char"),
+                  ("content_length", "long"), ("authenticated_id_token", "char"))
+        rows = (("ivo://fixture/casda?cube-9", "", "async_service", "", "#this", "The cube (staged)",
+                 "application/fits", 2048000, "token-9"),
+                ("ivo://fixture/casda?cube-9", "", "cutout_service", "", "#cutout", "Cutout of the cube",
+                 "application/fits", None, "token-9-cutout"))
+        table = votable(fields, rows).decode("utf-8")
+        services = "".join(f"""<RESOURCE type="meta" utype="adhoc:service" ID="{name}">
+<PARAM name="standardID" datatype="char" arraysize="*" value="ivo://ivoa.net/std/SODA#async-1.0"/>
+<PARAM name="accessURL" datatype="char" arraysize="*" value="{base}/casda/async"/>
+<GROUP name="inputParams"><PARAM name="ID" datatype="char" arraysize="*" value=""/></GROUP>
+</RESOURCE>
+""" for name in ("async_service", "cutout_service"))
+        return table.replace("</VOTABLE>", services + "</VOTABLE>").encode("utf-8")
+
+    def uwsJob(self, phase):
+        base = self.url
+        results = "" if phase != "COMPLETED" else f"""<uws:results>
+<uws:result id="1" xlink:href="{base}/files/casda9.fits"/>
+<uws:result id="2" xlink:href="{base}/files/casda9.fits.checksum"/>
+</uws:results>"""
+        return f"""<?xml version="1.0" encoding="UTF-8"?>
+<uws:job xmlns:uws="http://www.ivoa.net/xml/UWS/v1.0" xmlns:xlink="http://www.w3.org/1999/xlink">
+<uws:jobId>job1</uws:jobId><uws:phase>{phase}</uws:phase>{results}</uws:job>""".encode("utf-8")
+
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
@@ -213,7 +273,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.archive.stop()
 
     def runTest(self):
-        for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Browser):
+        for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Browser):
             self.setUp()
             try:
                 test()
@@ -343,6 +403,35 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         with self.assertRaises(worker.WorkerError):
             worker.actionCutout(context, product=database.execute(
                 "SELECT id FROM products WHERE result_id = ?", (direct,)).fetchone()[0], circle=[190.7, 2.69, 0.05])
+
+        # an archive with accounts that stages its files (as CASDA)
+        account = {"kind": "casda", "title": "Fixture account", "login": self.archive.url + "/casda/login"}
+        casda = database.execute("INSERT INTO services (name, url, account) VALUES ('CASDA', ?, ?)",
+                                 (self.archive.url + "/casda/tap", json.dumps(account))).lastrowid
+        database.commit()
+        worker.actionQuery(context, search=search, service=casda, timeout=20)
+        staged = database.execute("SELECT id FROM results WHERE service_id = ?", (casda,)).fetchone()[0]
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionDatalink(context, result=staged, timeout=20)
+        self.assertEqual(failure.exception.kind, "account")
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionLogin(context, service=casda, username="user", password="wrong")
+        self.assertEqual(failure.exception.kind, "account")
+        self.assertTrue(worker.actionLogin(context, service=casda, username="user", password="secret")["ok"])
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionStage(context, result=staged, timeout=20)
+        self.assertEqual(failure.exception.kind, "account")
+        answer = worker.actionStage(context, result=staged, username="user", password="secret", circle=[190.7, 2.69, 0.05],
+                                    band=[0.2112, 0.2110], timeout=20, interval=0.05)
+        self.assertEqual(answer["urls"], [self.archive.url + "/files/casda9.fits"])
+        self.assertEqual(answer["cutout"], {"POS": "CIRCLE 190.70000000 2.69000000 0.05000000", "BAND": "0.211 0.2112"})
+        self.assertEqual(self.archive.polls, 2)
+        created = [parameters for route, parameters in self.archive.requests if route == "/casda/async"]
+        self.assertEqual(created[-1], {"ID": "token-9-cutout"})
+        cut = [parameters for route, parameters in self.archive.requests if route == "/casda/async/job1/parameters"]
+        self.assertEqual(cut[-1]["POS"], "CIRCLE 190.70000000 2.69000000 0.05000000")
+        tokens = database.execute("SELECT token FROM products WHERE result_id = ? ORDER BY id", (staged,)).fetchall()
+        self.assertEqual([token[0] for token in tokens], ["token-9", "token-9-cutout"])
         database.close()
 
     def test_Database(self):
@@ -352,7 +441,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         database = slicer.qSlicerAstroVODatabase()
         folder = os.path.join(self.directory, "database")
         self.assertTrue(database.open(folder), database.lastError())
-        self.assertEqual(database.schemaVersion(), 1)
+        self.assertEqual(database.schemaVersion(), 2)
         names = [service["name"] for service in database.services()]
         for name in ("CADC", "CASDA", "ALMA", "ESO"):
             self.assertIn(name, names)
@@ -395,6 +484,25 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(database.filesSize(), 1000)
         self.assertTrue(database.removeSearch(search))
         self.assertEqual(database.searchCount(), 0)
+        casda = [service for service in database.services() if service["name"] == "CASDA"][0]
+        self.assertEqual(database.serviceAccount(casda["id"])["kind"], "casda")
+        self.assertEqual(database.serviceAccount(cadc["id"]), {})
+        database.close()
+
+        # a database of version 1 (without accounts and tokens) is migrated
+        connection = sqlite3.connect(os.path.join(folder, "VO.sqlite"))
+        connection.execute("ALTER TABLE services DROP COLUMN account")
+        connection.execute("ALTER TABLE products DROP COLUMN token")
+        connection.execute("PRAGMA user_version = 1")
+        connection.commit()
+        connection.close()
+        self.assertTrue(database.open(folder), database.lastError())
+        connection = sqlite3.connect(os.path.join(folder, "VO.sqlite"))
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertIn("token", [row[1] for row in connection.execute("PRAGMA table_info(products)")])
+        connection.close()
+        self.assertEqual(database.serviceAccount(casda["id"])["kind"], "casda")
+        self.assertEqual(database.service(cadc["id"])["enabled"], 0)
         database.close()
 
     def test_Jobs(self):
@@ -440,6 +548,70 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(jobs.job(missing)["state"], "failed")
         self.assertEqual(jobs.job(missing)["errorKind"], "not-found")
         self.assertTrue(self.wait(jobs, 30))
+
+    def test_Account(self):
+        """An archive with accounts that stages its files (as CASDA): its
+        products need the account, a wrong password is refused, the password
+        stays out of the database, the files are prepared then downloaded
+        (whole and cutout), sign out."""
+        self.delayDisplay("Accounts")
+        browser = self.openBrowser()
+        browser.show()
+        database = browser.database()
+        jobs = browser.jobManager()
+        database.setServiceEnabled(self.serviceId, False)
+        casda = database.addService("FixtureCASDA", self.archive.url + "/casda/tap")
+        database.setServiceAccount(casda, {"kind": "casda", "title": "Fixture account",
+                                           "login": self.archive.url + "/casda/login",
+                                           "signup": "https://example.org/signup"})
+        search = browser.search("190.7077 2.6878", 10., "cube")
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        ids = browser.resultIds()
+        self.assertEqual(len(ids), 1)
+        result = ids[0]
+        browser.selectResult(result)
+        self.assertTrue(self.wait(jobs, 60))
+        self.assertEqual(database.result(result)["products_status"], "failed")
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOAccountFrame").visible)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVODownloadButton").enabled)
+
+        answers = []
+        browser.connect("signedIn(int,bool,QString)", lambda service, ok, message: answers.append((ok, message)))
+        browser.signIn(casda, "user", "wrong", False)
+        self.assertTrue(self.wait(jobs, 30))
+        self.assertFalse(answers[-1][0])
+        self.assertEqual(browser.accountUser(casda), "")
+        login = browser.signIn(casda, "user", "secret", False)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        self.assertTrue(answers[-1][0], answers)
+        self.assertEqual(browser.accountUser(casda), "user")
+        self.assertNotIn("password", jobs.job(login)["parameters"])
+        stored = sqlite3.connect(database.databasePath()).execute("SELECT parameters FROM jobs").fetchall()
+        self.assertFalse([row for row in stored if "secret" in (row[0] or "")], stored)
+        # the products with the account
+        self.assertEqual(database.result(result)["products_status"], "done")
+        self.assertFalse(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVODownloadButton").enabled)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutFrame").visible)
+
+        browser.downloadStaged(result, 0., 0., -1., -1., -1., True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        files = database.files(result)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(os.path.basename(files[0]["absolute_path"]), "casda9.fits")
+        browser.downloadStaged(result, 190.7, 2.69, 0.05, -1., -1., True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        files = database.files(result)
+        self.assertEqual(len(files), 2)
+        self.assertEqual(json.loads(files[0]["cutout"])["POS"], "CIRCLE 190.70000000 2.69000000 0.05000000")
+        self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 2)
+
+        browser.signOut(casda)
+        self.assertTrue(self.wait(jobs, 30))
+        self.assertEqual(browser.accountUser(casda), "")
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
+        browser.close()
 
     def test_Browser(self):
         """The sky browser from a search to the data in the scene: search on
