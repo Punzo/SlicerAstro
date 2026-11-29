@@ -236,6 +236,30 @@ if(WIN32)
     install(FILES ${_dll} DESTINATION ${Slicer_INSTALL_THIRDPARTY_BIN_DIR} COMPONENT RuntimeLibraries)
     unset(_dll)
   endforeach()
+  if(MSVC)
+    # The LLVM OpenMP runtime of 3DBarolo (built with /openmp:llvm): 3D Slicer
+    # installs only the default one of MSVC (vcomp140.dll), and AstroModeling
+    # does not load without it. In the redistributable files of Visual Studio
+    # (VCToolsRedistDir, or the Redist directory next to the compiler), or
+    # else next to the compiler.
+    get_filename_component(_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" _redist_dir)
+    file(GLOB _omp_dlls
+      "${_redist_dir}/x64/Microsoft.VC*.OpenMP.LLVM/libomp140.x86_64.dll"
+      "${_compiler_dir}/../../../../../../Redist/MSVC/*/x64/Microsoft.VC*.OpenMP.LLVM/libomp140.x86_64.dll"
+      )
+    if(_omp_dlls)
+      list(GET _omp_dlls 0 _omp_dll)
+    else()
+      find_file(_omp_dll libomp140.x86_64.dll PATHS ${_compiler_dir} NO_DEFAULT_PATH NO_CACHE)
+    endif()
+    if(NOT _omp_dll)
+      message(FATAL_ERROR "libomp140.x86_64.dll (LLVM OpenMP runtime of MSVC) was not found in: "
+                          "${_redist_dir}/x64, the Redist directory of Visual Studio and ${_compiler_dir}")
+    endif()
+    install(FILES ${_omp_dll} DESTINATION ${Slicer_INSTALL_THIRDPARTY_BIN_DIR} COMPONENT RuntimeLibraries)
+    unset(_omp_dll)
+  endif()
 else()
   foreach(library IN ITEMS ${CFITSIO_LIBRARY} ${WCSLIB_LIBRARY} ${FFTW3_LIBRARY} ${ERFA_LIBRARY} ${BBAROLO_LIBRARY})
     slicerInstallLibrary(FILE ${library}
@@ -245,8 +269,7 @@ else()
   endforeach()
   if(NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # The OpenMP runtime of 3DBarolo (GCC): not installed on all the Linux
-    # systems (AstroModeling did not load without it). On Windows 3D Slicer
-    # installs the one of MSVC (CMAKE_INSTALL_OPENMP_LIBRARIES).
+    # systems (AstroModeling did not load without it). On Windows: above.
     execute_process(
       COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libgomp.so.1
       OUTPUT_VARIABLE _gomp
