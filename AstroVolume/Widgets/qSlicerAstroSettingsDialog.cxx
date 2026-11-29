@@ -57,6 +57,9 @@ const char* QualityKey = "SlicerAstro/VolumeRenderingQuality";
 const char* AutoShow3DKey = "SlicerAstro/AutoShow3DMaximumMegabytes";
 const char* LargeDataKey = "SlicerAstro/LargeDataFraction";
 const char* ScenesKey = "SlicerAstro/ScenesDirectory";
+const char* VODirectoryKey = "SlicerAstro/VODirectory";
+const char* VOMaximumSizeKey = "SlicerAstro/VOMaximumSize";
+const char* VOWorkersKey = "SlicerAstro/VOWorkers";
 
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
@@ -101,6 +104,9 @@ public:
   qSlicerAstroSegmentedButton* QualityButton{nullptr};
   qSlicerAstroValueField* AutoShowField{nullptr};
   qSlicerAstroValueField* LargeDataField{nullptr};
+  QLineEdit* VOEdit{nullptr};
+  qSlicerAstroValueField* VOSizeField{nullptr};
+  qSlicerAstroValueField* VOWorkersField{nullptr};
 };
 
 //-----------------------------------------------------------------------------
@@ -205,6 +211,40 @@ qSlicerAstroSettingsDialog::qSlicerAstroSettingsDialog(QWidget* parent)
   addRow(Tr("Offer a part above"), d->LargeDataField, Tr(
     "Files larger than this fraction of the memory of the computer: a dialog offers to load a part (a box on "
     "the sky and a range of channels) or an extension of the file."));
+
+  // Virtual Observatory
+  addSection(Tr("Virtual Observatory"));
+  QWidget* voFolder = new QWidget(this);
+  QHBoxLayout* voFolderLayout = new QHBoxLayout(voFolder);
+  voFolderLayout->setContentsMargins(0, 0, 0, 0);
+  voFolderLayout->setSpacing(6);
+  d->VOEdit = new QLineEdit(voFolder);
+  d->VOEdit->setObjectName("SettingsVOEdit");
+  QPushButton* voBrowse = new QPushButton(theme->icon("folder", "text"), Tr("Choose..."), voFolder);
+  voBrowse->setObjectName("SettingsVOBrowse");
+  voBrowse->setToolTip(Tr("Choose the folder of the sky searches and of the retrieved data."));
+  voFolderLayout->addWidget(d->VOEdit, 1);
+  voFolderLayout->addWidget(voBrowse);
+  addRow(Tr("VO folder"), voFolder, Tr(
+    "Folder of the sky search (Virtual Observatory): the database of the searches and their results, the "
+    "pictures of the results and the retrieved data (they are imported into the scene from there)."));
+  d->VOSizeField = new qSlicerAstroValueField(this);
+  d->VOSizeField->setObjectName("SettingsVOSizeField");
+  d->VOSizeField->setUnit("GB");
+  d->VOSizeField->setDecimals(0);
+  d->VOSizeField->setRange(1., 100000.);
+  d->VOSizeField->setSingleStep(5.);
+  addRow(Tr("Keep at most"), d->VOSizeField, Tr(
+    "Maximum size of the retrieved data in the VO folder: above it the data used least recently are removed "
+    "(never the data of the scene). The searches and their results stay."));
+  d->VOWorkersField = new qSlicerAstroValueField(this);
+  d->VOWorkersField->setObjectName("SettingsVOWorkersField");
+  d->VOWorkersField->setUnit(Tr("processes"));
+  d->VOWorkersField->setDecimals(0);
+  d->VOWorkersField->setRange(1., 8.);
+  d->VOWorkersField->setSingleStep(1.);
+  addRow(Tr("Parallel queries"), d->VOWorkersField, Tr(
+    "Worker processes of the sky search: the archives are asked in parallel, up to this number at a time."));
   layout->addLayout(grid);
   layout->addStretch(1);
 
@@ -253,6 +293,22 @@ qSlicerAstroSettingsDialog::qSlicerAstroSettingsDialog(QWidget* parent)
       this->setScenesDirectory(directory);
       }
     });
+  QObject::connect(d->VOEdit, &QLineEdit::editingFinished, this, [this, d]()
+    {
+    this->setVODirectory(d->VOEdit->text());
+    });
+  QObject::connect(voBrowse, &QPushButton::clicked, this, [this, d]()
+    {
+    const QString directory = QFileDialog::getExistingDirectory(this, Tr("VO folder"), d->VOEdit->text());
+    if (!directory.isEmpty())
+      {
+      this->setVODirectory(directory);
+      }
+    });
+  QObject::connect(d->VOSizeField, &qSlicerAstroValueField::valueChanged, this,
+                   &qSlicerAstroSettingsDialog::setVOMaximumGigabytes);
+  QObject::connect(d->VOWorkersField, &qSlicerAstroValueField::valueChanged, this,
+                   &qSlicerAstroSettingsDialog::setVOWorkers);
   QObject::connect(close, SIGNAL(clicked()), this, SLOT(accept()));
   theme->applyToDialog(this);
 }
@@ -293,6 +349,26 @@ QString qSlicerAstroSettingsDialog::scenesDirectory()
 }
 
 //-----------------------------------------------------------------------------
+QString qSlicerAstroSettingsDialog::voDirectory()
+{
+  // default: next to the scenes folder (<home>/SlicerAstro/VO)
+  QDir scenes(scenesDirectory());
+  const QString parent = scenes.cdUp() ? scenes.absolutePath() : QDir(QDir::homePath()).filePath("SlicerAstro");
+  const QString defaultDirectory = QDir(parent).filePath("VO");
+  const QString directory = QSettings().value(VODirectoryKey, defaultDirectory).toString();
+  return directory.isEmpty() ? defaultDirectory : directory;
+}
+
+double qSlicerAstroSettingsDialog::voMaximumGigabytes()
+{
+  return std::max(1., QSettings().value(VOMaximumSizeKey, 20.).toDouble());
+}
+
+int qSlicerAstroSettingsDialog::voWorkers()
+{
+  return std::max(1, std::min(8, QSettings().value(VOWorkersKey, 3).toInt()));
+}
+
 void qSlicerAstroSettingsDialog::applySettings(vtkSlicerAstroVolumeLogic* logic)
 {
   if (!logic)
@@ -334,6 +410,12 @@ void qSlicerAstroSettingsDialog::updateFromSettings()
   d->LargeDataField->setValue(largeDataPercent());
   const QSignalBlocker scenesBlocker(d->ScenesEdit);
   d->ScenesEdit->setText(QDir::toNativeSeparators(scenesDirectory()));
+  const QSignalBlocker voBlocker(d->VOEdit);
+  d->VOEdit->setText(QDir::toNativeSeparators(voDirectory()));
+  const QSignalBlocker voSizeBlocker(d->VOSizeField);
+  d->VOSizeField->setValue(voMaximumGigabytes());
+  const QSignalBlocker voWorkersBlocker(d->VOWorkersField);
+  d->VOWorkersField->setValue(voWorkers());
 }
 
 //-----------------------------------------------------------------------------
@@ -373,4 +455,27 @@ void qSlicerAstroSettingsDialog::setScenesDirectory(const QString& directory)
     QSettings().setValue(ScenesKey, QDir::fromNativeSeparators(directory.trimmed()));
     }
   this->updateFromSettings();
+}
+
+void qSlicerAstroSettingsDialog::setVODirectory(const QString& directory)
+{
+  const QString folder = QDir::fromNativeSeparators(directory.trimmed());
+  if (!folder.isEmpty() && folder != voDirectory())
+    {
+    QSettings().setValue(VODirectoryKey, folder);
+    emit this->voSettingsChanged();
+    }
+  this->updateFromSettings();
+}
+
+void qSlicerAstroSettingsDialog::setVOMaximumGigabytes(double gigabytes)
+{
+  QSettings().setValue(VOMaximumSizeKey, std::max(1., gigabytes));
+  emit this->voSettingsChanged();
+}
+
+void qSlicerAstroSettingsDialog::setVOWorkers(double workers)
+{
+  QSettings().setValue(VOWorkersKey, std::max(1, std::min(8, static_cast<int>(workers + 0.5))));
+  emit this->voSettingsChanged();
 }

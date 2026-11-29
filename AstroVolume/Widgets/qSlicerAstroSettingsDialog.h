@@ -56,6 +56,17 @@ public:
   static double autoShow3DMaximumMegabytes();
   static double largeDataPercent();
   static QString scenesDirectory();
+  /// Virtual Observatory: the folder of the searches and of the retrieved
+  /// data (default: the parent of the scenes folder + /VO), its maximum size
+  /// (GB; the oldest retrieved data are removed above it) and the number of
+  /// worker processes of the searches
+  static QString voDirectory();
+  static double voMaximumGigabytes();
+  static int voWorkers();
+
+signals:
+  /// The settings of the Virtual Observatory changed (folder, size, workers)
+  void voSettingsChanged();
 
 public slots:
   void setSaveCompressed(bool compressed);
@@ -64,6 +75,9 @@ public slots:
   void setAutoShow3DMaximumMegabytes(double megabytes);
   void setLargeDataPercent(double percent);
   void setScenesDirectory(const QString& directory);
+  void setVODirectory(const QString& directory);
+  void setVOMaximumGigabytes(double gigabytes);
+  void setVOWorkers(double workers);
   /// The fields from the settings
   void updateFromSettings();
 

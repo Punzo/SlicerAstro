@@ -53,6 +53,7 @@
 
 // Slicer includes
 #include "vtkSlicerConfigure.h"
+#include "qSlicerAbstractCoreModule.h"
 #include "qSlicerApplication.h"
 #include "qSlicerIO.h"
 #include "qSlicerIOManager.h"
@@ -352,11 +353,10 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
     Tr("The saved scenes (Scenes in the rail): open one, or save the current one."),
     [q]() { emit q->scenesRequested(); });
   this->SkyCard = this->addCard("SkySearchCard", "globe", Tr("Search the sky"),
-    Tr("Virtual Observatory archives: coming in a next version."),
-    Tr("Find cubes and images in Virtual Observatory archives by object or position (not available yet)."),
-    nullptr);
-  this->SkyCard->setEnabled(false);
-  this->SkyCard->setCursor(Qt::ArrowCursor);
+    Tr("Cubes, images and spectra of the Virtual Observatory archives."),
+    Tr("The sky browser: search the Virtual Observatory archives (CADC, CASDA, ALMA, ESO, ...) by object or "
+       "position, download the data or a cutout and import them."),
+    [q]() { q->openSkySearch(); });
   this->LearnCard = this->addCard("LearnCard", "help", Tr("Learn"),
     Tr("Guides for every module, methods, and how to cite."),
     Tr("The SlicerAstro documentation, in the web browser."),
@@ -1069,6 +1069,19 @@ void qSlicerAstroWelcomeWidget::openWorkbench()
   if (moduleManager && moduleManager->module("AstroWorkbench") && app->layoutManager())
     {
     app->layoutManager()->setCurrentModule("AstroWorkbench");
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroWelcomeWidget::openSkySearch()
+{
+  // the AstroVO module (not a dependency of AstroVolume): its showBrowser slot
+  qSlicerApplication* app = qSlicerApplication::application();
+  qSlicerModuleManager* moduleManager = app ? app->moduleManager() : nullptr;
+  QObject* module = moduleManager ? moduleManager->module("AstroVO") : nullptr;
+  if (module)
+    {
+    QMetaObject::invokeMethod(module, "showBrowser");
     }
 }
 

@@ -68,6 +68,8 @@ public slots:
   void openData();
   /// The AstroWorkbench module
   void openWorkbench();
+  /// The sky browser of the AstroVO module (Virtual Observatory)
+  void openSkySearch();
   /// The SlicerAstro documentation in the web browser
   void openDocumentation();
   /// The About window of SlicerAstro (versions, shortcuts, credits)

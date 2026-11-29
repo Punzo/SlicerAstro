@@ -9,8 +9,9 @@ and where the Workbench keeps its files.
 
 ## Home
 
-The rail on the left has **Home**, **Scenes** and **Data** (and **Sky**, the
-Virtual Observatory search of a later version). **Home** is the welcome page
+The rail on the left has **Home**, **Scenes** and **Data**, and **Sky**: the
+sky browser, a window of its own, searches the Virtual Observatory archives
+(see [AstroVO](modules/astrovo.md)). **Home** is the welcome page
 of SlicerAstro in place of the views and panels: open data, the scenes,
 the documentation, the recent files and scenes (newest first) and the
 sample data (downloaded once, then cached). It opens when the Workbench starts

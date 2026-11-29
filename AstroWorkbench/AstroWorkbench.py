@@ -1317,7 +1317,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertFalse(mainWindow.findChild("QDockWidget", name).visible, name)
         self.assertIsNone(mainWindow.findChild("QToolButton", "Rail_samples"))
         self.assertFalse(slicer.util.findChild(home, "WorkbenchCard").visible)
-        self.assertFalse(slicer.util.findChild(home, "SkySearchCard").enabled)
+        self.assertTrue(slicer.util.findChild(home, "SkySearchCard").enabled)
+        # the sky browser (AstroVO), a window of its own: not a page of the rail
+        sky = slicer.util.findChild(mainWindow, "Rail_sky")
+        self.assertTrue(sky.enabled)
+        self.assertFalse(sky.checkable)
         # the header: layouts first, then the tools and the markups; they act
         # on the views, disabled on the home page (theme, help... enabled)
         header = workbench().header

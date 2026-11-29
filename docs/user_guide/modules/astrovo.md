@@ -1,0 +1,95 @@
+# AstroVO (sky search)
+
+Data of the Virtual Observatory archives around an object or a position:
+cubes, images and spectra of the
+[ObsCore](https://www.ivoa.net/documents/ObsCore/) tables of TAP services,
+found, retrieved and imported into the scene. The searches run in the
+background: the work goes on in the views meanwhile.
+
+The sky browser is a window of its own. It opens from the *Sky* entry of the
+AstroWorkbench rail, the *Search the sky* card of the home page, or the panel
+of the AstroVO module (*Open the sky browser*).
+
+## Searching
+
+- **Object or position**: a name, resolved by
+  [Sesame](https://cds.unistra.fr/cgi-bin/Sesame) (SIMBAD, NED, VizieR) and
+  then by NED, or ICRS coordinates in degrees (`190.708 2.688`) or
+  sexagesimal (`12:42:49.8 +02:41:16`).
+- **Radius**: the data whose field touches the circle of this radius.
+- **Data**: cubes, images, spectra or all types.
+- **Spectral range**: any, the HI line at a range of velocities (cz, optical
+  convention), a range of frequencies or of wavelengths.
+- **Archives**: the services searched. SlicerAstro lists CADC, CASDA, ALMA
+  and ESO (on) and MAST, GAVO and ASTRON (off: slower or less often useful
+  for line data). Any TAP service with an ObsCore table can be added.
+
+The archives are asked in parallel (*Parallel queries* in the settings); the
+results come in as they answer. Under the title of the search each archive
+shows its number of results (`+`: more than the 1000 kept), or why it
+failed. *Stop* ends the queries of the search shown.
+
+The searches stay in the list on the left (right click: search again,
+remove).
+
+## Results
+
+The results are a table (collection, telescope and instrument, target, type,
+spectral range, resolution, size, distance from the position searched,
+archive) or cards with a picture: the preview of the archive when it has
+one, otherwise the sky at the position (DSS2 colour, from the
+[hips2fits](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
+service of the CDS).
+
+A result shows its details and its **products**
+([DataLink](https://www.ivoa.net/documents/DataLink/)): the data, previews,
+auxiliary files, packages, cutout services.
+
+- **Download**: the product chosen, into the VO folder. Very large data ask
+  first: a cutout is often much smaller.
+- **Cutout**: when the archive has a cutout service
+  ([SODA](https://www.ivoa.net/documents/SODA/)), only the part of the data
+  in a circle on the sky (and in a spectral range) is downloaded.
+- **Import into the scene when downloaded**: FITS data are loaded as
+  datasets. Their nodes keep the provenance in the attributes
+  `SlicerAstro.VO.DID` (publisher identifier), `SlicerAstro.VO.Service`,
+  `SlicerAstro.VO.Collection`, `SlicerAstro.VO.URL`,
+  `SlicerAstro.VO.Retrieved` and, for cutouts, `SlicerAstro.VO.Cutout`.
+- **Retrieved**: the files of the result in the VO folder: import them
+  again, show their folder, remove them.
+
+Some archives need an account to download their data (e.g. CASDA, a CSIRO
+OPAL account): their results are found, the download answers that an
+account is needed. ALMA delivers the data of an observation as packages
+(tar files).
+
+## Jobs
+
+*Jobs* at the bottom shows the queries, products and downloads with their
+progress; they can be cancelled and tried again (a download goes on from
+where it stopped when the archive allows it).
+
+## The VO folder
+
+The searches, their results and the pictures, and the retrieved data are
+kept in the VO folder (settings of SlicerAstro, *Virtual Observatory*;
+default `<home>/SlicerAstro/VO`, next to the scenes folder). Above the
+maximum size the retrieved data used least recently are removed (never the
+data of the scene); the searches stay.
+
+## Python
+
+```python
+browser = slicer.modules.astrovo.browser()
+search = browser.search("NGC 4636", 10, "cube")
+jobs = browser.jobManager()
+jobs.waitForIdle(120000)
+database = browser.database()
+for result in browser.resultIds():
+    print(database.result(result)["obs_publisher_did"])
+```
+
+The protocol work (pyvo, astropy) runs in worker processes (`PythonSlicer -m
+AstroVOLib.worker`), not in the Python of 3D Slicer. SlicerAstroApp includes
+pyvo and astropy; the SlicerAstro extension offers to install them on the
+first search.

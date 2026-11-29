@@ -1,0 +1,6 @@
+# Python packages of the sky search (AstroVO): the worker processes speak the
+# IVOA protocols with pyvo and astropy. SlicerAstroApp bundles them; in the
+# extension the sky browser offers to install them, and the CI installs them
+# for the tests.
+pyvo>=1.6
+astropy>=7

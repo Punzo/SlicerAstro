@@ -18,6 +18,7 @@ astropvdiagram
 astromodeling
 astroreproject
 astrosofiacatalog
+astrovo
 ```
 
 All the long computations run in the background: a progress dialog shows

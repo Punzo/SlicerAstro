@@ -96,8 +96,11 @@ else
 fi
 notice "3D Slicer" "built in $(( (SECONDS - start) / 60 )) min"
 
-# numpy/scipy references of the smoothing tests (scipy is not part of 3D Slicer)
-"$WORK/Slicer-build/python-install/bin/PythonSlicer" -m pip install -q scipy
+# numpy/scipy references of the smoothing tests (scipy is not part of 3D Slicer);
+# pyvo and astropy of the sky search (AstroVO), installed on request by the
+# extension (bundled in SlicerAstroApp)
+"$WORK/Slicer-build/python-install/bin/PythonSlicer" -m pip install -q scipy \
+  -r "$SOURCE/AstroVO/Resources/requirements.txt"
 
 echo "== SlicerAstro"
 cmake -S "$SOURCE" -B SlicerAstro-build \

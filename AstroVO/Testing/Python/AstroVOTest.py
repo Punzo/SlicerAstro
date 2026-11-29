@@ -1,0 +1,503 @@
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+import qt
+import slicer
+from slicer.ScriptedLoadableModule import (
+    ScriptedLoadableModule,
+    ScriptedLoadableModuleLogic,
+    ScriptedLoadableModuleTest,
+    ScriptedLoadableModuleWidget,
+)
+
+
+class AstroVOTest(ScriptedLoadableModule):
+    def __init__(self, parent):
+        ScriptedLoadableModule.__init__(self, parent)
+        self.parent.title = "Astro VO Test"
+        self.parent.categories = ["Testing.TestCases"]
+        self.parent.dependencies = ["AstroVO"]
+        self.parent.contributors = ["Davide Punzo (Kapteyn Astronomical Institute)"]
+        self.parent.helpText = """
+Sky search (Virtual Observatory) against a local server that plays the
+archives (TAP with an ObsCore table, DataLink, SODA cutouts, files): the
+worker functions, the database, the jobs (worker processes, downloads,
+cancel) and the sky browser from the search to the data in the scene.
+"""
+        self.parent.hidden = True
+
+
+class AstroVOTestWidget(ScriptedLoadableModuleWidget):
+    pass
+
+
+class AstroVOTestLogic(ScriptedLoadableModuleLogic):
+    pass
+
+
+#
+# local archive
+#
+
+OBSCORE_FIELDS = (
+    ("obs_publisher_did", "char"), ("obs_collection", "char"), ("facility_name", "char"),
+    ("instrument_name", "char"), ("target_name", "char"), ("dataproduct_type", "char"), ("calib_level", "int"),
+    ("s_ra", "double"), ("s_dec", "double"), ("s_fov", "double"), ("s_resolution", "double"),
+    ("s_region", "char"), ("em_min", "double"), ("em_max", "double"), ("access_url", "char"),
+    ("access_format", "char"), ("access_estsize", "long"))
+
+
+def votable(fields, rows, status="OK", message=""):
+    def cell(value):
+        return "" if value is None else str(value).replace("&", "&amp;").replace("<", "&lt;")
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">',
+             '<RESOURCE type="results">', f'<INFO name="QUERY_STATUS" value="{status}">{cell(message)}</INFO>']
+    if status == "OK":
+        lines.append("<TABLE>")
+        for name, datatype in fields:
+            arraysize = ' arraysize="*"' if datatype == "char" else ""
+            lines.append(f'<FIELD name="{name}" datatype="{datatype}"{arraysize}/>')
+        lines.append("<DATA><TABLEDATA>")
+        for row in rows:
+            lines.append("<TR>" + "".join(f"<TD>{cell(value)}</TD>" for value in row) + "</TR>")
+        lines.append("</TABLEDATA></DATA></TABLE>")
+    lines += ["</RESOURCE>", "</VOTABLE>"]
+    return "\n".join(lines).encode("utf-8")
+
+
+def png(width, height, colour):
+    """A PNG image of one colour."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b"".join(b"\x00" + bytes(colour) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+class Archive:
+    """A local HTTP server playing a VO archive: /tap (ObsCore; INTERSECTS
+    unsupported, as some services), /slowtap (never answers in time),
+    /datalink, /soda, /files, /hips2fits."""
+
+    def __init__(self, cube, picture):
+        self.cube = cube
+        self.picture = picture
+        self.requests = []
+        archive = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *arguments):
+                pass
+
+            def do_GET(self):
+                self.answer(urllib.parse.urlparse(self.path).query)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", 0))
+                self.answer(self.rfile.read(length).decode("utf-8"))
+
+            def answer(self, query):
+                path = urllib.parse.urlparse(self.path).path
+                parameters = {key: values[0] for key, values in urllib.parse.parse_qs(query).items()}
+                archive.requests.append((path, parameters))
+                base = archive.url
+                if path == "/tap/sync":
+                    adql = parameters.get("QUERY", "")
+                    if "INTERSECTS" in adql.upper():
+                        return self.send(200, "application/x-votable+xml",
+                                         votable((), (), "ERROR", "Unsupported ADQL feature: INTERSECTS"))
+                    rows = [
+                        ("ivo://fixture/hi?cube-1", "Fixture HI survey", "ASKAP", "", "NGC 4636", "cube", 3, 190.7077,
+                         2.6878, 0.5, 30.0, "", 0.2108, 0.2131, f"{base}/datalink?ID=cube-1",
+                         "application/x-votable+xml;content=datalink", 120),
+                        ("ivo://fixture/hi?cube-2", "Fixture HI survey", "ASKAP", "", "NGC 4636 field", "cube", 3,
+                         190.9, 2.8, 0.5, 30.0, "", 0.2108, 0.2131, f"{base}/files/cube2.fits", "application/fits", 120),
+                        ("ivo://fixture/co?cube-3", "Fixture CO", "ALMA", "Band 3", "NGC 4636", "cube", 2, 190.71,
+                         2.69, 0.01, 1.0, "", 0.0025, 0.0026, f"{base}/files/cube3.fits", "application/fits", 120)]
+                    if "dataproduct_type = 'image'" in adql:
+                        rows = []
+                    return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
+                if path == "/slowtap/sync":
+                    time.sleep(20)
+                    return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, ()))
+                if path == "/datalink":
+                    return self.send(200, "application/x-votable+xml;content=datalink", archive.datalink())
+                if path == "/soda":
+                    return self.send(200, "application/fits", archive.cube,
+                                     {"Content-Disposition": 'inline; filename="cube1_cutout.fits"'})
+                if path.startswith("/files/") and path.endswith(".fits"):
+                    return self.send(200, "application/fits", archive.cube)
+                if path in ("/files/thumb.png", "/hips2fits"):
+                    return self.send(200, "image/png", archive.picture)
+                return self.send(404, "text/plain", b"not here")
+
+            def send(self, status, contentType, content, headers=None):
+                self.send_response(status)
+                self.send_header("Content-Type", contentType)
+                self.send_header("Content-Length", str(len(content)))
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(content)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def datalink(self):
+        base = self.url
+        fields = (("ID", "char"), ("access_url", "char"), ("service_def", "char"), ("error_message", "char"),
+                  ("semantics", "char"), ("description", "char"), ("content_type", "char"),
+                  ("content_length", "long"))
+        rows = (("ivo://fixture/hi?cube-1", f"{base}/files/cube1.fits", "", "", "#this", "The cube",
+                 "application/fits", len(self.cube)),
+                ("ivo://fixture/hi?cube-1", f"{base}/files/thumb.png", "", "", "#thumbnail", "Thumbnail",
+                 "image/png", len(self.picture)),
+                ("ivo://fixture/hi?cube-1", "", "soda-1", "", "#cutout", "Cutout of the cube", "application/fits",
+                 None))
+        table = votable(fields, rows).decode("utf-8")
+        service = f"""<RESOURCE type="meta" utype="adhoc:service" ID="soda-1">
+<PARAM name="standardID" datatype="char" arraysize="*" value="ivo://ivoa.net/std/SODA#sync-1.0"/>
+<PARAM name="accessURL" datatype="char" arraysize="*" value="{base}/soda"/>
+<GROUP name="inputParams">
+<PARAM name="ID" datatype="char" arraysize="*" ucd="meta.id;meta.dataset" value="cube-1"/>
+<PARAM name="POS" datatype="char" arraysize="*" ucd="obs.field" value=""/>
+<PARAM name="CIRCLE" datatype="double" arraysize="3" xtype="circle" unit="deg" ucd="obs.field" value=""/>
+<PARAM name="BAND" datatype="double" arraysize="2" xtype="interval" unit="m" ucd="em.wl;stat.interval" value=""/>
+</GROUP>
+</RESOURCE>
+</VOTABLE>"""
+        return table.replace("</VOTABLE>", service).encode("utf-8")
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class AstroVOTestTest(ScriptedLoadableModuleTest):
+    def setUp(self):
+        slicer.mrmlScene.Clear(0)
+        # one folder per test (the tests run in parallel)
+        self.directory = os.path.join(slicer.app.temporaryPath, "AstroVOTest", self._testMethodName)
+        shutil.rmtree(self.directory, ignore_errors=True)
+        os.makedirs(self.directory)
+        from AstroFITSIOTest import beamCards, celestialWCS, radioVelocityWCS, writeFITS
+        cubePath = os.path.join(self.directory, "cube.fits")
+        data = np.arange(8 * 12 * 10, dtype=np.float32).reshape(8, 12, 10)
+        writeFITS(cubePath, data, -32, celestialWCS(crval=(190.7077, 2.6878), crpix=(5.0, 6.0)) +
+                  radioVelocityWCS() + beamCards())
+        with open(cubePath, "rb") as file:
+            cube = file.read()
+        self.archive = Archive(cube, png(32, 24, (51, 102, 170)))
+        os.environ["SLICERASTRO_VO_HIPS2FITS_URL"] = self.archive.url + "/hips2fits"
+
+    def tearDown(self):
+        self.archive.stop()
+
+    def runTest(self):
+        for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Browser):
+            self.setUp()
+            try:
+                test()
+            finally:
+                self.tearDown()
+
+    #
+    # helpers
+    #
+
+    @staticmethod
+    def wait(jobs, timeout=60., job=None):
+        """Wait for the jobs (or one job) in Python: the local archive is a
+        thread of this process, which needs the interpreter (C++ waits keep it)."""
+        start = time.time()
+        while time.time() - start < timeout:
+            slicer.app.processEvents()
+            if job is None:
+                finished = jobs.activeJobs() == 0
+            else:
+                finished = jobs.job(job)["state"] not in ("queued", "running")
+            if finished:
+                slicer.app.processEvents()
+                return True
+            time.sleep(0.01)
+        return False
+
+    def workerDatabase(self):
+        from AstroVOLib import worker
+        path = os.path.join(self.directory, "worker", "VO.sqlite")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        database = worker.createDatabase(path, [
+            {"name": "Fixture", "url": self.archive.url + "/tap", "enabled": True}])
+        database.close()
+        return path
+
+    def openBrowser(self):
+        browser = slicer.modules.astrovo.browser()
+        browser.jobManager().setMaximumWorkers(2)
+        self.assertTrue(browser.openDatabase(os.path.join(self.directory, "VO")), browser.database().lastError())
+        database = browser.database()
+        for service in database.services():
+            database.setServiceEnabled(service["id"], False)
+        self.serviceId = database.addService("Fixture", self.archive.url + "/tap")
+        self.assertGreater(self.serviceId, 0)
+        return browser
+
+    #
+    # tests
+    #
+
+    def test_Worker(self):
+        """The protocol work of the workers, in this process: coordinates,
+        ObsCore query (INTERSECTS refused: CONTAINS), DataLink products with
+        the SODA descriptor, picture, cutout URL."""
+        self.delayDisplay("Worker functions")
+        from AstroVOLib import worker
+        self.assertEqual(worker.parseCoordinates("190.7077 2.6878"), (190.7077, 2.6878))
+        ra, dec = worker.parseCoordinates("12:42:49.85 +02:41:16.1")
+        self.assertAlmostEqual(ra, 190.70771, places=4)
+        self.assertAlmostEqual(dec, 2.68781, places=4)
+        self.assertIsNone(worker.parseCoordinates("NGC 4636"))
+        low, high = worker.wavelengthsOfVelocities(3000., 0.)
+        self.assertAlmostEqual(low, worker.HI_REST_WAVELENGTH, places=10)
+        self.assertAlmostEqual(high / worker.HI_REST_WAVELENGTH, 1. + 3000. / 299792.458, places=10)
+        self.assertAlmostEqual(worker.separation(10., 0., 10., 1.), 1., places=9)
+
+        path = self.workerDatabase()
+        context = worker.Context(path, os.path.dirname(path))
+        resolved = worker.actionResolve(context, target="190.7077 2.6878")
+        self.assertEqual(resolved["resolver"], "coordinates")
+        database = sqlite3.connect(path)
+        search = database.execute(
+            "INSERT INTO searches (created, target, ra, dec, radius, product_type, em_min, em_max, status) "
+            "VALUES ('now', 'NGC 4636', 190.7077, 2.6878, 0.2, 'cube', 0.21, 0.212, 'running')").lastrowid
+        database.commit()
+        service = database.execute("SELECT id FROM services").fetchone()[0]
+        answer = worker.actionQuery(context, search=search, service=service, timeout=20)
+        self.assertEqual(answer["rows"], 3)
+        self.assertEqual(database.execute("SELECT geometry FROM services").fetchone()[0], "contains")
+        queries = [parameters.get("QUERY", "") for route, parameters in self.archive.requests if route == "/tap/sync"]
+        self.assertIn("INTERSECTS", queries[0])
+        self.assertIn("CONTAINS", queries[1])
+        self.assertIn("dataproduct_type = 'cube'", queries[1])
+        self.assertIn("em_min <=", queries[1])
+        rows = database.execute("SELECT id, obs_publisher_did, separation, access_estsize, columns FROM results "
+                                "ORDER BY separation").fetchall()
+        self.assertEqual(rows[0][1], "ivo://fixture/hi?cube-1")
+        self.assertAlmostEqual(rows[0][2], 0., places=6)
+        self.assertEqual(rows[0][3], 120)
+        self.assertEqual(json.loads(rows[0][4])["target_name"], "NGC 4636")
+        status = database.execute("SELECT status, rows FROM search_services").fetchone()
+        self.assertEqual(tuple(status), ("done", 3))
+        # the same query again replaces the results
+        worker.actionQuery(context, search=search, service=service, timeout=20)
+        self.assertEqual(database.execute("SELECT COUNT(*) FROM results").fetchone()[0], 3)
+
+        result = rows[0][0]
+        self.assertEqual(worker.actionDatalink(context, result=result, timeout=20)["products"], 3)
+        products = database.execute("SELECT id, semantics, access_url, service FROM products ORDER BY id").fetchall()
+        self.assertEqual([product[1] for product in products], ["#this", "#thumbnail", "#cutout"])
+        descriptor = json.loads(products[2][3])
+        self.assertEqual(descriptor["accessURL"], self.archive.url + "/soda")
+        values = {parameter["name"]: parameter["value"] for parameter in descriptor["parameters"]}
+        self.assertEqual(values, {"ID": "cube-1", "POS": None, "CIRCLE": None, "BAND": None})
+        # a result without DataLink: its access URL is its product
+        direct = rows[1][0]
+        worker.actionDatalink(context, result=direct, timeout=20)
+        self.assertEqual(database.execute("SELECT semantics, content_type FROM products WHERE result_id = ?",
+                                          (direct,)).fetchall(), [("#this", "application/fits")])
+
+        picture = worker.actionThumbnail(context, result=result, timeout=20)
+        self.assertEqual(picture, {"thumbnail": f"{result}.png", "kind": "preview"})
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(path), "thumbnails", f"{result}.png")))
+        sky = worker.actionThumbnail(context, result=direct, timeout=20)
+        self.assertEqual(sky["kind"], "sky")
+        self.assertIn("/hips2fits", [route for route, parameters in self.archive.requests])
+
+        cutout = worker.actionCutout(context, product=products[0][0], circle=[190.7, 2.69, 0.05],
+                                     band=[0.2112, 0.2110])
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(cutout["url"]).query)
+        self.assertEqual(cutout["url"].split("?")[0], self.archive.url + "/soda")
+        self.assertEqual(query["ID"], ["cube-1"])
+        self.assertEqual(query["CIRCLE"], ["190.70000000 2.69000000 0.05000000"])
+        self.assertEqual(query["BAND"], ["0.211 0.2112"])
+        self.assertNotIn("POS", query)
+        with self.assertRaises(worker.WorkerError):
+            worker.actionCutout(context, product=database.execute(
+                "SELECT id FROM products WHERE result_id = ?", (direct,)).fetchone()[0], circle=[190.7, 2.69, 0.05])
+        database.close()
+
+    def test_Database(self):
+        """The database of the VO folder: schema, services of SlicerAstro,
+        searches, files and the cleanup of the retrieved data."""
+        self.delayDisplay("Database")
+        database = slicer.qSlicerAstroVODatabase()
+        folder = os.path.join(self.directory, "database")
+        self.assertTrue(database.open(folder), database.lastError())
+        self.assertEqual(database.schemaVersion(), 1)
+        names = [service["name"] for service in database.services()]
+        for name in ("CADC", "CASDA", "ALMA", "ESO"):
+            self.assertIn(name, names)
+        cadc = [service for service in database.services() if service["name"] == "CADC"][0]
+        database.setServiceEnabled(cadc["id"], False)
+        database.close()
+        # opened again: the choice of the user stays
+        self.assertTrue(database.open(folder))
+        self.assertEqual(database.service(cadc["id"])["enabled"], 0)
+        self.assertLess(database.addService("", "ftp://example.org/tap"), 0)
+        added = database.addService("", "https://example.org/tap/")
+        self.assertEqual(database.service(added)["url"], "https://example.org/tap")
+        self.assertEqual(database.addService("", "https://example.org/tap"), added)
+        self.assertFalse(database.removeService(cadc["id"]))
+        self.assertTrue(database.removeService(added))
+
+        search = database.createSearch({"target": "NGC 4636", "radius": 0.1, "product_type": "cube"})
+        self.assertGreater(search, 0)
+        self.assertEqual(database.search(search)["status"], "running")
+        database.setSearchPosition(search, 190.7, 2.69)
+        self.assertAlmostEqual(database.search(search)["ra"], 190.7)
+
+        data = database.dataDirectory()
+        sizes = []
+        for index in range(3):
+            path = os.path.join(data, f"file{index}.fits")
+            with open(path, "wb") as file:
+                file.write(b"x" * 1000 * (index + 1))
+            sizes.append(database.addFile({"path": path, "did": f"ivo://x?{index}"}))
+        self.assertEqual(database.filesSize(), 6000)
+        self.assertEqual(database.file(sizes[0])["path"], "data/file0.fits")
+        # the oldest first, the kept file never: file1 goes, then the total is under the limit
+        removed = database.trimFiles(4500, [os.path.join(data, "file0.fits")])
+        self.assertEqual(removed, 1)
+        self.assertTrue(os.path.exists(os.path.join(data, "file0.fits")))
+        self.assertFalse(os.path.exists(os.path.join(data, "file1.fits")))
+        self.assertTrue(os.path.exists(os.path.join(data, "file2.fits")))
+        self.assertEqual(database.filesSize(), 4000)
+        self.assertEqual(database.trimFiles(0, [os.path.join(data, "file0.fits")]), 1)
+        self.assertEqual(database.filesSize(), 1000)
+        self.assertTrue(database.removeSearch(search))
+        self.assertEqual(database.searchCount(), 0)
+        database.close()
+
+    def test_Jobs(self):
+        """Jobs in the worker processes: done, failed, cancelled (the worker
+        is killed and the next jobs run in a new one); downloads."""
+        self.delayDisplay("Jobs")
+        browser = self.openBrowser()
+        jobs = browser.jobManager()
+        ping = jobs.submitJob("ping", "ping", {})
+        self.assertTrue(self.wait(jobs, 60, ping), jobs.workerLog())
+        self.assertEqual(jobs.job(ping)["state"], "done", jobs.workerLog())
+        # the waits of scripts (C++; nothing of the local archive)
+        again = jobs.submitJob("ping", "ping", {})
+        self.assertTrue(jobs.waitForJob(again, 60000))
+        self.assertTrue(jobs.waitForIdle(60000))
+        self.assertEqual(jobs.job(again)["result"]["pid"], jobs.job(ping)["result"]["pid"])
+        unknown = jobs.submitJob("nothing", "unknown", {})
+        self.assertTrue(self.wait(jobs, 30, unknown))
+        self.assertEqual(jobs.job(unknown)["state"], "failed")
+
+        database = browser.database()
+        slow = database.addService("Slow", self.archive.url + "/slowtap")
+        search = database.createSearch({"target": "x", "ra": 190.7, "dec": 2.69, "radius": 0.1})
+        query = jobs.submitJob("query", "slow query", {"search": search, "service": slow, "timeout": 60})
+        start = time.time()
+        while jobs.job(query)["state"] != "running" and time.time() - start < 30:
+            slicer.app.processEvents()
+            time.sleep(0.02)
+        jobs.cancel(query)
+        self.assertEqual(jobs.job(query)["state"], "cancelled")
+        after = jobs.submitJob("ping", "ping after cancel", {})
+        self.assertTrue(self.wait(jobs, 60, after))
+        self.assertEqual(jobs.job(after)["state"], "done")
+        self.assertLess(time.time() - start, 20.)
+
+        path = os.path.join(self.directory, "download", "cube.fits")
+        download = jobs.downloadFile(self.archive.url + "/files/cube1.fits", path, "download")
+        self.assertTrue(self.wait(jobs, 30, download))
+        self.assertEqual(jobs.job(download)["state"], "done", jobs.job(download)["message"])
+        self.assertEqual(os.path.getsize(path), len(self.archive.cube))
+        missing = jobs.downloadFile(self.archive.url + "/files/none.txt", path + ".none", "missing")
+        self.assertTrue(self.wait(jobs, 30, missing))
+        self.assertEqual(jobs.job(missing)["state"], "failed")
+        self.assertEqual(jobs.job(missing)["errorKind"], "not-found")
+        self.assertTrue(self.wait(jobs, 30))
+
+    def test_Browser(self):
+        """The sky browser from a search to the data in the scene: search on
+        the local archive, products of a result, download (imported with its
+        provenance), cutout."""
+        self.delayDisplay("Sky browser")
+        browser = self.openBrowser()
+        browser.show()
+        database = browser.database()
+        jobs = browser.jobManager()
+        search = browser.search("190.7077 2.6878", 10., "cube")
+        self.assertGreater(search, 0)
+        self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
+        self.assertEqual(database.search(search)["status"], "done", database.searchServices(search))
+        ids = browser.resultIds()
+        self.assertEqual(len(ids), 3)
+        dids = {database.result(identifier)["obs_publisher_did"]: identifier for identifier in ids}
+        result = dids["ivo://fixture/hi?cube-1"]
+        # the nearest first
+        self.assertEqual(ids[0], result)
+
+        browser.selectResult(result)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        products = {product["semantics"]: product for product in database.products(result)}
+        self.assertEqual(set(products), {"#this", "#thumbnail", "#cutout"})
+        cutoutFrame = slicer.util.findChild(browser, "AstroVOCutoutFrame")
+        self.assertTrue(cutoutFrame.visible)
+
+        browser.downloadProduct(products["#this"]["id"], True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        files = database.files(result)
+        self.assertEqual(len(files), 1)
+        self.assertTrue(os.path.exists(files[0]["absolute_path"]))
+        volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
+        self.assertEqual(len(volumes), 1)
+        volume = volumes[0]
+        self.assertEqual(volume.GetAttribute("SlicerAstro.VO.DID"), "ivo://fixture/hi?cube-1")
+        self.assertEqual(volume.GetAttribute("SlicerAstro.VO.Service"), "Fixture")
+        self.assertEqual(volume.GetImageData().GetDimensions(), (10, 12, 8))
+
+        from AstroVOLib import worker
+        low, high = worker.wavelengthsOfVelocities(1000., 2000.)
+        browser.downloadCutout(products["#this"]["id"], 190.7, 2.69, 0.05, low, high, True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        files = database.files(result)
+        self.assertEqual(len(files), 2)
+        cutout = files[0]
+        # named after the data (not the name of the archive, cube1_cutout.fits)
+        self.assertEqual(os.path.basename(cutout["absolute_path"]), "cube1-cutout.fits")
+        self.assertEqual(json.loads(cutout["cutout"])["CIRCLE"], "190.70000000 2.69000000 0.05000000")
+        soda = [parameters for route, parameters in self.archive.requests if route == "/soda"]
+        self.assertEqual(soda[-1]["ID"], "cube-1")
+        self.assertIn("BAND", soda[-1])
+        self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 2)
+
+        # a search with nothing found; the history
+        empty = browser.search("190.7077 2.6878", 10., "image")
+        self.assertTrue(self.wait(jobs, 60))
+        self.assertEqual(database.search(empty)["status"], "done")
+        self.assertEqual(len(browser.resultIds()), 0)
+        browser.showSearch(search)
+        self.assertEqual(len(browser.resultIds()), 3)
+        browser.setResultsView("cards")
+        self.assertEqual(browser.resultsView(), "cards")
+        browser.setResultsView("table")
+        browser.close()

@@ -1,0 +1,698 @@
+"""Worker process of the Virtual Observatory browser of SlicerAstro.
+
+The browser (C++) keeps a few of these processes running (PythonSlicer -m
+AstroVOLib.worker --database <VO.sqlite> --directory <VO folder>): each does
+one job at a time with pyvo (the IVOA protocols), so the network work never
+runs in the interpreter of Slicer. A job is cancelled by killing its process.
+
+Protocol: one JSON object per line.
+- requests on stdin: {"id": 7, "action": "query", "parameters": {...}};
+- events on stdout: {"event": "ready", ...} once at start, then for each
+  request {"id": 7, "event": "progress", "progress": 40, "message": "..."}
+  and at the end {"id": 7, "event": "done", "result": {...}} or
+  {"id": 7, "event": "error", "message": "...", "kind": "..."}.
+Anything else the libraries print goes to stderr.
+
+The results are written to the database (schema.sql), the only contract with
+the browser: the events only say what changed.
+
+Actions:
+- resolve {target}: coordinates or a name (Sesame, then NED) -> {ra, dec};
+- query {search, service}: the ObsCore query of a search on a TAP service
+  -> rows in results;
+- datalink {result}: the DataLink products of a result -> rows in products;
+- thumbnail {result}: a picture of a result (DataLink thumbnail or preview,
+  otherwise the sky at its position from the CDS hips2fits service) -> a
+  file in the thumbnails folder;
+- cutout {product, circle, band}: the URL of a SODA cutout;
+- ping: {} (tests).
+"""
+
+import argparse
+import datetime
+import io
+import json
+import math
+import os
+import re
+import sqlite3
+import sys
+import time
+import traceback
+import urllib.parse
+import warnings
+
+# the protocol has the standard output for itself (main() sends the rest to
+# the error output)
+PROTOCOL = sys.stdout
+
+SCHEMA_VERSION = 1
+USER_AGENT = "SlicerAstro-VO"
+HI_REST_WAVELENGTH = 0.21106114054160  # m
+SPEED_OF_LIGHT = 299792.458  # km/s
+# (the environment variable SLICERASTRO_VO_HIPS2FITS_URL replaces it: tests)
+HIPS2FITS_URL = "https://alasky.cds.unistra.fr/hips-image-services/hips2fits"
+SESAME_URL = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?"
+NED_URL = "https://ned.ipac.caltech.edu/srs/ObjectLookup"
+MAXIMUM_THUMBNAIL_BYTES = 8 * 1024 * 1024
+
+# ObsCore columns copied to the columns of the results table
+OBSCORE_COLUMNS = (
+    "obs_publisher_did", "obs_id", "obs_collection", "facility_name", "instrument_name", "target_name",
+    "dataproduct_type", "calib_level", "s_ra", "s_dec", "s_fov", "s_resolution", "s_region", "em_min", "em_max",
+    "em_res_power", "t_min", "t_max", "t_exptime", "access_url", "access_format", "access_estsize")
+
+
+class WorkerError(Exception):
+    """An error to show to the user as it is; kind: service, timeout,
+    network, account, not-found, input, packages."""
+
+    def __init__(self, message, kind="service"):
+        Exception.__init__(self, message)
+        self.kind = kind
+
+
+def send(**event):
+    PROTOCOL.write(json.dumps(event, default=str) + "\n")
+    PROTOCOL.flush()
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+
+
+# --------------------------------------------------------------------------
+# database
+
+def schemaPath():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
+
+
+def connect(path):
+    database = sqlite3.connect(path, timeout=30.)
+    database.row_factory = sqlite3.Row
+    database.execute("PRAGMA foreign_keys = ON")
+    database.execute("PRAGMA busy_timeout = 30000")
+    return database
+
+
+def createDatabase(path, services=None):
+    """A new database with the schema (the browser does this in C++; for the
+    tests and scripts). services: list of dictionaries as services.json."""
+    database = connect(path)
+    database.execute("PRAGMA journal_mode = WAL")
+    with open(schemaPath(), encoding="utf-8") as schema:
+        database.executescript(schema.read())
+    database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    for service in services or []:
+        database.execute(
+            "INSERT OR IGNORE INTO services (name, title, url, enabled, builtin, geometry, mode, note) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+            (service["name"], service.get("title"), service["url"], int(service.get("enabled", True)),
+             service.get("geometry"), service.get("mode", "sync"), service.get("note")))
+    database.commit()
+    return database
+
+
+class Context:
+    """What the actions share: the database, the VO folder, the HTTP session."""
+
+    def __init__(self, databasePath, directory):
+        self.databasePath = databasePath
+        self.directory = directory
+        self.requestId = None
+        self._database = None
+        self._session = None
+
+    @property
+    def database(self):
+        if self._database is None:
+            if not os.path.exists(self.databasePath):
+                raise WorkerError(f"No database {self.databasePath}", "input")
+            self._database = connect(self.databasePath)
+            version = self._database.execute("PRAGMA user_version").fetchone()[0]
+            if version != SCHEMA_VERSION:
+                raise WorkerError(f"The database has version {version}, the worker {SCHEMA_VERSION}", "input")
+        return self._database
+
+    @property
+    def session(self):
+        if self._session is None:
+            import requests
+            self._session = requests.Session()
+            self._session.headers["User-Agent"] = USER_AGENT
+        return self._session
+
+    def folder(self, name):
+        path = os.path.join(self.directory, name)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+
+# --------------------------------------------------------------------------
+# values
+
+def plain(value):
+    """A value of a VOTable cell as a JSON/SQLite value (None if masked)."""
+    if value is None:
+        return None
+    try:
+        import numpy
+        if value is numpy.ma.masked:
+            return None
+        if isinstance(value, numpy.ma.MaskedArray):
+            value = value.filled(numpy.nan) if value.dtype.kind == "f" else value.data
+        if isinstance(value, numpy.ndarray):
+            return [plain(item) for item in value.tolist()]
+        if isinstance(value, numpy.generic):
+            value = value.item()
+    except ImportError:
+        pass
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    return value
+
+
+def number(value):
+    value = plain(value)
+    if isinstance(value, (list, tuple)) or value is None or value == "":
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def separation(ra1, dec1, ra2, dec2):
+    """Angle between two positions (deg), haversine formula."""
+    if None in (ra1, dec1, ra2, dec2):
+        return None
+    ra1, dec1, ra2, dec2 = (math.radians(value) for value in (ra1, dec1, ra2, dec2))
+    a = math.sin((dec2 - dec1) / 2.) ** 2 + math.cos(dec1) * math.cos(dec2) * math.sin((ra2 - ra1) / 2.) ** 2
+    return math.degrees(2. * math.asin(min(1., math.sqrt(a))))
+
+
+def wavelengthsOfVelocities(velocityMinimum, velocityMaximum, restWavelength=HI_REST_WAVELENGTH):
+    """Wavelength range (m) of a line at a range of velocities (km/s,
+    optical convention cz, as the HI surveys give their velocities)."""
+    low, high = sorted((velocityMinimum, velocityMaximum))
+    return restWavelength * (1. + low / SPEED_OF_LIGHT), restWavelength * (1. + high / SPEED_OF_LIGHT)
+
+
+def parseCoordinates(text):
+    """(ra, dec) in degrees of coordinates written as numbers in degrees
+    ("114.21 65.60"), sexagesimal ("07:36:51.4 +65:36:09", "7h36m51.4s
+    +65d36m09s") or None if the text is not coordinates (e.g. a name)."""
+    text = text.strip().replace(",", " ")
+    parts = text.split()
+    if len(parts) == 2:
+        try:
+            ra, dec = float(parts[0]), float(parts[1])
+        except ValueError:
+            pass
+        else:
+            if 0. <= ra <= 360. and -90. <= dec <= 90.:
+                return ra % 360., dec
+            raise WorkerError("Coordinates out of range: RA 0 to 360 deg, Dec -90 to 90 deg", "input")
+    if not re.fullmatch(r"[0-9hmsd:+\-.\s'\"°]+", text) or not re.search(r"\d", text):
+        return None
+    try:
+        from astropy.coordinates import SkyCoord
+        import astropy.units as u
+        hours = ":" in text.split()[0] or "h" in text
+        coordinates = SkyCoord(text, unit=(u.hourangle if hours else u.deg, u.deg), frame="icrs")
+    except Exception:
+        return None
+    return float(coordinates.ra.deg), float(coordinates.dec.deg)
+
+
+# --------------------------------------------------------------------------
+# errors
+
+def friendlyError(error, timeout=None):
+    """A WorkerError with a message for the user."""
+    if isinstance(error, WorkerError):
+        return error
+    try:
+        import requests
+    except ImportError:
+        requests = None
+    if requests is not None:
+        if isinstance(error, requests.exceptions.Timeout):
+            return WorkerError(f"The service did not answer in {timeout or ''} s.".replace(" in  s", ""), "timeout")
+        if isinstance(error, requests.exceptions.ConnectionError):
+            return WorkerError("The service could not be reached (network or server down).", "network")
+        if isinstance(error, requests.exceptions.HTTPError) and error.response is not None:
+            return httpError(error.response.status_code)
+    name = type(error).__name__
+    message = str(error).strip()
+    if name in ("DALServiceError", "DALQueryError", "DALFormatError", "DALAccessError", "DALJobTimeoutError"):
+        status = getattr(error, "code", None)
+        if isinstance(status, int) and status >= 400:
+            return httpError(status)
+        cause = getattr(error, "cause", None)
+        if cause is not None and not isinstance(cause, str) and cause is not error:
+            nested = friendlyError(cause, timeout)
+            if nested.kind in ("timeout", "network"):
+                return nested
+        if name == "DALJobTimeoutError":
+            return WorkerError(f"The service did not finish the query in {timeout} s.", "timeout")
+        first = message.splitlines()[0] if message else name
+        if "timed out" in message.lower() or "timeout" in message.lower():
+            return WorkerError(f"The service did not finish the query in time: {first}", "timeout")
+        return WorkerError(f"The service answered: {first}", "service")
+    return WorkerError(f"{name}: {message}" if message else name, "internal")
+
+
+def httpError(status):
+    if status in (401, 403):
+        return WorkerError(f"The service needs an account for this (HTTP {status}).", "account")
+    if status == 404:
+        return WorkerError("The service does not have it (HTTP 404).", "not-found")
+    if status >= 500:
+        return WorkerError(f"The service has a problem (HTTP {status}); try again later.", "service")
+    return WorkerError(f"The service answered HTTP {status}.", "service")
+
+
+# --------------------------------------------------------------------------
+# actions
+
+def actionPing(context, **parameters):
+    return {"pid": os.getpid()}
+
+
+def actionResolve(context, target="", timeout=30, **parameters):
+    """Coordinates of a target: coordinates as typed, or a name resolved by
+    Sesame (CDS: SIMBAD, NED, VizieR), then by NED."""
+    target = (target or "").strip()
+    if not target:
+        raise WorkerError("Type a name (e.g. NGC 2403) or coordinates (e.g. 114.21 65.60).", "input")
+    coordinates = parseCoordinates(target)
+    if coordinates is not None:
+        return {"ra": coordinates[0], "dec": coordinates[1], "resolver": "coordinates"}
+    failures = []
+    try:
+        response = context.session.get(SESAME_URL + urllib.parse.quote(target), timeout=timeout)
+        response.raise_for_status()
+        match = re.search(r"^%J\s+([-+0-9.]+)\s+([-+0-9.]+)", response.text, re.M)
+        if match:
+            return {"ra": float(match.group(1)), "dec": float(match.group(2)), "resolver": "Sesame"}
+    except Exception as error:
+        failures.append(friendlyError(error, timeout))
+    try:
+        response = context.session.post(NED_URL, data={"json": json.dumps({"name": {"v": target}})}, timeout=timeout)
+        if response.status_code == 200:
+            answer = response.json()
+            position = (answer.get("Preferred") or {}).get("Position") or {}
+            if answer.get("ResultCode") in (2, 3) and "RA" in position:
+                return {"ra": float(position["RA"]), "dec": float(position["Dec"]), "resolver": "NED"}
+    except Exception as error:
+        failures.append(friendlyError(error, timeout))
+    if failures and all(failure.kind in ("timeout", "network") for failure in failures):
+        raise WorkerError("The name resolvers (Sesame, NED) could not be reached.", "network")
+    raise WorkerError(f'"{target}" is not known to Sesame (SIMBAD, NED, VizieR) and NED.', "not-found")
+
+
+def obscoreQuery(search, geometry, maximumRows):
+    """ADQL of a search on the ObsCore table (geometry: intersects or
+    contains)."""
+    circle = "CIRCLE('ICRS', %.8f, %.8f, %.8f)" % (search["ra"], search["dec"], search["radius"])
+    if geometry == "contains":
+        conditions = [f"1=CONTAINS(POINT('ICRS', s_ra, s_dec), {circle})"]
+    else:
+        conditions = [f"1=INTERSECTS(s_region, {circle})"]
+    if search["product_type"]:
+        if not re.fullmatch(r"[a-z\-]+", search["product_type"]):
+            raise WorkerError(f"Unknown product type {search['product_type']}", "input")
+        conditions.append(f"dataproduct_type = '{search['product_type']}'")
+    if search["em_min"] is not None and search["em_max"] is not None:
+        conditions.append("em_min <= %.10g AND em_max >= %.10g" % (search["em_max"], search["em_min"]))
+    return f"SELECT TOP {int(maximumRows) + 1} * FROM ivoa.obscore WHERE " + " AND ".join(conditions)
+
+
+def geometryUnsupported(error):
+    text = str(error).lower()
+    return "intersects" in text or "s_region" in text or "unsupported" in text or "not supported" in text
+
+
+def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120, **parameters):
+    """The ObsCore query of a search on a service: its results replace the
+    previous ones of the same search and service."""
+    import pyvo
+    database = context.database
+    searchRow = database.execute("SELECT * FROM searches WHERE id = ?", (search,)).fetchone()
+    serviceRow = database.execute("SELECT * FROM services WHERE id = ?", (service,)).fetchone()
+    if searchRow is None or serviceRow is None:
+        raise WorkerError("The search or the service is not in the database.", "input")
+    if searchRow["ra"] is None or searchRow["dec"] is None:
+        raise WorkerError("The search has no position.", "input")
+    database.execute("INSERT OR REPLACE INTO search_services (search_id, service_id, status) VALUES (?, ?, 'running')",
+                     (search, service))
+    database.commit()
+    send(id=context.requestId, event="progress", progress=5, message=f"Querying {serviceRow['name']}")
+    started = time.monotonic()
+    tap = pyvo.dal.TAPService(serviceRow["url"], session=context.session)
+    geometries = [serviceRow["geometry"]] if serviceRow["geometry"] else ["intersects", "contains"]
+    table = None
+    try:
+        for index, geometry in enumerate(geometries):
+            adql = obscoreQuery(searchRow, geometry, maximumRows)
+            try:
+                if serviceRow["mode"] == "async":
+                    table = tap.run_async(adql, timeout=timeout)
+                else:
+                    table = tap.run_sync(adql, timeout=timeout)
+            except Exception as error:
+                if index + 1 < len(geometries) and geometryUnsupported(error):
+                    continue
+                raise
+            if not serviceRow["geometry"]:
+                database.execute("UPDATE services SET geometry = ? WHERE id = ?", (geometry, service))
+            break
+    except Exception as error:
+        failure = friendlyError(error, timeout)
+        database.execute("UPDATE search_services SET status = 'failed', message = ?, seconds = ? "
+                         "WHERE search_id = ? AND service_id = ?",
+                         (str(failure), time.monotonic() - started, search, service))
+        database.execute("UPDATE services SET status = 'error', status_message = ?, checked = ? WHERE id = ?",
+                         (str(failure), now(), service))
+        database.commit()
+        raise failure
+    send(id=context.requestId, event="progress", progress=80, message=f"Reading the results of {serviceRow['name']}")
+    names = {name.lower(): name for name in table.fieldnames}
+    rows = list(table)
+    truncated = len(rows) > maximumRows
+    rows = rows[:maximumRows]
+    database.execute("DELETE FROM results WHERE search_id = ? AND service_id = ?", (search, service))
+    for row in rows:
+        values = {column: plain(row[names[column]]) if column in names else None for column in OBSCORE_COLUMNS}
+        for column in ("s_ra", "s_dec", "s_fov", "s_resolution", "em_min", "em_max", "em_res_power", "t_min",
+                       "t_max", "t_exptime"):
+            values[column] = number(values[column])
+        for column in ("calib_level", "access_estsize"):
+            value = number(values[column])
+            values[column] = int(value) if value is not None else None
+        if isinstance(values["s_region"], list):
+            values["s_region"] = " ".join(str(item) for item in values["s_region"])
+        values["separation"] = separation(searchRow["ra"], searchRow["dec"], values["s_ra"], values["s_dec"])
+        values["columns"] = json.dumps({name: plain(row[name]) for name in table.fieldnames}, default=str)
+        columns = list(values.keys())
+        database.execute(
+            f"INSERT INTO results (search_id, service_id, {', '.join(columns)}) "
+            f"VALUES (?, ?, {', '.join('?' for _ in columns)})",
+            [search, service] + [values[column] for column in columns])
+    seconds = time.monotonic() - started
+    database.execute("UPDATE search_services SET status = 'done', message = NULL, rows = ?, truncated = ?, seconds = ? "
+                     "WHERE search_id = ? AND service_id = ?", (len(rows), int(truncated), seconds, search, service))
+    database.execute("UPDATE services SET status = 'ok', status_message = NULL, checked = ? WHERE id = ?",
+                     (now(), service))
+    database.commit()
+    return {"rows": len(rows), "truncated": truncated, "seconds": seconds}
+
+
+def describeService(resource):
+    """A DataLink service descriptor (astropy VOTable resource) as a
+    dictionary: accessURL, standardID, input parameters."""
+    description = {"id": resource.ID, "parameters": []}
+    for param in resource.params:
+        if param.name in ("accessURL", "standardID", "resourceIdentifier", "contentType"):
+            description[param.name] = plain(param.value)
+    for group in resource.groups:
+        if group.name != "inputParams":
+            continue
+        for param in group.entries:
+            # a value given by the service (e.g. ID) is passed as it is; the
+            # others are chosen by the client (astropy reads an empty value
+            # of a number as zeros: only text values are taken)
+            value = plain(param.value)
+            fixed = param.datatype in ("char", "unicodeChar") and isinstance(value, str) and value.strip() != ""
+            entry = {"name": param.name, "ucd": param.ucd, "unit": str(param.unit) if param.unit else None,
+                     "datatype": param.datatype, "arraysize": param.arraysize, "ref": getattr(param, "ref", None),
+                     "value": value if fixed else None}
+            values = getattr(param, "values", None)
+            if values is not None:
+                entry["minimum"] = plain(values.min)
+                entry["maximum"] = plain(values.max)
+                if values.options:
+                    entry["options"] = [plain(option[1]) for option in values.options]
+            description["parameters"].append(entry)
+    return description
+
+
+def fetch(context, url, timeout, maximumBytes=None):
+    response = context.session.get(url, timeout=timeout, stream=maximumBytes is not None)
+    if response.status_code >= 400:
+        raise httpError(response.status_code)
+    if maximumBytes is None:
+        return response
+    content = io.BytesIO()
+    for chunk in response.iter_content(65536):
+        content.write(chunk)
+        if content.tell() > maximumBytes:
+            response.close()
+            raise WorkerError("The file is larger than expected.", "service")
+    response._content = content.getvalue()
+    return response
+
+
+def isDatalink(accessFormat):
+    return "datalink" in (accessFormat or "").lower()
+
+
+def actionDatalink(context, result=None, timeout=60, **parameters):
+    """The products of a result (its DataLink rows); without DataLink the
+    access URL of the result is its only product."""
+    from astropy.io import votable
+    import pyvo
+    database = context.database
+    row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
+    if row is None:
+        raise WorkerError("The result is not in the database.", "input")
+    products = []
+    services = {}
+    if isDatalink(row["access_format"]):
+        try:
+            response = fetch(context, row["access_url"], timeout)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                table = votable.parse(io.BytesIO(response.content), verify="ignore")
+            links = pyvo.dal.adhoc.DatalinkResults(table, url=row["access_url"])
+        except Exception as error:
+            failure = friendlyError(error, timeout)
+            database.execute("UPDATE results SET products_status = 'failed', products_message = ? WHERE id = ?",
+                             (str(failure), result))
+            database.commit()
+            raise failure
+        for resource in links.iter_adhocservices():
+            if resource.ID:
+                services[resource.ID] = describeService(resource)
+        for link in links:
+            products.append({
+                "semantics": plain(link.semantics), "description": plain(link.description),
+                "content_type": plain(link.content_type), "content_length": number(link.content_length),
+                "access_url": plain(link.access_url), "service_def": plain(link.service_def),
+                "error_message": plain(link.error_message)})
+    elif row["access_url"]:
+        products.append({
+            "semantics": "#this", "description": "The data", "content_type": row["access_format"],
+            "content_length": row["access_estsize"] * 1024 if row["access_estsize"] else None,
+            "access_url": row["access_url"], "service_def": None, "error_message": None})
+    database.execute("DELETE FROM products WHERE result_id = ?", (result,))
+    for product in products:
+        service = services.get(product["service_def"]) if product["service_def"] else None
+        length = product["content_length"]
+        database.execute(
+            "INSERT INTO products (result_id, semantics, description, content_type, content_length, access_url, "
+            "service_def, service, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (result, product["semantics"], product["description"], product["content_type"],
+             int(length) if length is not None and length > 0 else None, product["access_url"],
+             product["service_def"], json.dumps(service) if service else None, product["error_message"]))
+    database.execute("UPDATE results SET products_status = ?, products_message = NULL WHERE id = ?",
+                     ("done" if products else "none", result))
+    database.commit()
+    return {"products": len(products)}
+
+
+IMAGE_SIGNATURES = ((b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF8", "gif"))
+
+
+def imageExtension(content):
+    for signature, extension in IMAGE_SIGNATURES:
+        if content.startswith(signature):
+            return extension
+    return None
+
+
+def actionThumbnail(context, result=None, size=256, timeout=30, **parameters):
+    """A picture of a result in the thumbnails folder: the thumbnail or
+    preview of its DataLink products, otherwise the sky at its position
+    (DSS2 colour from the CDS hips2fits service)."""
+    database = context.database
+    row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
+    if row is None:
+        raise WorkerError("The result is not in the database.", "input")
+    if row["products_status"] is None:
+        try:
+            actionDatalink(context, result=result, timeout=timeout)
+        except WorkerError:
+            pass
+    candidates = database.execute(
+        "SELECT access_url, content_length FROM products WHERE result_id = ? AND access_url IS NOT NULL AND "
+        "(semantics = '#thumbnail' OR semantics = '#preview') AND (content_type IS NULL OR content_type LIKE 'image/%') "
+        "ORDER BY semantics = '#thumbnail' DESC, id", (result,)).fetchall()
+    folder = context.folder("thumbnails")
+    for candidate in candidates:
+        if candidate["content_length"] and candidate["content_length"] > MAXIMUM_THUMBNAIL_BYTES:
+            continue
+        try:
+            content = fetch(context, candidate["access_url"], timeout, MAXIMUM_THUMBNAIL_BYTES).content
+        except Exception:
+            continue
+        extension = imageExtension(content)
+        if extension:
+            return saveThumbnail(database, folder, result, content, extension, "preview")
+    if row["s_ra"] is not None and row["s_dec"] is not None:
+        fov = max(min((row["s_fov"] or 0.) * 1.2, 10.), 2. / 60.)
+        query = urllib.parse.urlencode({
+            "hips": "CDS/P/DSS2/color", "width": size, "height": size, "fov": fov, "projection": "TAN",
+            "coordsys": "icrs", "ra": row["s_ra"], "dec": row["s_dec"], "format": "jpg"})
+        try:
+            service = os.environ.get("SLICERASTRO_VO_HIPS2FITS_URL", HIPS2FITS_URL)
+            content = fetch(context, f"{service}?{query}", timeout, MAXIMUM_THUMBNAIL_BYTES).content
+            extension = imageExtension(content)
+            if extension:
+                return saveThumbnail(database, folder, result, content, extension, "sky")
+        except Exception as error:
+            failure = friendlyError(error, timeout)
+            if failure.kind in ("timeout", "network"):
+                raise failure
+    database.execute("UPDATE results SET thumbnail = '', thumbnail_kind = NULL WHERE id = ?", (result,))
+    database.commit()
+    return {"thumbnail": ""}
+
+
+def saveThumbnail(database, folder, result, content, extension, kind):
+    name = f"{result}.{extension}"
+    with open(os.path.join(folder, name), "wb") as file:
+        file.write(content)
+    database.execute("UPDATE results SET thumbnail = ?, thumbnail_kind = ? WHERE id = ?", (name, kind, result))
+    database.commit()
+    return {"thumbnail": name, "kind": kind}
+
+
+SODA_SYNC = "ivo://ivoa.net/std/soda#sync"
+
+
+def actionCutout(context, product=None, circle=None, band=None, **parameters):
+    """URL of a SODA cutout of a product (a service descriptor of the
+    DataLink products of its result): circle [ra, dec, radius] (deg), band
+    [minimum, maximum] (m)."""
+    database = context.database
+    row = database.execute("SELECT * FROM products WHERE id = ?", (product,)).fetchone()
+    if row is None:
+        raise WorkerError("The product is not in the database.", "input")
+    services = [row] if row["service"] else []
+    services += database.execute(
+        "SELECT * FROM products WHERE result_id = ? AND service IS NOT NULL AND id != ?",
+        (row["result_id"], product)).fetchall()
+    for candidate in services:
+        service = json.loads(candidate["service"])
+        if (service.get("standardID") or "").lower().startswith(SODA_SYNC) and service.get("accessURL"):
+            break
+    else:
+        raise WorkerError("The archive offers no cutouts (SODA) of these data.", "not-found")
+    query = []
+    names = set()
+    for parameter in service["parameters"]:
+        names.add(parameter["name"].upper())
+        if parameter.get("value") not in (None, ""):
+            query.append((parameter["name"], str(parameter["value"])))
+    cutout = {}
+    if circle:
+        if "CIRCLE" not in names:
+            raise WorkerError("The cutout service of the archive does not cut on the sky (CIRCLE).", "not-found")
+        cutout["CIRCLE"] = "%.8f %.8f %.8f" % tuple(circle)
+    if band:
+        if "BAND" not in names:
+            raise WorkerError("The cutout service of the archive does not cut the spectral axis (BAND).", "not-found")
+        cutout["BAND"] = "%.10g %.10g" % tuple(sorted(band))
+    query += list(cutout.items())
+    separator = "&" if "?" in service["accessURL"] else "?"
+    return {"url": service["accessURL"] + separator + urllib.parse.urlencode(query), "cutout": cutout,
+            "result": row["result_id"]}
+
+
+ACTIONS = {
+    "ping": actionPing,
+    "resolve": actionResolve,
+    "query": actionQuery,
+    "datalink": actionDatalink,
+    "thumbnail": actionThumbnail,
+    "cutout": actionCutout,
+}
+
+
+def packages():
+    versions, missing = {}, []
+    for name in ("pyvo", "astropy", "requests", "numpy"):
+        try:
+            module = __import__(name)
+            versions[name] = getattr(module, "__version__", "")
+        except Exception:
+            missing.append(name)
+    return versions, missing
+
+
+def handle(context, request):
+    identifier = request.get("id")
+    context.requestId = identifier
+    action = ACTIONS.get(request.get("action"))
+    if action is None:
+        send(id=identifier, event="error", kind="input", message=f"Unknown action {request.get('action')}")
+        return
+    try:
+        result = action(context, **(request.get("parameters") or {}))
+    except Exception as error:
+        failure = friendlyError(error, (request.get("parameters") or {}).get("timeout"))
+        details = "" if isinstance(error, WorkerError) else traceback.format_exc()
+        if details:
+            sys.stderr.write(details)
+        send(id=identifier, event="error", kind=failure.kind, message=str(failure), details=details)
+        return
+    send(id=identifier, event="done", result=result)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Worker process of the VO browser of SlicerAstro")
+    parser.add_argument("--database", required=True)
+    parser.add_argument("--directory", required=True)
+    arguments = parser.parse_args(argv)
+    sys.stdout = sys.stderr
+    for stream in (sys.stdin, PROTOCOL):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    warnings.simplefilter("ignore")
+    versions, missing = packages()
+    send(event="ready", pid=os.getpid(), packages=versions, missing=missing)
+    context = Context(arguments.database, arguments.directory)
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except ValueError:
+            send(event="error", kind="input", message="Request not in JSON")
+            continue
+        handle(context, request)
+
+
+if __name__ == "__main__":
+    main()

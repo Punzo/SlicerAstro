@@ -1,0 +1,65 @@
+[
+  {
+    "name": "CADC",
+    "title": "Canadian Astronomy Data Centre",
+    "url": "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus",
+    "enabled": true,
+    "geometry": "intersects",
+    "mode": "sync",
+    "note": "JWST, HST, Gemini, CFHT, JCMT, VLASS, DRAO and more; public data without an account."
+  },
+  {
+    "name": "CASDA",
+    "title": "CSIRO ASKAP Science Data Archive",
+    "url": "https://casda.csiro.au/casda_vo_tools/tap",
+    "enabled": true,
+    "geometry": "intersects",
+    "mode": "sync",
+    "note": "ASKAP surveys, e.g. the WALLABY HI cubes. Downloads need a CSIRO OPAL account."
+  },
+  {
+    "name": "ALMA",
+    "title": "ALMA Science Archive",
+    "url": "https://almascience.eso.org/tap",
+    "enabled": true,
+    "geometry": "intersects",
+    "mode": "sync",
+    "note": "ALMA cubes (CO and other lines). The data come in packages (tar) of the whole observation."
+  },
+  {
+    "name": "ESO",
+    "title": "ESO Science Archive",
+    "url": "https://archive.eso.org/tap_obs",
+    "enabled": true,
+    "geometry": "contains",
+    "mode": "sync",
+    "note": "ESO telescopes, e.g. the MUSE integral-field cubes."
+  },
+  {
+    "name": "MAST",
+    "title": "Mikulski Archive for Space Telescopes (CAOM)",
+    "url": "https://mast.stsci.edu/vo-tap/api/v0.1/caom",
+    "enabled": false,
+    "geometry": "contains",
+    "mode": "sync",
+    "note": "HST, JWST, TESS and more (often slow to answer)."
+  },
+  {
+    "name": "GAVO",
+    "title": "GAVO Data Center",
+    "url": "https://dc.g-vo.org/tap",
+    "enabled": false,
+    "geometry": "intersects",
+    "mode": "async",
+    "note": "German Astrophysical Virtual Observatory: many smaller collections (slow ObsCore queries)."
+  },
+  {
+    "name": "ASTRON",
+    "title": "ASTRON VO",
+    "url": "https://vo.astron.nl/tap",
+    "enabled": false,
+    "geometry": "intersects",
+    "mode": "sync",
+    "note": "Apertif (WSRT) and LOFAR surveys."
+  }
+]

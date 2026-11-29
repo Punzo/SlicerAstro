@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/Icons">
+    <file alias="AstroVO.png">Icons/AstroVO.png</file>
+  </qresource>
+</RCC>

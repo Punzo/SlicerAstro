@@ -1,0 +1,774 @@
+/*==============================================================================
+
+  Copyright (c) Kapteyn Astronomical Institute
+  University of Groningen, Groningen, Netherlands. All Rights Reserved.
+
+  See COPYRIGHT.txt
+  or http://www.slicer.org/copyright/copyright.txt for details.
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+==============================================================================*/
+
+// Qt includes
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QSqlRecord>
+
+#include "qSlicerAstroVODatabase.h"
+
+namespace
+{
+const int SchemaVersion = 1;
+
+QString Now()
+{
+  return QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+}
+
+QVariantMap RowOf(const QSqlQuery& query)
+{
+  QVariantMap row;
+  const QSqlRecord record = query.record();
+  for (int index = 0; index < record.count(); ++index)
+    {
+    row.insert(record.fieldName(index), query.value(index));
+    }
+  return row;
+}
+
+QVariant Nullable(const QVariant& value)
+{
+  return value.isValid() ? value : QVariant();
+}
+} // end of anonymous namespace
+
+class qSlicerAstroVODatabasePrivate
+{
+public:
+  QSqlDatabase Database;
+  QString ConnectionName;
+  QString Directory;
+  QString LastError;
+
+  bool exec(QSqlQuery& query)
+  {
+    if (!query.exec())
+      {
+      this->LastError = query.lastError().text();
+      qWarning() << "SlicerAstro VO database:" << this->LastError << query.lastQuery();
+      return false;
+      }
+    return true;
+  }
+  QVariantList rows(const QString& sql, const QVariantList& values = QVariantList())
+  {
+    QVariantList list;
+    if (!this->Database.isOpen())
+      {
+      return list;
+      }
+    QSqlQuery query(this->Database);
+    query.prepare(sql);
+    for (const QVariant& value : values)
+      {
+      query.addBindValue(value);
+      }
+    if (!this->exec(query))
+      {
+      return list;
+      }
+    while (query.next())
+      {
+      list.append(RowOf(query));
+      }
+    return list;
+  }
+  QVariantMap row(const QString& sql, const QVariantList& values = QVariantList())
+  {
+    const QVariantList list = this->rows(sql, values);
+    return list.isEmpty() ? QVariantMap() : list.first().toMap();
+  }
+  QVariant value(const QString& sql, const QVariantList& values = QVariantList())
+  {
+    if (!this->Database.isOpen())
+      {
+      return QVariant();
+      }
+    QSqlQuery query(this->Database);
+    query.prepare(sql);
+    for (const QVariant& value : values)
+      {
+      query.addBindValue(value);
+      }
+    if (!this->exec(query) || !query.next())
+      {
+      return QVariant();
+      }
+    return query.value(0);
+  }
+  /// Run a statement; the id of an inserted row (or 0), -1 on error
+  qint64 run(const QString& sql, const QVariantList& values = QVariantList())
+  {
+    if (!this->Database.isOpen())
+      {
+      this->LastError = "The database is not open";
+      return -1;
+      }
+    QSqlQuery query(this->Database);
+    query.prepare(sql);
+    for (const QVariant& value : values)
+      {
+      query.addBindValue(value);
+      }
+    if (!this->exec(query))
+      {
+      return -1;
+      }
+    const QVariant id = query.lastInsertId();
+    return id.isValid() ? id.toLongLong() : 0;
+  }
+  bool createSchema();
+  void addServices();
+};
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabasePrivate::createSchema()
+{
+  QFile file(":/AstroVO/schema.sql");
+  if (!file.open(QIODevice::ReadOnly))
+    {
+    this->LastError = "The schema of the database is missing";
+    return false;
+    }
+  QString schema = QString::fromUtf8(file.readAll());
+  // comments may hold ';': removed before splitting the statements
+  schema.remove(QRegularExpression("--[^\n]*"));
+  this->Database.transaction();
+  const QStringList statements = schema.split(';', Qt::SkipEmptyParts);
+  for (const QString& statement : statements)
+    {
+    if (statement.trimmed().isEmpty())
+      {
+      continue;
+      }
+    QSqlQuery query(this->Database);
+    if (!query.exec(statement))
+      {
+      this->LastError = query.lastError().text();
+      this->Database.rollback();
+      return false;
+      }
+    }
+  QSqlQuery version(this->Database);
+  version.exec(QString("PRAGMA user_version = %1").arg(SchemaVersion));
+  return this->Database.commit();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabasePrivate::addServices()
+{
+  QFile file(":/AstroVO/services.json");
+  if (!file.open(QIODevice::ReadOnly))
+    {
+    return;
+    }
+  const QJsonArray services = QJsonDocument::fromJson(file.readAll()).array();
+  this->Database.transaction();
+  for (const QJsonValue& value : services)
+    {
+    const QJsonObject service = value.toObject();
+    const QString url = service.value("url").toString();
+    if (url.isEmpty())
+      {
+      continue;
+      }
+    const QVariant geometry = service.contains("geometry") ? QVariant(service.value("geometry").toString()) : QVariant();
+    const QVariant existing = this->value("SELECT id FROM services WHERE url = ?", {url});
+    if (existing.isValid())
+      {
+      // the description follows SlicerAstro; enabled stays the user's choice
+      this->run("UPDATE services SET name = ?, title = ?, builtin = 1, geometry = ?, mode = ?, note = ? WHERE id = ?",
+                {service.value("name").toString(), service.value("title").toString(), geometry,
+                 service.value("mode").toString("sync"), service.value("note").toString(), existing});
+      }
+    else
+      {
+      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note) "
+                "VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+                {service.value("name").toString(), service.value("title").toString(), url,
+                 service.value("enabled").toBool(true) ? 1 : 0, geometry, service.value("mode").toString("sync"),
+                 service.value("note").toString()});
+      }
+    }
+  this->Database.commit();
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroVODatabase::qSlicerAstroVODatabase(QObject* parent)
+  : Superclass(parent)
+  , d_ptr(new qSlicerAstroVODatabasePrivate)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->ConnectionName = QString("SlicerAstroVO-%1").arg(reinterpret_cast<quintptr>(this));
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroVODatabase::~qSlicerAstroVODatabase()
+{
+  this->close();
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::schemaVersion()
+{
+  return SchemaVersion;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::open(const QString& directory)
+{
+  Q_D(qSlicerAstroVODatabase);
+  this->close();
+  d->LastError.clear();
+  QDir folder(directory);
+  if (directory.isEmpty() || !folder.mkpath(".") || !folder.mkpath("data") || !folder.mkpath("thumbnails"))
+    {
+    d->LastError = tr("The VO folder %1 cannot be created").arg(QDir::toNativeSeparators(directory));
+    return false;
+    }
+  d->Directory = folder.absolutePath();
+  d->Database = QSqlDatabase::addDatabase("QSQLITE", d->ConnectionName);
+  d->Database.setDatabaseName(folder.absoluteFilePath("VO.sqlite"));
+  d->Database.setConnectOptions("QSQLITE_BUSY_TIMEOUT=30000");
+  if (!d->Database.open())
+    {
+    d->LastError = d->Database.lastError().text();
+    this->close();
+    return false;
+    }
+  QSqlQuery pragma(d->Database);
+  pragma.exec("PRAGMA journal_mode = WAL");
+  pragma.exec("PRAGMA foreign_keys = ON");
+  const int version = d->value("PRAGMA user_version").toInt();
+  if (version > SchemaVersion)
+    {
+    d->LastError = tr("The database of the VO folder is of a newer SlicerAstro (version %1)").arg(version);
+    this->close();
+    return false;
+    }
+  if (version < SchemaVersion && !d->createSchema())
+    {
+    const QString error = d->LastError;
+    this->close();
+    d->LastError = error;
+    return false;
+    }
+  d->addServices();
+  // jobs left running by a previous session
+  d->run("UPDATE jobs SET state = 'cancelled', message = ? WHERE state IN ('queued', 'running')",
+         {tr("Stopped with the application")});
+  d->run("UPDATE search_services SET status = 'cancelled' WHERE status IN ('queued', 'running')");
+  d->run("UPDATE searches SET status = 'cancelled' WHERE status = 'running'");
+  emit this->opened();
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::close()
+{
+  Q_D(qSlicerAstroVODatabase);
+  const bool wasOpen = d->Database.isOpen();
+  if (wasOpen)
+    {
+    emit this->aboutToClose();
+    }
+  if (d->Database.isValid())
+    {
+    d->Database.close();
+    }
+  d->Database = QSqlDatabase();
+  if (QSqlDatabase::contains(d->ConnectionName))
+    {
+    QSqlDatabase::removeDatabase(d->ConnectionName);
+    }
+  d->Directory.clear();
+  if (wasOpen)
+    {
+    emit this->closed();
+    }
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::isOpen() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Database.isOpen();
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::lastError() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->LastError;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::directory() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Directory;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::databasePath() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Directory.isEmpty() ? QString() : QDir(d->Directory).absoluteFilePath("VO.sqlite");
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::dataDirectory() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Directory.isEmpty() ? QString() : QDir(d->Directory).absoluteFilePath("data");
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::thumbnailsDirectory() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Directory.isEmpty() ? QString() : QDir(d->Directory).absoluteFilePath("thumbnails");
+}
+
+//-----------------------------------------------------------------------------
+QSqlDatabase qSlicerAstroVODatabase::database() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->Database;
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVODatabase::services() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT * FROM services ORDER BY builtin DESC, enabled DESC, name COLLATE NOCASE");
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::service(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->row("SELECT * FROM services WHERE id = ?", {id});
+}
+
+//-----------------------------------------------------------------------------
+QList<int> qSlicerAstroVODatabase::enabledServices() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  QList<int> ids;
+  const QVariantList rows = const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT id FROM services WHERE enabled = 1 ORDER BY name COLLATE NOCASE");
+  for (const QVariant& row : rows)
+    {
+    ids.append(row.toMap().value("id").toInt());
+    }
+  return ids;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setServiceEnabled(int id, bool enabled)
+{
+  Q_D(qSlicerAstroVODatabase);
+  if (d->run("UPDATE services SET enabled = ? WHERE id = ?", {enabled ? 1 : 0, id}) >= 0)
+    {
+    emit this->servicesChanged();
+    }
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, const QString& title)
+{
+  Q_D(qSlicerAstroVODatabase);
+  QString address = url.trimmed();
+  while (address.endsWith('/'))
+    {
+    address.chop(1);
+    }
+  if (address.isEmpty() || !(address.startsWith("http://") || address.startsWith("https://")))
+    {
+    d->LastError = tr("The address of a TAP service starts with http:// or https://");
+    return -1;
+    }
+  const QVariant existing = d->value("SELECT id FROM services WHERE url = ?", {address});
+  if (existing.isValid())
+    {
+    d->run("UPDATE services SET enabled = 1 WHERE id = ?", {existing});
+    emit this->servicesChanged();
+    return existing.toInt();
+    }
+  const QString shortName = name.trimmed().isEmpty() ? QUrl(address).host() : name.trimmed();
+  const qint64 id = d->run("INSERT INTO services (name, title, url, enabled, builtin) VALUES (?, ?, ?, 1, 0)",
+                           {shortName, title.isEmpty() ? QVariant(shortName) : QVariant(title), address});
+  if (id > 0)
+    {
+    emit this->servicesChanged();
+    }
+  return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::removeService(int id)
+{
+  Q_D(qSlicerAstroVODatabase);
+  if (d->value("SELECT builtin FROM services WHERE id = ?", {id}).toInt() != 0)
+    {
+    d->LastError = tr("The services of SlicerAstro can be turned off, not removed");
+    return false;
+    }
+  const bool removed = d->run("DELETE FROM services WHERE id = ? AND builtin = 0", {id}) >= 0;
+  if (removed)
+    {
+    emit this->servicesChanged();
+    emit this->searchesChanged();
+    }
+  return removed;
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::createSearch(const QVariantMap& search)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const qint64 id = d->run(
+    "INSERT INTO searches (created, target, ra, dec, radius, product_type, em_min, em_max, spectral, status) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')",
+    {Now(), search.value("target").toString(), Nullable(search.value("ra")), Nullable(search.value("dec")),
+     search.value("radius", 0.1).toDouble(), search.value("product_type").toString(),
+     Nullable(search.value("em_min")), Nullable(search.value("em_max")), search.value("spectral").toString()});
+  if (id > 0)
+    {
+    emit this->searchesChanged();
+    }
+  return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::search(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->row("SELECT * FROM searches WHERE id = ?", {id});
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setSearchPosition(int id, double ra, double dec)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->run("UPDATE searches SET ra = ?, dec = ? WHERE id = ?", {ra, dec, id});
+  emit this->searchesChanged();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setSearchStatus(int id, const QString& status)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->run("UPDATE searches SET status = ? WHERE id = ?", {status, id});
+  emit this->searchesChanged();
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVODatabase::searchServices(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT search_services.*, services.name AS name, services.title AS title FROM search_services "
+    "JOIN services ON services.id = search_services.service_id WHERE search_id = ? ORDER BY services.name COLLATE NOCASE",
+    {id});
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setSearchServiceStatus(int search, int service, const QString& status,
+                                                    const QString& message)
+{
+  Q_D(qSlicerAstroVODatabase);
+  if (!d->value("SELECT 1 FROM search_services WHERE search_id = ? AND service_id = ?", {search, service}).isValid())
+    {
+    d->run("INSERT INTO search_services (search_id, service_id, status, message) VALUES (?, ?, ?, ?)",
+           {search, service, status, message.isEmpty() ? QVariant() : QVariant(message)});
+    }
+  else
+    {
+    d->run("UPDATE search_services SET status = ?, message = ? WHERE search_id = ? AND service_id = ?",
+           {status, message.isEmpty() ? QVariant() : QVariant(message), search, service});
+    }
+  emit this->searchesChanged();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::removeSearch(int id)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const QVariantList thumbnails = d->rows(
+    "SELECT thumbnail FROM results WHERE search_id = ? AND thumbnail IS NOT NULL AND thumbnail != ''", {id});
+  const bool removed = d->run("DELETE FROM searches WHERE id = ?", {id}) >= 0;
+  if (removed)
+    {
+    QDir folder(this->thumbnailsDirectory());
+    for (const QVariant& thumbnail : thumbnails)
+      {
+      QFile::remove(folder.absoluteFilePath(thumbnail.toMap().value("thumbnail").toString()));
+      }
+    emit this->searchesChanged();
+    emit this->resultsChanged(id);
+    emit this->filesChanged();
+    }
+  return removed;
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::searchCount() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->value("SELECT COUNT(*) FROM searches").toInt();
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::resultCount(int search) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->value(
+    "SELECT COUNT(*) FROM results WHERE search_id = ?", {search}).toInt();
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::result(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->row(
+    "SELECT results.*, services.name AS service, services.url AS service_url FROM results "
+    "JOIN services ON services.id = results.service_id WHERE results.id = ?", {id});
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::thumbnailPath(int result) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  const QString name = const_cast<qSlicerAstroVODatabasePrivate*>(d)->value(
+    "SELECT thumbnail FROM results WHERE id = ?", {result}).toString();
+  return name.isEmpty() ? QString() : QDir(this->thumbnailsDirectory()).absoluteFilePath(name);
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVODatabase::products(int result) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT * FROM products WHERE result_id = ? ORDER BY id", {result});
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::product(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->row("SELECT * FROM products WHERE id = ?", {id});
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::addFile(const QVariantMap& file)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const QString path = this->relativePath(file.value("path").toString());
+  if (path.isEmpty())
+    {
+    d->LastError = tr("No file");
+    return -1;
+    }
+  d->run("DELETE FROM files WHERE path = ?", {path});
+  const qint64 size = file.contains("size") ? file.value("size").toLongLong() :
+                                              QFileInfo(this->absolutePath(path)).size();
+  const qint64 id = d->run(
+    "INSERT INTO files (result_id, product_id, path, url, size, cutout, did, service, collection, created, used) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    {Nullable(file.value("result_id")), Nullable(file.value("product_id")), path, file.value("url").toString(), size,
+     Nullable(file.value("cutout")), file.value("did").toString(), file.value("service").toString(),
+     file.value("collection").toString(), Now(), Now()});
+  if (id > 0)
+    {
+    emit this->filesChanged();
+    }
+  return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::file(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  QVariantMap row = const_cast<qSlicerAstroVODatabasePrivate*>(d)->row("SELECT * FROM files WHERE id = ?", {id});
+  if (!row.isEmpty())
+    {
+    row.insert("absolute_path", this->absolutePath(row.value("path").toString()));
+    }
+  return row;
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVODatabase::files(int result) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  QVariantList rows = const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
+    "SELECT * FROM files WHERE result_id = ? ORDER BY created DESC, id DESC", {result});
+  for (QVariant& row : rows)
+    {
+    QVariantMap map = row.toMap();
+    map.insert("absolute_path", this->absolutePath(map.value("path").toString()));
+    row = map;
+    }
+  return rows;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::absolutePath(const QString& path) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  if (path.isEmpty() || QFileInfo(path).isAbsolute() || d->Directory.isEmpty())
+    {
+    return path;
+    }
+  return QDir(d->Directory).absoluteFilePath(path);
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::relativePath(const QString& path) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  if (path.isEmpty() || d->Directory.isEmpty() || !QFileInfo(path).isAbsolute())
+    {
+    return QDir::fromNativeSeparators(path);
+    }
+  const QString relative = QDir(d->Directory).relativeFilePath(path);
+  return relative.startsWith("..") ? QDir::fromNativeSeparators(path) : relative;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setFileUsed(int id)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->run("UPDATE files SET used = ? WHERE id = ?", {Now(), id});
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::removeFile(int id)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const QString path = this->absolutePath(d->value("SELECT path FROM files WHERE id = ?", {id}).toString());
+  if (d->run("DELETE FROM files WHERE id = ?", {id}) < 0)
+    {
+    return false;
+    }
+  if (!path.isEmpty() && path.startsWith(this->dataDirectory()))
+    {
+    QFile::remove(path);
+    }
+  emit this->filesChanged();
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+qint64 qSlicerAstroVODatabase::filesSize() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return const_cast<qSlicerAstroVODatabasePrivate*>(d)->value("SELECT COALESCE(SUM(size), 0) FROM files").toLongLong();
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::trimFiles(qint64 maximumBytes, const QStringList& kept)
+{
+  Q_D(qSlicerAstroVODatabase);
+  qint64 total = this->filesSize();
+  if (total <= maximumBytes)
+    {
+    return 0;
+    }
+  QStringList keptPaths;
+  for (const QString& path : kept)
+    {
+    keptPaths.append(QFileInfo(path).absoluteFilePath());
+    }
+  int removed = 0;
+  const QVariantList rows = d->rows("SELECT id, path, size FROM files ORDER BY COALESCE(used, created), id");
+  for (const QVariant& value : rows)
+    {
+    if (total <= maximumBytes)
+      {
+      break;
+      }
+    const QVariantMap row = value.toMap();
+    const QString path = QFileInfo(this->absolutePath(row.value("path").toString())).absoluteFilePath();
+    if (keptPaths.contains(path))
+      {
+      continue;
+      }
+    if (this->removeFile(row.value("id").toInt()))
+      {
+      total -= row.value("size").toLongLong();
+      removed++;
+      }
+    }
+  return removed;
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVODatabase::addJob(const QString& kind, const QString& title, const QVariantMap& parameters)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const qint64 id = d->run(
+    "INSERT INTO jobs (kind, title, parameters, state, progress, created) VALUES (?, ?, ?, 'queued', 0, ?)",
+    {kind, title, QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(parameters)).toJson(QJsonDocument::Compact)),
+     Now()});
+  return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::updateJob(int id, const QString& state, const QString& message, int progress)
+{
+  Q_D(qSlicerAstroVODatabase);
+  if (id <= 0)
+    {
+    return;
+    }
+  const bool finished = state == "done" || state == "failed" || state == "cancelled";
+  d->run("UPDATE jobs SET state = ?, message = ?, progress = ?, finished = ? WHERE id = ?",
+         {state, message, progress, finished ? QVariant(Now()) : QVariant(), id});
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::notifyResultsChanged(int search)
+{
+  emit this->resultsChanged(search);
+  emit this->searchesChanged();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::notifyProductsChanged(int result)
+{
+  emit this->productsChanged(result);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::notifyThumbnailChanged(int result)
+{
+  emit this->thumbnailChanged(result);
+}

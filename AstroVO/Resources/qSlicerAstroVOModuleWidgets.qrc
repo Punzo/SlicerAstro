@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/AstroVO">
+    <file alias="schema.sql">../Python/AstroVOLib/schema.sql</file>
+    <file alias="services.json">services.json</file>
+  </qresource>
+</RCC>

@@ -349,8 +349,7 @@ class Rail(qt.QFrame):
         layout.addWidget(self.homeButton, 0, qt.Qt.AlignHCenter)
         self.buttons["home"] = self.homeButton
         for name, icon, text, enabled in (("scenes", "archive", "Scenes", True),
-                                          ("data", "layers", "Data", True),
-                                          ("sky", "globe", "Sky", False)):
+                                          ("data", "layers", "Data", True)):
             button = qt.QToolButton()
             button.setProperty("astroRole", "rail")
             button.setObjectName(f"Rail_{name}")
@@ -368,6 +367,21 @@ class Rail(qt.QFrame):
             layout.addWidget(button, 0, qt.Qt.AlignHCenter)
             self.buttons[name] = button
             button.connect("clicked()", lambda n=name: self.workbench.showDrawerPage(n))
+        # the sky browser (Virtual Observatory): a window of its own, not a
+        # page of the drawer
+        self.skyButton = qt.QToolButton()
+        self.skyButton.setProperty("astroRole", "rail")
+        self.skyButton.setObjectName("Rail_sky")
+        self.skyButton.setToolButtonStyle(qt.Qt.ToolButtonTextUnderIcon)
+        self.skyButton.setIcon(theme().icon("globe", "muted"))
+        self.skyButton.setIconSize(qt.QSize(20, 20))
+        self.skyButton.text = "Sky"
+        self.skyButton.toolTip = ("Sky search: data of the Virtual Observatory archives (CADC, CASDA, ALMA, ESO, ...) "
+                                  "by object or position, in the sky browser (its own window).")
+        self.skyButton.enabled = hasattr(slicer.modules, "astrovo")
+        self.skyButton.connect("clicked()", lambda: slicer.modules.astrovo.showBrowser())
+        layout.addWidget(self.skyButton, 0, qt.Qt.AlignHCenter)
+        self.buttons["sky"] = self.skyButton
         self.buttons["data"].checked = True
         layout.addStretch(1)
 
