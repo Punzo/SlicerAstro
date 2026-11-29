@@ -207,6 +207,62 @@ void vtkSlicerAstroVolumeLogic::UpdateFromMRMLScene()
 }
 
 //----------------------------------------------------------------------------
+namespace
+{
+/// Axes of the 3D views on the sky: W/E, Z (velocity), S/N instead of R/L,
+/// A/P, S/I
+void SetAstroAxisLabels(vtkMRMLViewNode* viewNode, bool notify = false)
+{
+  if (!viewNode)
+    {
+    return;
+    }
+  const char* labels[6] = {"W", "E", "Z", "z", "S", "N"};
+  bool changed = false;
+  for (int index = 0; index < 6; ++index)
+    {
+    const char* label = viewNode->GetAxisLabel(index);
+    changed = changed || !label || std::string(label) != labels[index];
+    }
+  if (!changed)
+    {
+    if (notify)
+      {
+      // the labels of the views drawn while the scene was batch processing
+      // (the displayable managers skip the events then)
+      viewNode->Modified();
+      }
+    return;
+    }
+  const int wasModifying = viewNode->StartModify();
+  for (int index = 0; index < 6; ++index)
+    {
+    viewNode->SetAxisLabel(index, labels[index]);
+    }
+  // a view already shown (e.g. the 3D view of the application) updates its labels
+  viewNode->Modified();
+  viewNode->EndModify(wasModifying);
+}
+
+/// The 3D views already in a scene (e.g. the view of the application,
+/// created before the logic observes the scene, or of a loaded scene); the
+/// views are notified (their displayable managers draw the labels again)
+void SetAstroAxisLabels(vtkMRMLScene* scene)
+{
+  if (!scene)
+    {
+    return;
+    }
+  std::vector<vtkMRMLNode*> viewNodes;
+  scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
+  for (vtkMRMLNode* node : viewNodes)
+    {
+    SetAstroAxisLabels(vtkMRMLViewNode::SafeDownCast(node), true);
+    }
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::SetMRMLSceneInternal(vtkMRMLScene * newScene)
 {
   // List of events the slice logics should listen
@@ -217,7 +273,9 @@ void vtkSlicerAstroVolumeLogic::SetMRMLSceneInternal(vtkMRMLScene * newScene)
   events->InsertNextValue(vtkMRMLScene::NodeRemovedEvent);
   events->InsertNextValue(vtkMRMLScene::EndImportEvent);
   events->InsertNextValue(vtkMRMLScene::EndCloseEvent);
+  events->InsertNextValue(vtkMRMLScene::EndBatchProcessEvent);
   this->SetAndObserveMRMLSceneEventsInternal(newScene, events.GetPointer());
+  SetAstroAxisLabels(newScene);
   this->ObserveSelectionNode();
   this->AddAstroColorTables();
   this->ApplySceneSettings();
@@ -1038,9 +1096,19 @@ void vtkSlicerAstroVolumeLogic::AddAstroColorTables()
 }
 
 //----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::OnMRMLSceneEndBatchProcess()
+{
+  // views created or reset during the batch processing (e.g. the startup of
+  // the application) draw the labels of the sky
+  SetAstroAxisLabels(this->GetMRMLScene());
+}
+
+//----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::OnMRMLSceneEndClose()
 {
   this->ShownActiveVolumeID.clear();
+  // the closing of the scene reset the 3D views (kept as singletons)
+  SetAstroAxisLabels(this->GetMRMLScene());
   this->UpdateSliceOrientationPresets();
   // the closing of the scene emptied the singleton color table
   this->AddAstroTerminologyColorTable();
@@ -1059,6 +1127,7 @@ const char* vtkSlicerAstroVolumeLogic::GetIncompatibleSceneMessage()
 //----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::OnMRMLSceneEndImport()
 {
+  SetAstroAxisLabels(this->GetMRMLScene());
   // scenes of SlicerAstro < 2.0: their astronomical volumes have no scene format
   this->IncompatibleSceneImported = false;
   std::vector<vtkMRMLNode*> importedVolumes;
@@ -1210,20 +1279,7 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
   //change axes label names
   if (node->IsA("vtkMRMLViewNode"))
     {
-    vtkMRMLViewNode *viewNode =
-      vtkMRMLViewNode::SafeDownCast(node);
-
-    viewNode->DisableModifiedEventOn();
-
-    //setting Axes Labels
-    viewNode->SetAxisLabel(0,"W");
-    viewNode->SetAxisLabel(1,"E");
-    viewNode->SetAxisLabel(2,"Z");
-    viewNode->SetAxisLabel(3,"z");
-    viewNode->SetAxisLabel(4,"S");
-    viewNode->SetAxisLabel(5,"N");
-
-    viewNode->DisableModifiedEventOff();
+    SetAstroAxisLabels(vtkMRMLViewNode::SafeDownCast(node));
 
     // unregister RulerDisplayableManager (if registered)
     vtkMRMLThreeDViewDisplayableManagerFactory* factory = vtkMRMLThreeDViewDisplayableManagerFactory::GetInstance();

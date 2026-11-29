@@ -89,7 +89,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         os.makedirs(self.directory, exist_ok=True)
 
     def runTest(self):
-        for test in (self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
+        for test in (self.test_AxisLabels, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
                      self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube,
                      self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection):
             self.setUp()
@@ -130,6 +130,16 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
     #
     # tests
     #
+
+    def test_AxisLabels(self):
+        """The 3D views have the axes of the sky (W/E, S/N, Z), also the view
+        of the application, created before the logic observes the scene."""
+        self.delayDisplay("Axis labels of the 3D views")
+        views = slicer.util.getNodesByClass("vtkMRMLViewNode")
+        self.assertTrue(views)
+        for view in views:
+            self.assertEqual([view.GetAxisLabel(index) for index in range(6)], ["W", "E", "Z", "z", "S", "N"],
+                             view.GetID())
 
     def test_EstimateBeamFromNoise(self):
         """The beam of interferometric noise (noise correlated on the scale of

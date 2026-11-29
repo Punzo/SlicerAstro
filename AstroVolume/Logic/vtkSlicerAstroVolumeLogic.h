@@ -1043,6 +1043,7 @@ protected:
   /// Handle MRML node scene ended events
   virtual void OnMRMLSceneEndImport() override;
   virtual void OnMRMLSceneEndClose() override;
+  virtual void OnMRMLSceneEndBatchProcess() override;
 
   /// Load presets for the 3D color function from xml file
   bool LoadPresets(vtkMRMLScene* scene);
