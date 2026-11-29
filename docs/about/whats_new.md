@@ -53,7 +53,7 @@ Qt 6) with new features.
 
 - AstroReproject: new engine for reprojection, resampling (flux
   conserving), spectral regridding with reference frames, common and target
-  beams, mosaics; validated against astropy, CASA and Montage.
+  beams, mosaics.
 - AstroSmoothing: multithreaded CPU filters, fixed GPU filters.
 - AstroModeling: 3DBarolo 1.8, fits in the background (cancel), corrected
   rotation curves.

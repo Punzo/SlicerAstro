@@ -22,6 +22,8 @@ observations.
   channel scrubber, smoothing, masks, moment maps, profiles, position-velocity
   diagrams, 3DBarolo models, reprojection and saved scenes.
 
+![The AstroWorkbench with the HI cube WEIN069: channel map, position-velocity slice and 3D view](docs/_static/AstroWorkbench.png)
+
 Installation
 ------------
 
