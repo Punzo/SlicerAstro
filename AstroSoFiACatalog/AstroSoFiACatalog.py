@@ -1003,6 +1003,53 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
                 archive.add(path, arcname="data/" + os.path.basename(path))
         ids = host.openFiles([packagePath])
         self.assertTrue(os.path.isfile(os.path.join(self.directory, "package_files", "data", "test.fits")))
+        # the user chooses the files of the package (a page, not a dialog):
+        # those SlicerAstro opens (not the notes), the data ticked
+        self.assertEqual(len(ids), 0)
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), 0)
+        packagePage = host.currentPage()
+        self.assertEqual(packagePage.objectName, "AstroPackagePage")
+        self.assertTrue(packagePage.isVisible())
+        self.assertIn("package.tar.gz", packagePage.title)
+        self.assertEqual(sorted(os.path.basename(path) for path in packagePage.files()),
+                         ["test.fits", "test_cat.txt", "test_mask.fits"])
+        self.assertEqual(sorted(packagePage.chosenFiles()), sorted(packagePage.files()))
+        self.assertIn("1 other file", slicer.util.findChild(packagePage, "AstroPackageOthers").text)
+        # none ticked: nothing to import
+        slicer.util.findChild(packagePage, "AstroPackageNone").click()
+        self.assertEqual(len(packagePage.chosenFiles()), 0)
+        self.assertFalse(slicer.util.findChild(packagePage, "AstroPackageImport").enabled)
+        slicer.util.findChild(packagePage, "AstroPackageAll").click()
+        self.assertEqual(slicer.util.findChild(packagePage, "AstroPackageImport").text, "Import 3 files")
+        packagePage.importChosen()
+        self.assertEqual(packagePage.lastMessage(), "")
+        self.assertFalse(packagePage.isVisible())
+        # a zip package, and a package from the Add data dialog of Slicer
+        # (its reader): the same page
+        import zipfile
+        zipPath = os.path.join(self.directory, "zipped.zip")
+        with zipfile.ZipFile(zipPath, "w") as archive:
+            archive.write(cubePath, "data/test.fits")
+            archive.write(notesPath, "README.txt")
+        self.assertEqual(page.kindOf(zipPath), "package")
+        host.openFiles([zipPath])
+        packagePage = host.currentPage()
+        self.assertEqual(packagePage.objectName, "AstroPackagePage")
+        self.assertIn("zipped.zip", packagePage.title)
+        self.assertEqual([os.path.relpath(path, self.directory) for path in packagePage.files()],
+                         [os.path.join("zipped_files", "data", "test.fits")])
+        packagePage.closePage()
+        self.assertEqual(slicer.app.coreIOManager().fileType(packagePath), "AstroPackageFile")
+        self.assertEqual(slicer.app.coreIOManager().fileType(zipPath), "AstroPackageFile")
+        # (a zip of a Slicer scene: still a scene)
+        sceneZip = os.path.join(self.directory, "scene.zip")
+        with zipfile.ZipFile(sceneZip, "w") as archive:
+            archive.writestr("scene/scene.mrml", "<MRML></MRML>")
+        self.assertEqual(slicer.app.coreIOManager().fileType(sceneZip), "SceneFile")
+        slicer.app.coreIOManager().loadFile(zipPath)
+        self.assertTrue(packagePage.isVisible())
+        self.assertIn("zipped.zip", packagePage.title)
+        packagePage.closePage()
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), 1)
         # (the mask, and the contours of the cube)
         self.assertEqual([node.GetName() for node in slicer.util.getNodesByClass("vtkMRMLSegmentationNode")

@@ -53,6 +53,8 @@ set(MODULE_SRCS
   qSlicer${MODULE_NAME}LayoutSliceViewFactory.cxx
   qSlicerAstroSegmentationReader.cxx
   qSlicerAstroSegmentationReader.h
+  qSlicerAstroPackageReader.cxx
+  qSlicerAstroPackageReader.h
   qSlicerAstroMouseMoveCompressor.cxx
   qSlicerAstroMouseMoveCompressor.h
   )
@@ -62,6 +64,7 @@ set(MODULE_MOC_SRCS
   qSlicer${MODULE_NAME}Reader.h
   qSlicer${MODULE_NAME}LayoutSliceViewFactory.h
   qSlicerAstroSegmentationReader.h
+  qSlicerAstroPackageReader.h
   qSlicerAstroMouseMoveCompressor.h
   )
 

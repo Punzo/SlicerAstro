@@ -65,7 +65,9 @@ set(${KIT}_SRCS
   qSlicerAstroWelcomeWidget.cxx
   qSlicerAstroWelcomeWidget.h
   qSlicerAstroOpenPage.cxx
+  qSlicerAstroPackagePage.cxx
   qSlicerAstroOpenPage.h
+  qSlicerAstroPackagePage.h
   qSlicerAstroPage.cxx
   qSlicerAstroPage.h
   qSlicerAstroRowMenuButton.cxx
@@ -136,6 +138,7 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroSourcesSection.h
   qSlicerAstroWelcomeWidget.h
   qSlicerAstroOpenPage.h
+  qSlicerAstroPackagePage.h
   qSlicerAstroPage.h
   qSlicerAstroRowMenuButton.h
   qSlicerAstroSettingsPage.h

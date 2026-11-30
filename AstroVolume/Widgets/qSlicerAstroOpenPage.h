@@ -62,8 +62,16 @@ public:
   /// Load files: tar packages and .bz2 files unpacked (next to them, or in
   /// the temporary folder), then the data, the masks and last the
   /// catalogues (they are placed on their data); the IDs of the nodes
-  /// loaded, messages: the files that could not be loaded
-  static QStringList loadFiles(const QStringList& paths, QStringList* messages = nullptr);
+  /// loaded, messages: the files that could not be loaded. packageFiles:
+  /// the files of the tar packages are not loaded but given there (the
+  /// packages in packages), for the user to choose (qSlicerAstroPackagePage)
+  static QStringList loadFiles(const QStringList& paths, QStringList* messages = nullptr,
+                               QStringList* packages = nullptr, QStringList* packageFiles = nullptr);
+  /// The files of unpacked tar packages (see loadFiles): the user chooses
+  /// those to load on a page (qSlicerAstroPackagePage, in the main window),
+  /// which shows the messages too; true: the page is shown
+  static bool askPackageFiles(const QStringList& packages, const QStringList& files,
+                              const QStringList& messages = QStringList());
   /// Show the page in the window of a widget (the main window: in place of
   /// its views); the page (one per window)
   static qSlicerAstroOpenPage* showOpen(QWidget* parent = nullptr);

@@ -70,7 +70,10 @@ public:
     IdRole = Qt::UserRole + 1,
     KindRole,
     StateRole,
-    ProgressRole
+    ProgressRole,
+    /// the progress in short (percent; the amount received when the server
+    /// does not give the size; connecting; running)
+    AmountRole
   };
 
   typedef std::function<void(const QVariantMap& result)> DoneCallback;

@@ -135,6 +135,7 @@ public:
     /// time since the request, until the first data (connecting)
     QElapsedTimer Started;
     bool Receiving{false};
+    qint64 Received{0};
     QString Host;
   };
   struct Worker
@@ -545,6 +546,7 @@ void qSlicerAstroVOJobManagerPrivate::startDownload(Job* job)
   job->Attempts++;
   job->Host = job->Url.host();
   job->Receiving = false;
+  job->Received = 0;
   job->Started.start();
   job->Message = qSlicerAstroVOJobManager::tr("Connecting to %1").arg(job->Host);
   this->changed(job);
@@ -598,6 +600,7 @@ void qSlicerAstroVOJobManagerPrivate::startDownload(Job* job)
     if (received > 0)
       {
       job->Receiving = true;
+      job->Received = done;
       }
     else
       {
@@ -610,7 +613,8 @@ void qSlicerAstroVOJobManagerPrivate::startDownload(Job* job)
       }
     else
       {
-      job->Message = SizeText(done);
+      job->Message = qSlicerAstroVOJobManager::tr("%1 received (the archive does not give the size of the file)")
+                       .arg(SizeText(done));
       }
     this->changed(job);
     });
@@ -1311,6 +1315,20 @@ QVariant qSlicerAstroVOJobManager::data(const QModelIndex& index, int role) cons
       return job->State;
     case ProgressRole:
       return job->Progress;
+    case AmountRole:
+      if (job->State != "running")
+        {
+        return QString();
+        }
+      if (job->Progress > 0)
+        {
+        return QString("%1 %").arg(job->Progress);
+        }
+      if (job->Kind == "download")
+        {
+        return job->Receiving ? SizeText(job->Received) : tr("connecting");
+        }
+      return tr("running");
     case Qt::ToolTipRole:
       return job->Message.isEmpty() ? job->Title : job->Title + "\n" + job->Message;
     case Qt::DisplayRole:

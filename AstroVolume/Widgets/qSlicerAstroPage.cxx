@@ -154,7 +154,14 @@ void qSlicerAstroPageHost::showProblems(const QStringList& messages)
 QStringList qSlicerAstroPageHost::openFiles(const QStringList& paths)
 {
   QStringList messages;
-  const QStringList ids = qSlicerAstroOpenPage::loadFiles(paths, &messages);
+  QStringList packages;
+  QStringList packageFiles;
+  const QStringList ids = qSlicerAstroOpenPage::loadFiles(paths, &messages, &packages, &packageFiles);
+  // the files of the packages: chosen by the user (on a page, with what failed)
+  if (qSlicerAstroOpenPage::askPackageFiles(packages, packageFiles, messages))
+    {
+    return ids;
+    }
   if (!messages.isEmpty())
     {
     qSlicerAstroOpenPage* page = qSlicerAstroOpenPage::showOpen();

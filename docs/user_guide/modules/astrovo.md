@@ -63,6 +63,9 @@ auxiliary files, packages, cutout services.
   `SlicerAstro.VO.DID` (publisher identifier), `SlicerAstro.VO.Service`,
   `SlicerAstro.VO.Collection`, `SlicerAstro.VO.URL`,
   `SlicerAstro.VO.Retrieved` and, for cutouts, `SlicerAstro.VO.Cutout`.
+  A package (tar, zip) is unpacked into the VO folder; a page lists its
+  files with the data of the result ticked, and only the files chosen are
+  imported.
 - **Retrieved**: the files of the result in the VO folder: import them
   again, show their folder, remove them.
 

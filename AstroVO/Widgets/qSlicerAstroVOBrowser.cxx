@@ -101,6 +101,7 @@
 
 // AstroVolume includes
 #include <qSlicerAstroMessageWidget.h>
+#include <qSlicerAstroPackagePage.h>
 #include <qSlicerAstroRowMenuButton.h>
 #include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
@@ -333,7 +334,42 @@ bool IsPackageName(const QString& name)
 {
   const QString lower = name.toLower();
   return lower.endsWith(".tar") || lower.endsWith(".tgz") || lower.endsWith(".tar.gz") ||
-         lower.endsWith(".tar.bz2") || lower.endsWith(".bz2");
+         lower.endsWith(".tar.bz2") || lower.endsWith(".tar.xz") || lower.endsWith(".txz") ||
+         lower.endsWith(".zip") || lower.endsWith(".bz2");
+}
+
+/// The extension of a package without it (e.g. "pkg" of HST): by the type
+/// the archive gives, else by the first bytes of the file (zip, tar)
+QString PackageExtension(const QString& path, const QString& contentType)
+{
+  const QString type = contentType.toLower();
+  if (type.contains("zip") && !type.contains("gzip"))
+    {
+    return ".zip";
+    }
+  if (type.contains("x-tar") || type.contains("application/tar"))
+    {
+    return ".tar";
+    }
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly))
+    {
+    return QString();
+    }
+  const QByteArray head = file.read(512);
+  if (head.startsWith("PK\x03\x04"))
+    {
+    return ".zip";
+    }
+  if (head.size() >= 262 && head.mid(257, 5) == "ustar")
+    {
+    return ".tar";
+    }
+  if (head.startsWith("\x1f\x8b") && type.contains("tar"))
+    {
+    return ".tar.gz";
+    }
+  return QString();
 }
 
 bool IsFITSType(const QString& contentType)
@@ -1465,7 +1501,7 @@ public:
     if (state == "running")
       {
       fraction = progress / 100.;
-      amount = progress > 0 ? QString("%1 %").arg(progress) : Tr("starting");
+      amount = index.data(qSlicerAstroVOJobManager::AmountRole).toString();
       }
     else if (state == "queued")
       {
@@ -4055,6 +4091,16 @@ void qSlicerAstroVOBrowserPrivate::downloadFinished(int resultId, int productId,
       path = renamed;
       }
     }
+  // a package without the extension
+  if (!IsFITSName(path) && !IsImageName(path) && !IsPackageName(path))
+    {
+    const QString extension = PackageExtension(path, download.value("contentType").toString());
+    const QString renamed = extension.isEmpty() ? QString() : UniquePath(path + extension);
+    if (!renamed.isEmpty() && QFile::rename(path, renamed))
+      {
+      path = renamed;
+      }
+    }
   const QVariantMap result = this->Database->result(resultId);
   QVariantMap file;
   file.insert("result_id", resultId);
@@ -4830,7 +4876,11 @@ void qSlicerAstroVOBrowserPrivate::unpackAndImport(int fileId)
           }
         }
       const bool ranked = best > 0;
-      int imported = 0;
+      // the files the user can import (FITS, pictures), the data of the
+      // result ticked: the user chooses on a page
+      QHash<QString, int> fileIds;
+      QStringList candidates;
+      QStringList chosen;
       for (const QString& unpacked : paths)
         {
         // each file of the package retrieved with the provenance of the package
@@ -4843,21 +4893,60 @@ void qSlicerAstroVOBrowserPrivate::unpackAndImport(int fileId)
         entry.insert("service", file.value("service"));
         entry.insert("collection", file.value("collection"));
         const int id = this->Database->addFile(entry);
-        const bool chosen = ranked ? ranks.value(unpacked, INT_MIN) == best : unpacked == largest;
-        if (id > 0 && IsFITSName(unpacked) && chosen)
+        if (id <= 0 || (!IsFITSName(unpacked) && !IsImageName(unpacked)))
           {
-          q->importFile(id);
-          imported++;
+          continue;
           }
+        fileIds.insert(QFileInfo(unpacked).absoluteFilePath(), id);
+        candidates << unpacked;
+        if (IsFITSName(unpacked) && (ranked ? ranks.value(unpacked, INT_MIN) == best : unpacked == largest))
+          {
+          chosen << unpacked;
+          }
+        }
+      const QString package = QFileInfo(file.value("absolute_path").toString()).fileName();
+      this->updateFiles();
+      if (candidates.isEmpty())
+        {
+        if (resultId == this->CurrentResult)
+          {
+          this->DetailsMessage->showMessage("info", Tr("%1: %2 files in Retrieved, none SlicerAstro can import.")
+                                                      .arg(package).arg(paths.size()));
+          }
+        return;
         }
       if (resultId == this->CurrentResult)
         {
-        this->DetailsMessage->showMessage(imported > 0 ? "success" : "info",
-                                          Tr("%1: %2 files in Retrieved; the data of the result imported (%3).")
-                                            .arg(QFileInfo(file.value("absolute_path").toString()).fileName())
-                                            .arg(paths.size()).arg(imported));
+        this->DetailsMessage->showMessage("info", Tr("%1: %2 files in Retrieved; choose those to import.")
+                                                    .arg(package).arg(paths.size()));
         }
-      this->updateFiles();
+      qSlicerAstroPackagePage* page = qSlicerAstroPackagePage::showPackage(
+        QStringList() << file.value("absolute_path").toString(), paths, chosen, q);
+      if (!page)
+        {
+        return;
+        }
+      page->setLoadsFiles(false);
+      QObject::connect(page, &qSlicerAstroPackagePage::filesChosen, q,
+                       [this, fileIds, package, resultId](const QStringList& files)
+        {
+        Q_Q(qSlicerAstroVOBrowser);
+        int imported = 0;
+        for (const QString& path : files)
+          {
+          const int id = fileIds.value(QFileInfo(path).absoluteFilePath(), -1);
+          if (id > 0 && !q->importFile(id).isEmpty())
+            {
+            imported++;
+            }
+          }
+        if (resultId == this->CurrentResult)
+          {
+          this->DetailsMessage->showMessage(imported > 0 ? "success" : "warning",
+                                            Tr("%1: %2 of %3 files imported.").arg(package).arg(imported)
+                                              .arg(files.size()));
+          }
+        });
     },
     [this, file](const QString& message, const QString& kind)
     {

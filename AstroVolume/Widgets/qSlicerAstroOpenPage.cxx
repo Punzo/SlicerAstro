@@ -58,6 +58,7 @@
 // SlicerAstro includes
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroOpenPage.h"
+#include "qSlicerAstroPackagePage.h"
 #include "qSlicerAstroTheme.h"
 
 namespace
@@ -90,7 +91,7 @@ QString KindText(const QString& kind)
     }
   if (kind == "package")
     {
-    return qSlicerAstroOpenPage::tr("Package (tar)");
+    return qSlicerAstroOpenPage::tr("Package (tar, zip)");
     }
   if (kind == "compressed")
     {
@@ -123,7 +124,7 @@ QStringList Unpack(const QString& path)
     {
     app->pythonManager()->executeString(QString::fromUtf8(R"PYTHON(
 def _slicerastro_unpack(path, temporary):
-    import bz2, os, tarfile
+    import bz2, os, tarfile, zipfile
     def folderFor(name):
         folder = os.path.dirname(path)
         if not os.access(folder, os.W_OK):
@@ -153,7 +154,7 @@ def _slicerastro_unpack(path, temporary):
     files = []
     if tarfile.is_tarfile(path):
         name = os.path.basename(path)
-        for suffix in (".tar.gz", ".tgz", ".tar.bz2", ".tar"):
+        for suffix in (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".txz", ".tar"):
             if name.lower().endswith(suffix):
                 name = name[:-len(suffix)]
                 break
@@ -169,6 +170,28 @@ def _slicerastro_unpack(path, temporary):
                     continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with archive.extractfile(member) as source, open(target, "wb") as output:
+                    while True:
+                        chunk = source.read(1 << 22)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                files.append(target)
+    elif zipfile.is_zipfile(path):
+        name = os.path.basename(path)
+        if name.lower().endswith(".zip"):
+            name = name[:-4]
+        folder = folderFor(name + "_files")
+        os.makedirs(folder, exist_ok=True)
+        root = os.path.realpath(folder)
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.infolist():
+                if member.is_dir():
+                    continue
+                target = os.path.realpath(os.path.join(folder, member.filename))
+                if not target.startswith(root + os.sep):
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with archive.open(member) as source, open(target, "wb") as output:
                     while True:
                         chunk = source.read(1 << 22)
                         if not chunk:
@@ -508,7 +531,8 @@ qSlicerAstroOpenPage::~qSlicerAstroOpenPage() = default;
 QString qSlicerAstroOpenPage::fileKind(const QString& path)
 {
   const QString name = QFileInfo(path).fileName().toLower();
-  if (name.endsWith(".tar") || name.endsWith(".tgz") || name.endsWith(".tar.gz") || name.endsWith(".tar.bz2"))
+  if (name.endsWith(".tar") || name.endsWith(".tgz") || name.endsWith(".tar.gz") || name.endsWith(".tar.bz2") ||
+      name.endsWith(".tar.xz") || name.endsWith(".txz") || name.endsWith(".zip"))
     {
     return "package";
     }
@@ -627,7 +651,8 @@ QStringList qSlicerAstroOpenPage::selectedFiles() const
 }
 
 //-----------------------------------------------------------------------------
-QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringList* messages)
+QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringList* messages, QStringList* packages,
+                                            QStringList* packageFiles)
 {
   QStringList ids;
   qSlicerCoreApplication* app = qSlicerCoreApplication::application();
@@ -649,6 +674,16 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
     if (unpacked.isEmpty() && messages)
       {
       *messages << tr("%1 could not be unpacked (see the error log).").arg(QFileInfo(path).fileName());
+      }
+    if (kind == "package" && packageFiles && !unpacked.isEmpty())
+      {
+      // the user chooses the files of the package
+      if (packages)
+        {
+        *packages << path;
+        }
+      *packageFiles << unpacked;
+      continue;
       }
     for (const QString& file : unpacked)
       {
@@ -734,7 +769,9 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
     return QStringList();
     }
   QStringList messages;
-  const QStringList ids = loadFiles(paths, &messages);
+  QStringList packages;
+  QStringList packageFiles;
+  const QStringList ids = loadFiles(paths, &messages, &packages, &packageFiles);
   d->LastMessage = messages.join("\n");
   if (KeepChoices())
     {
@@ -746,7 +783,12 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
     }
   emit this->filesOpened(ids);
   d->updatePlaces(this);
-  if (messages.isEmpty())
+  if (askPackageFiles(packages, packageFiles, messages))
+    {
+    // (the page of the package in place of this one, with the messages)
+    this->closePage();
+    }
+  else if (messages.isEmpty())
     {
     this->closePage();
     }
@@ -755,6 +797,34 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
     this->showProblems(messages, !ids.isEmpty());
     }
   return ids;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroOpenPage::askPackageFiles(const QStringList& packages, const QStringList& files,
+                                           const QStringList& messages)
+{
+  if (files.isEmpty())
+    {
+    return false;
+    }
+  QStringList chosen;
+  for (const QString& file : files)
+    {
+    if (qSlicerAstroPackagePage::chosenByDefault(file))
+      {
+      chosen << file;
+      }
+    }
+  qSlicerAstroPackagePage* page = qSlicerAstroPackagePage::showPackage(packages, files, chosen);
+  if (!page)
+    {
+    return false;
+    }
+  if (!messages.isEmpty())
+    {
+    page->showProblems(messages, true);
+    }
+  return true;
 }
 
 //-----------------------------------------------------------------------------

@@ -92,6 +92,7 @@
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroBackgroundRunner.h>
 #include <qSlicerAstroVolumeModuleWidget.h>
+#include <qSlicerAstroPackageReader.h>
 #include <qSlicerAstroSegmentationReader.h>
 #include <qSlicerAstroVolumeReader.h>
 
@@ -596,6 +597,8 @@ void qSlicerAstroVolumeModule::setup()
   // The Segmentations writer accepts only its own storage node: this writer
   // saves the segmentations stored as FITS masks (vtkMRMLAstroSegmentationStorageNode).
   ioManager->registerIO(new qSlicerAstroSegmentationReader(this));
+  // packages (tar, zip): the user chooses the files to load
+  ioManager->registerIO(new qSlicerAstroPackageReader(this));
   ioManager->registerIO(new qSlicerNodeWriter(
     "FITS mask", QString("SegmentationFile"),
     QStringList() << "vtkMRMLSegmentationNode", false, this));

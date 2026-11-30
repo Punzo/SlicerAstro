@@ -1384,17 +1384,18 @@ def decompress(path):
 
 
 def actionUnpack(context, path=None, **parameters):
-    """The files of a package: a tar file (.tar, .tar.gz, .tgz: extracted
-    into the folder <name>_files next to it, only regular files, never out
-    of it) or a compressed file (.bz2, .Z); the compressed files inside are
-    decompressed. -> {"files": [paths]}"""
+    """The files of a package: a tar file (.tar, .tar.gz, .tgz, .tar.xz) or
+    a zip file (extracted into the folder <name>_files next to it, only
+    regular files, never out of it) or a compressed file (.bz2, .Z); the
+    compressed files inside are decompressed. -> {"files": [paths]}"""
     import tarfile
+    import zipfile
     if not path or not os.path.isfile(path):
         raise WorkerError("No file to unpack.", "input")
     files = []
     if tarfile.is_tarfile(path):
         name = os.path.basename(path)
-        for suffix in (".tar.gz", ".tgz", ".tar.bz2", ".tar"):
+        for suffix in (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".txz", ".tar"):
             if name.lower().endswith(suffix):
                 name = name[:-len(suffix)]
                 break
@@ -1408,6 +1409,28 @@ def actionUnpack(context, path=None, **parameters):
                     continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with archive.extractfile(member) as source, open(target, "wb") as output:
+                    while True:
+                        chunk = source.read(1 << 22)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                files.append(target)
+                send(id=context.requestId, event="progress", progress=int(90 * (index + 1) / max(1, len(members))),
+                     message=f"{index + 1} of {len(members)} files")
+    elif zipfile.is_zipfile(path):
+        name = os.path.basename(path)
+        if name.lower().endswith(".zip"):
+            name = name[:-4]
+        folder = os.path.join(os.path.dirname(path), name + "_files")
+        os.makedirs(folder, exist_ok=True)
+        with zipfile.ZipFile(path) as archive:
+            members = [member for member in archive.infolist() if not member.is_dir()]
+            for index, member in enumerate(members):
+                target = os.path.realpath(os.path.join(folder, member.filename))
+                if not target.startswith(os.path.realpath(folder) + os.sep):
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with archive.open(member) as source, open(target, "wb") as output:
                     while True:
                         chunk = source.read(1 << 22)
                         if not chunk:

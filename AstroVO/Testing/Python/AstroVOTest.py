@@ -922,6 +922,23 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertIn("pkg_001_of_001.tar", names)
         self.assertIn("README.txt", names)
         self.assertFalse([row for row in products if "datalink" in row["access_url"] or "/soda" in row["access_url"]])
+        # a zip package: unpacked as the tar ones (only files, never out of its folder)
+        import io
+        import zipfile
+        zipPath = os.path.join(os.path.dirname(path), "pkg.zip")
+        with zipfile.ZipFile(zipPath, "w") as archive:
+            archive.writestr("product/cube.fits", self.archive.cube)
+            archive.writestr("README.txt", "notes")
+            archive.writestr("../outside.fits", self.archive.cube)
+        output = io.StringIO()
+        protocol, worker.PROTOCOL = worker.PROTOCOL, output
+        try:
+            unpacked = worker.actionUnpack(context, path=zipPath)["files"]
+        finally:
+            worker.PROTOCOL = protocol
+        self.assertEqual(sorted(os.path.relpath(file, os.path.dirname(path)) for file in unpacked),
+                         [os.path.join("pkg_files", "README.txt"), os.path.join("pkg_files", "product", "cube.fits")])
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(path), "outside.fits")))
         answer = worker.actionCutout(context, product=target["id"], circle=[190.7, 2.69, 0.01], band=[0.0013, 0.00131])
         self.assertTrue(answer["url"].startswith(
             self.archive.url + "/alma/soda?ID=member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits&CIRCLE="))
@@ -965,6 +982,17 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
                    if (product["access_url"] or "").endswith("pkg_001_of_001.tar")][0]
         browser.downloadProduct(package["id"], True)
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        # the user chooses the files to import (a page): the cube of the
+        # result ticked, not the calibrator
+        packagePage = slicer.util.findChild(browser.window(), "AstroPackagePage")
+        self.assertTrue(packagePage.isVisible())
+        self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 1)
+        self.assertEqual([os.path.basename(path) for path in packagePage.chosenFiles()],
+                         ["member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits"])
+        self.assertIn("member.uid___A001_X1_X2.J1229p0203_bp.spw16.cube.I.pbcor.fits",
+                      [os.path.basename(path) for path in packagePage.files()])
+        packagePage.importChosen()
+        self.assertFalse(packagePage.isVisible())
         names = [os.path.basename(file["absolute_path"]) for file in database.files(ids[0])]
         self.assertIn("pkg_001_of_001.tar", names)
         self.assertIn("member.uid___A001_X1_X2.J1229p0203_bp.spw16.cube.I.pbcor.fits", names)

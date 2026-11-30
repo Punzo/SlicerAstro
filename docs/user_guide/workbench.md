@@ -20,6 +20,13 @@ without data; loading data, or **Scenes** or **Data**, brings the views and
 the panels back. The same page, in one column, is the **Welcome** module of
 classic Slicer.
 
+**Open** (and files dropped on the window) loads FITS data, masks, SoFiA
+catalogues, pictures and scenes, in the right order (the data first, the
+catalogues last). Packages (tar, zip) are unpacked next to them; a page
+lists their files with the data ticked, and only the files chosen are
+loaded. Packages chosen in the *Add data* dialog of Slicer open the same
+page.
+
 ## Scenes
 
 A saved scene keeps the state of the Workbench: the Slicer scene (data,

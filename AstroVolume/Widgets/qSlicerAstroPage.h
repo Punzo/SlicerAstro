@@ -56,7 +56,8 @@ public:
   Q_INVOKABLE qSlicerAstroPage* showOpen(QWidget* widget = nullptr);
   /// Load files as the page does (packages unpacked, the data first, the
   /// catalogues last); the IDs of the nodes loaded. When some files fail,
-  /// the page shows what failed.
+  /// the page shows what failed. The files of tar packages are chosen by
+  /// the user first (qSlicerAstroPackagePage).
   Q_INVOKABLE QStringList openFiles(const QStringList& paths);
   /// Show what could not be loaded (on the page to open data)
   Q_INVOKABLE void showProblems(const QStringList& messages);
