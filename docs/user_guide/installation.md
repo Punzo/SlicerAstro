@@ -16,6 +16,12 @@ SlicerAstro uses to show the 3D rendering in a virtual reality headset
 SlicerAstro packages include the libraries it needs (CFITSIO, WCSLIB, ERFA,
 FFTW and 3DBarolo): nothing else has to be installed.
 
+## In the web browser
+
+The SlicerAstro application is also a Docker image that runs SlicerAstro on a
+Linux machine and shows it in the web browser: see
+[SlicerAstro in the web browser](web.md).
+
 ## Platforms
 
 SlicerAstro is built for Linux, Windows and macOS by the 3D Slicer extensions

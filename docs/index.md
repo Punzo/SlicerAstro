@@ -40,6 +40,7 @@ References to cite when you use SlicerAstro.
 :maxdepth: 2
 
 user_guide/installation
+user_guide/web
 user_guide/getting_started
 user_guide/workbench
 user_guide/sample_data
