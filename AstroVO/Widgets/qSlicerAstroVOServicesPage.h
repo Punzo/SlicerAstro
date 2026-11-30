@@ -34,7 +34,9 @@ class qSlicerAstroVOServicesPagePrivate;
 /// the editor of the service chosen: all its information, Test (does it
 /// answer: an ObsCore query, the list of a MocServer), Save (kept in the
 /// settings of the application), Reset (a service of SlicerAstro back to its
-/// description), Remove (a service added), Add.
+/// description), Remove (a service added), Add; the archives of the IVOA
+/// registry (RegTAP: TAP services with an ObsCore table), found by keywords
+/// and waveband and added to the list, in place of the editor.
 class Q_SLICERASTRO_QTMODULES_ASTROVO_WIDGETS_EXPORT qSlicerAstroVOServicesPage : public QWidget
 {
   Q_OBJECT
@@ -58,6 +60,18 @@ public:
   /// Test the service of the editor (with its values not saved yet); the id
   /// of the job
   Q_INVOKABLE int test();
+
+  /// The registry in place of the editor (false: the editor again)
+  Q_INVOKABLE void showRegistry(bool show = true);
+  Q_INVOKABLE bool isRegistryShown() const;
+  /// Search the registry (keywords in the title, description or name; a
+  /// waveband: radio, millimeter, infrared, optical...); the id of the job
+  Q_INVOKABLE int findInRegistry(const QString& keywords = QString(), const QString& waveband = QString());
+  /// The archives found (maps: ivoid, name, title, description, url,
+  /// wavebands, known)
+  Q_INVOKABLE QVariantList registryResults() const;
+  /// Add an archive found to the list (enabled); its id, -1 on error
+  Q_INVOKABLE int addFromRegistry(int row);
 
 public slots:
   /// The list read again from the database

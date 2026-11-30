@@ -15,6 +15,7 @@ add_subdirectory(Widgets)
 ctkMacroCompilePythonScript(
   TARGET_NAME AstroVOLib
   SCRIPTS AstroVOLib/__init__.py AstroVOLib/worker.py AstroVOLib/surveys.py AstroVOLib/samp.py
+    AstroVOLib/network.py
   RESOURCES AstroVOLib/schema.sql
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Python
   DESTINATION_DIR ${CMAKE_BINARY_DIR}/${Slicer_QTSCRIPTEDMODULES_LIB_DIR}

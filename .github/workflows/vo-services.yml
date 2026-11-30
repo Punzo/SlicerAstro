@@ -1,0 +1,43 @@
+# Network checks of the sky search (AstroVO): the archives of SlicerAstro
+# (AstroVO/Resources/services.json) answer the queries of the sky browser,
+# and so do the name resolvers, the pictures (CDS hips2fits) and the IVOA
+# registry (AstroVO/Python/AstroVOLib/network.py). Every Monday, on changes of
+# the code that asks them, and on request. A failure of an archive searched
+# by default fails the run (GitHub tells the owner by e-mail); the archives
+# off in the list are reported only. The table is in the summary of the run.
+name: VO services
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "AstroVO/Python/AstroVOLib/worker.py"
+      - "AstroVO/Python/AstroVOLib/network.py"
+      - "AstroVO/Resources/services.json"
+      - ".github/workflows/vo-services.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r AstroVO/Resources/requirements.txt requests numpy
+      - name: Ask the archives
+        env:
+          PYTHONPATH: AstroVO/Python
+        run: python -m AstroVOLib.network --summary "$GITHUB_STEP_SUMMARY" --json vo-services.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vo-services
+          path: vo-services.json

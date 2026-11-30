@@ -31,6 +31,8 @@ Actions:
   (HiPS3D) built from its tiles -> a FITS file;
 - check {service, url, mode}: whether a service answers (an ObsCore query
   of one row, the list of a MocServer) -> its status;
+- registry {keywords, waveband}: the TAP services with an ObsCore table of
+  the IVOA registry (RegTAP) -> a list (not written to the database);
 - ping: {} (tests).
 
 A service with mode "hips" is the MocServer of the CDS: its "query" lists
@@ -66,6 +68,11 @@ CONNECT_TIMEOUT = 15
 HIPS2FITS_URL = "https://alasky.cds.unistra.fr/hips-image-services/hips2fits"
 SESAME_URL = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?"
 NED_URL = "https://ned.ipac.caltech.edu/srs/ObjectLookup"
+# the IVOA registry (RegTAP) of the GAVO data centre (reg.g-vo.org, the
+# address of pyvo, has no valid HTTPS certificate; the variable
+# SLICERASTRO_VO_REGISTRY_URL replaces it: tests)
+REGISTRY_URL = "https://dc.g-vo.org/tap"
+REGISTRY_WAVEBANDS = ("radio", "millimeter", "infrared", "optical", "uv", "euv", "x-ray", "gamma-ray")
 MAXIMUM_THUMBNAIL_BYTES = 8 * 1024 * 1024
 
 # ObsCore columns copied to the columns of the results table
@@ -375,6 +382,86 @@ def actionCheck(context, service=None, url=None, mode=None, timeout=30, **parame
     message += f": answered in {seconds:.1f} s"
     status("ok", message)
     return {"ok": True, "seconds": seconds, "message": message}
+
+
+def adqlString(text):
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+def registryQuery(keywords="", waveband="", maximumRows=200):
+    """ADQL of the registry (RegTAP 1.1): the TAP capabilities of the
+    resources that declare the ObsCore data model, with every keyword in
+    their title, description, short name or identifier."""
+    conditions = [
+        "c.standard_id LIKE 'ivo://ivoa.net/std/tap%'",
+        "i.intf_type = 'vs:paramhttp'",
+        "r.ivoid IN (SELECT ivoid FROM rr.res_detail WHERE detail_xpath = '/capability/dataModel/@ivo-id' "
+        "AND 1 = ivo_nocasematch(detail_value, 'ivo://ivoa.net/std/obscore%'))",
+    ]
+    for word in re.findall(r"[\w.+-]+", keywords or "")[:6]:
+        # (a short word, e.g. HI, only as a word: not inside Hitomi)
+        alternatives = [f"1 = ivo_hasword(r.res_title, {adqlString(word)})",
+                        f"1 = ivo_hasword(r.res_description, {adqlString(word)})",
+                        f"1 = ivo_nocasematch(r.short_name, {adqlString(word)})"]
+        if len(word) >= 4:
+            alternatives.append(f"1 = ivo_nocasematch(r.ivoid, {adqlString(f'%{word}%')})")
+        conditions.append("(" + " OR ".join(alternatives) + ")")
+    if waveband:
+        if waveband not in REGISTRY_WAVEBANDS:
+            raise WorkerError(f"Unknown waveband {waveband}", "input")
+        conditions.append(f"1 = ivo_hashlist_has(r.waveband, {adqlString(waveband)})")
+    return (f"SELECT TOP {int(maximumRows)} r.ivoid, r.short_name, r.res_title, r.res_description, r.reference_url, "
+            "r.waveband, i.access_url FROM rr.resource AS r "
+            "JOIN rr.capability AS c ON c.ivoid = r.ivoid "
+            "JOIN rr.interface AS i ON i.ivoid = c.ivoid AND i.cap_index = c.cap_index "
+            "WHERE " + " AND ".join(conditions))
+
+
+def normalizedUrl(url):
+    return re.sub(r"^https?://", "", (url or "").strip().rstrip("/").lower())
+
+
+def actionRegistry(context, keywords="", waveband="", maximumRows=200, timeout=60, **parameters):
+    """The archives of the IVOA registry: TAP services with an ObsCore table
+    (keywords and waveband narrow the list). One entry per resource (its
+    HTTPS address if it has one); known: a service of the database already
+    has its address."""
+    import pyvo
+    context.session.timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
+    send(id=context.requestId, event="progress", progress=10, message="Asking the registry")
+    url = os.environ.get("SLICERASTRO_VO_REGISTRY_URL", REGISTRY_URL)
+    try:
+        table = pyvo.dal.TAPService(url, session=context.session).run_sync(
+            registryQuery(keywords, waveband, maximumRows))
+    except Exception as error:
+        raise friendlyError(error, timeout)
+    known = set()
+    try:
+        known = {normalizedUrl(row["url"]) for row in context.database.execute("SELECT url FROM services")}
+    except WorkerError:
+        pass
+    services = {}
+    for row in table:
+        ivoid = plain(row["ivoid"]) or ""
+        address = (plain(row["access_url"]) or "").strip().rstrip("/")
+        if not address.startswith(("http://", "https://")):
+            continue
+        entry = services.get(ivoid)
+        if entry is not None and not (address.startswith("https://") and entry["url"].startswith("http://")):
+            continue
+        description = re.sub(r"\s+", " ", plain(row["res_description"]) or "").strip()
+        services[ivoid] = {
+            "ivoid": ivoid,
+            "name": plain(row["short_name"]) or ivoid.replace("ivo://", "").split("/")[0],
+            "title": plain(row["res_title"]) or "",
+            "description": description[:600] + ("…" if len(description) > 600 else ""),
+            "reference": plain(row["reference_url"]) or "",
+            "wavebands": [band for band in (plain(row["waveband"]) or "").split("#") if band],
+            "url": address,
+            "known": normalizedUrl(address) in known,
+        }
+    result = sorted(services.values(), key=lambda entry: (entry["known"], entry["title"].lower()))
+    return {"services": result, "registry": url}
 
 
 def actionResolve(context, target="", timeout=30, **parameters):
@@ -1611,6 +1698,7 @@ ACTIONS = {
     "stage": actionStage,
     "ping": actionPing,
     "check": actionCheck,
+    "registry": actionRegistry,
     "resolve": actionResolve,
     "query": actionQuery,
     "datalink": actionDatalink,

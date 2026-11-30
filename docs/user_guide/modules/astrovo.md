@@ -27,7 +27,14 @@ panel of the AstroVO module, *Open the sky browser*).
   Virtual Observatory (JVO), and the surveys of the CDS (on); MAST, GAVO,
   ESA JWST and ASTRON are off (slower, less often useful for line data, or,
   for ASTRON, a service that often does not answer). Any TAP service with an
-  ObsCore table can be added.
+  ObsCore table can be added, by its address or from the IVOA registry:
+  *Find in the registry* in the archives page lists the TAP services with
+  an ObsCore table that the registry of the Virtual Observatory knows
+  (RegTAP), the radio ones first; keywords (e.g. ASKAP, VLBI, LOFAR) and a
+  waveband narrow the list, and *Add to the archives* adds the one chosen
+  (searched with the others). NRAO has a TAP service, but its ObsCore table
+  holds the visibilities of the VLA and links to pages of its portal, not
+  to files; the VLASS images are found at CADC.
 
 The archives are asked in parallel (*Parallel queries* in the settings); the
 results come in as they answer. Under the title of the search each archive
@@ -148,6 +155,18 @@ connected, sending and the messages exchanged.
 
 The files received from a web address and those written for the other
 applications are kept in the folder `SAMP` of the VO folder.
+
+## Archives that answer
+
+Every week the archives of SlicerAstro are asked as the sky browser asks
+them (an ObsCore query, a search around NGC 4636), and so are the name
+resolvers, the pictures and the registry (the workflow `vo-services.yml` of
+the repository; the table is in the summary of each run). The same checks
+run from a terminal:
+
+```
+PYTHONPATH=AstroVO/Python python -m AstroVOLib.network
+```
 
 ## Jobs
 

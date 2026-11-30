@@ -233,6 +233,19 @@ class Archive:
                 if path == "/casda/async/job1":
                     archive.polls += 1
                     return self.send(200, "text/xml", archive.uwsJob("EXECUTING" if archive.polls < 2 else "COMPLETED"))
+                # the IVOA registry (RegTAP): an archive with two addresses
+                # (HTTPS kept) and the archive of this server (known)
+                if path == "/registry/sync":
+                    fields = (("ivoid", "char"), ("short_name", "char"), ("res_title", "char"),
+                              ("res_description", "char"), ("reference_url", "char"), ("waveband", "char"),
+                              ("access_url", "char"))
+                    rows = [("ivo://fixture/evn", "EVN TAP", "Fixture EVN archive", "VLBI data of the EVN.",
+                             "https://evn.example/", "radio", "http://evn.example/tap"),
+                            ("ivo://fixture/evn", "EVN TAP", "Fixture EVN archive", "VLBI data of the EVN.",
+                             "https://evn.example/", "radio", "https://evn.example/tap/"),
+                            ("ivo://fixture/tap", "Fixture", "Fixture archive", "This server.", "", "radio#optical",
+                             f"{base}/tap")]
+                    return self.send(200, "application/x-votable+xml", votable(fields, rows))
                 if path == "/tap/sync":
                     adql = parameters.get("QUERY", "")
                     if "INTERSECTS" in adql.upper():
@@ -489,7 +502,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
-                     self.test_Packages, self.test_Archives, self.test_Browser, self.test_Samp):
+                     self.test_Packages, self.test_Archives, self.test_Browser, self.test_Samp,
+                     self.test_Registry):
             self.setUp()
             try:
                 test()
@@ -1234,9 +1248,25 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             self.assertEqual(message.kind, "warning")
             slicer.util.findChild(message, "yes").click()
             self.assertEqual(database.service(fixture), {})
-            # a new service, saved from the page
+            # a new service: an empty editor (not the fields of the archive shown)
+            fields = [slicer.util.findChild(browser, name) for name in
+                      ("AstroVOServiceName", "AstroVOServiceTitleEdit", "AstroVOServiceUrl")]
+            page.selectService(database.services()[0]["id"])
+            self.assertTrue(fields[0].text)
             page.addService()
             self.assertEqual(page.currentService(), 0)
+            self.assertEqual([field.text for field in fields], ["", "", ""])
+            self.assertEqual(slicer.util.findChild(browser, "AstroVOServiceNote").plainText, "")
+            self.assertEqual(slicer.util.findChild(browser, "AstroVOServiceTitle").text, "New service")
+            # (with changes not saved: discarded, then the empty editor)
+            page.selectService(database.services()[0]["id"])
+            fields[0].text = "Changed"
+            page.addService()
+            self.assertEqual(message.kind, "warning")
+            slicer.util.findChild(message, "yes").click()
+            self.assertEqual(page.currentService(), 0)
+            self.assertEqual([field.text for field in fields], ["", "", ""])
+            self.assertFalse(page.hasChanges())
             slicer.util.findChild(browser, "AstroVOServiceUrl").text = self.archive.url + "/tap"
             slicer.util.findChild(browser, "AstroVOServiceName").text = "Again"
             self.assertTrue(page.save())
@@ -1617,4 +1647,86 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             except Exception:
                 peer.kill()
         self.assertTrue([m for m in peerReceived() if m.get("mtype") == "samp.hub.event.shutdown"])
+
+    def test_Registry(self):
+        """The archives of the IVOA registry in the archives page (in place of
+        the editor): the radio ones first, by keywords, one entry per archive
+        (its HTTPS address), the archives of the list marked, an archive
+        added to the list."""
+        os.environ["SLICERASTRO_VO_REGISTRY_URL"] = self.archive.url + "/registry"
+        try:
+            browser = self.openBrowser()
+            browser.jobManager().restartWorkers()
+            browser.showArchives(True)
+            page = browser.servicesPage()
+            jobs = browser.jobManager()
+            page.showRegistry(True)
+            self.assertTrue(page.isRegistryShown())
+            self.assertTrue(self.wait(jobs, 60))
+            queries = [parameters.get("QUERY", "") for path, parameters in self.archive.requests
+                       if path == "/registry/sync"]
+            self.assertEqual(len(queries), 1)
+            self.assertIn("ivo://ivoa.net/std/obscore%", queries[0])
+            self.assertIn("ivo_hashlist_has(r.waveband, 'radio')", queries[0])
+            results = page.registryResults()
+            self.assertEqual([entry["url"] for entry in results],
+                             ["https://evn.example/tap", self.archive.url + "/tap"])
+            self.assertEqual([entry["known"] for entry in results], [False, True])
+            self.assertEqual(list(results[0]["wavebands"]), ["radio"])
+            listWidget = slicer.util.findChild(page, "AstroVORegistryList")
+            self.assertEqual(listWidget.count, 2)
+
+            # keywords
+            page.findInRegistry("EVN VLBI", "")
+            self.assertTrue(self.wait(jobs, 60))
+            queries = [parameters.get("QUERY", "") for path, parameters in self.archive.requests
+                       if path == "/registry/sync"]
+            self.assertIn("ivo_hasword(r.res_title, 'EVN')", queries[-1])
+            self.assertIn("ivo_hasword(r.res_description, 'VLBI')", queries[-1])
+            self.assertNotIn("waveband", queries[-1].split("WHERE")[1])
+
+            # added to the archives (searched), the registry still shown
+            database = browser.database()
+            count = len(database.services())
+            identifier = page.addFromRegistry(0)
+            self.assertGreater(identifier, 0)
+            self.assertEqual(len(database.services()), count + 1)
+            service = database.service(identifier)
+            self.assertEqual(service["url"], "https://evn.example/tap")
+            self.assertEqual(service["name"], "EVN TAP")
+            self.assertEqual(service["title"], "Fixture EVN archive")
+            self.assertTrue(service["enabled"])
+            self.assertIn("VLBI data of the EVN.", service["note"])
+            self.assertTrue(page.registryResults()[0]["known"])
+            self.assertTrue(page.isRegistryShown())
+            # Close: the editor of the archive added
+            page.showRegistry(False)
+            self.assertFalse(page.isRegistryShown())
+            self.assertEqual(page.currentService(), identifier)
+            browser.close()
+        finally:
+            del os.environ["SLICERASTRO_VO_REGISTRY_URL"]
+
+    def test_Network(self):
+        """The archives of SlicerAstro and the services of the sky search on
+        the network (only with SLICERASTRO_VO_NETWORK_TESTS=1): as the weekly
+        workflow vo-services.yml, in the Python of Slicer."""
+        if os.environ.get("SLICERASTRO_VO_NETWORK_TESTS") != "1":
+            self.skipTest("network tests: SLICERASTRO_VO_NETWORK_TESTS=1")
+        from AstroVOLib import network
+        # (the archives of SlicerAstro: a resource of the AstroVO library)
+        slicer.modules.astrovo.browser()
+        resource = qt.QFile(":/AstroVO/services.json")
+        self.assertTrue(resource.open(qt.QIODevice.ReadOnly))
+        services = json.loads(qt.QTextStream(resource).readAll())
+        resource.close()
+        # (the real services: not the local server of setUp)
+        hips2fits = os.environ.pop("SLICERASTRO_VO_HIPS2FITS_URL", None)
+        try:
+            results = network.run(services, includeAll=False, timeout=180)
+        finally:
+            if hips2fits:
+                os.environ["SLICERASTRO_VO_HIPS2FITS_URL"] = hips2fits
+        failed = [entry for entry in results if entry["required"] and not entry["ok"]]
+        self.assertEqual(failed, [], network.markdown(results))
 

@@ -249,6 +249,17 @@ public:
   QPushButton* DiscardButton{nullptr};
   QPushButton* ResetButton{nullptr};
   QPushButton* RemoveButton{nullptr};
+
+  // the IVOA registry, in place of the editor
+  void fillRegistry();
+  QFrame* RegistryCard{nullptr};
+  QLineEdit* RegistryKeywords{nullptr};
+  QComboBox* RegistryWaveband{nullptr};
+  QPushButton* RegistrySearchButton{nullptr};
+  qSlicerAstroMessageWidget* RegistryMessage{nullptr};
+  QListWidget* RegistryList{nullptr};
+  QPushButton* RegistryAddButton{nullptr};
+  QVariantList RegistryResults;
 };
 
 //-----------------------------------------------------------------------------
@@ -303,6 +314,12 @@ void qSlicerAstroVOServicesPagePrivate::init()
   add->setObjectName("AstroVOServicesAddButton");
   add->setToolTip(Tr("Any TAP service with an ObsCore table (ivoa.obscore), or a MocServer"));
   left->addWidget(add);
+  QPushButton* registry = new QPushButton(qSlicerAstroTheme::instance()->icon("search", "text"),
+                                          Tr("Find in the registry"), q);
+  registry->setObjectName("AstroVOServicesRegistryButton");
+  registry->setToolTip(Tr("The archives of the Virtual Observatory (IVOA registry): TAP services with an ObsCore "
+                          "table, by keywords and waveband"));
+  left->addWidget(registry);
   body->addLayout(left);
 
   // the editor
@@ -410,7 +427,92 @@ void qSlicerAstroVOServicesPagePrivate::init()
   buttons->addWidget(this->RemoveButton);
   editor->addLayout(buttons);
   body->addWidget(this->Editor, 1);
+
+  // the registry (in place of the editor)
+  this->RegistryCard = new QFrame(q);
+  this->RegistryCard->setObjectName("AstroVORegistryCard");
+  this->RegistryCard->setProperty("astroRole", "card");
+  QVBoxLayout* registryLayout = new QVBoxLayout(this->RegistryCard);
+  registryLayout->setContentsMargins(18, 16, 18, 16);
+  registryLayout->setSpacing(10);
+  QLabel* registryTitle = new QLabel(Tr("Archives of the Virtual Observatory"), this->RegistryCard);
+  qSlicerAstroTheme::setLabelRole(registryTitle, "section");
+  registryLayout->addWidget(registryTitle);
+  QLabel* registryNote = new QLabel(Tr("The TAP services with an ObsCore table of the IVOA registry (RegTAP). An "
+                                       "archive added is searched with the others; its data may need an account "
+                                       "(see its page)."), this->RegistryCard);
+  registryNote->setProperty("astroRole", "note");
+  registryNote->setWordWrap(true);
+  registryLayout->addWidget(registryNote);
+  QHBoxLayout* registrySearch = new QHBoxLayout();
+  registrySearch->setSpacing(8);
+  this->RegistryKeywords = new QLineEdit(this->RegistryCard);
+  this->RegistryKeywords->setObjectName("AstroVORegistryKeywords");
+  this->RegistryKeywords->setPlaceholderText(Tr("Keywords, e.g. ASKAP, VLBI, LOFAR (empty: all)"));
+  this->RegistryKeywords->setClearButtonEnabled(true);
+  registrySearch->addWidget(this->RegistryKeywords, 1);
+  this->RegistryWaveband = new QComboBox(this->RegistryCard);
+  this->RegistryWaveband->setObjectName("AstroVORegistryWaveband");
+  const char* wavebands[][2] = {{"", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Any waveband")},
+                                {"radio", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Radio")},
+                                {"millimeter", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Millimetre")},
+                                {"infrared", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Infrared")},
+                                {"optical", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Optical")},
+                                {"uv", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Ultraviolet")},
+                                {"x-ray", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "X-ray")},
+                                {"gamma-ray", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Gamma-ray")}};
+  for (const auto& waveband : wavebands)
+    {
+    this->RegistryWaveband->addItem(qSlicerAstroVOServicesPage::tr(waveband[1]), QString(waveband[0]));
+    }
+  registrySearch->addWidget(this->RegistryWaveband);
+  this->RegistrySearchButton = new QPushButton(qSlicerAstroTheme::instance()->icon("search", "on-accent"), Tr("Find"),
+                                               this->RegistryCard);
+  this->RegistrySearchButton->setObjectName("AstroVORegistrySearchButton");
+  this->RegistrySearchButton->setProperty("astroRole", "primary");
+  registrySearch->addWidget(this->RegistrySearchButton);
+  registryLayout->addLayout(registrySearch);
+  this->RegistryMessage = new qSlicerAstroMessageWidget(this->RegistryCard);
+  this->RegistryMessage->setObjectName("AstroVORegistryMessage");
+  registryLayout->addWidget(this->RegistryMessage);
+  this->RegistryList = new QListWidget(this->RegistryCard);
+  this->RegistryList->setObjectName("AstroVORegistryList");
+  this->RegistryList->setWordWrap(true);
+  this->RegistryList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  this->RegistryList->setSpacing(2);
+  registryLayout->addWidget(this->RegistryList, 1);
+  QHBoxLayout* registryButtons = new QHBoxLayout();
+  registryButtons->setSpacing(8);
+  this->RegistryAddButton = new QPushButton(qSlicerAstroTheme::instance()->icon("plus", "on-accent"),
+                                            Tr("Add to the archives"), this->RegistryCard);
+  this->RegistryAddButton->setObjectName("AstroVORegistryAddButton");
+  this->RegistryAddButton->setProperty("astroRole", "primary");
+  this->RegistryAddButton->setEnabled(false);
+  QPushButton* registryClose = new QPushButton(qSlicerAstroTheme::instance()->icon("close", "text"), Tr("Close"),
+                                               this->RegistryCard);
+  registryClose->setObjectName("AstroVORegistryCloseButton");
+  registryButtons->addWidget(this->RegistryAddButton);
+  registryButtons->addStretch(1);
+  registryButtons->addWidget(registryClose);
+  registryLayout->addLayout(registryButtons);
+  this->RegistryCard->setVisible(false);
+  body->addWidget(this->RegistryCard, 1);
   layout->addLayout(body, 1);
+
+  QObject::connect(registry, &QPushButton::clicked, q, [q]() { q->showRegistry(true); });
+  QObject::connect(registryClose, &QPushButton::clicked, q, [q]() { q->showRegistry(false); });
+  QObject::connect(this->RegistrySearchButton, &QPushButton::clicked, q, [this, q]()
+    {
+    q->findInRegistry(this->RegistryKeywords->text(), this->RegistryWaveband->currentData().toString());
+    });
+  QObject::connect(this->RegistryKeywords, &QLineEdit::returnPressed, this->RegistrySearchButton, &QPushButton::click);
+  QObject::connect(this->RegistryList, &QListWidget::currentRowChanged, q, [this](int row)
+    {
+    const QVariantMap entry = this->RegistryResults.value(row).toMap();
+    this->RegistryAddButton->setEnabled(row >= 0 && !entry.value("known").toBool());
+    });
+  QObject::connect(this->RegistryAddButton, &QPushButton::clicked, q,
+                   [this, q]() { q->addFromRegistry(this->RegistryList->currentRow()); });
 
   QObject::connect(back, &QPushButton::clicked, q, &qSlicerAstroVOServicesPage::closeRequested);
   QObject::connect(restore, &QPushButton::clicked, q, [this]()
@@ -541,7 +643,15 @@ void qSlicerAstroVOServicesPagePrivate::init()
       this->Pending = -1;
       this->Current = -1;
       q->refresh();
-      q->selectService(pending);
+      if (pending == 0)
+        {
+        // (Add a service with changes not saved: the new one, empty)
+        q->addService();
+        }
+      else
+        {
+        q->selectService(pending);
+        }
       }
     });
 }
@@ -578,6 +688,7 @@ void qSlicerAstroVOServicesPagePrivate::showService(int id)
   this->Message->clearMessage();
   const QVariantMap service = (id > 0 && this->Database) ? this->Database->service(id) : QVariantMap();
   this->Editor->setVisible(id >= 0);
+  this->RegistryCard->setVisible(false);
   const QSignalBlocker nameBlocker(this->NameEdit);
   const QSignalBlocker titleBlocker(this->TitleEdit);
   const QSignalBlocker urlBlocker(this->UrlEdit);
@@ -844,6 +955,9 @@ void qSlicerAstroVOServicesPage::addService()
     }
   d->Current = 0;
   this->refresh();
+  // (refresh keeps an editor with changes: the fields of the archive shown
+  // before differ from an empty service) an empty editor
+  d->showService(0);
   d->NameEdit->setFocus();
 }
 
@@ -965,4 +1079,170 @@ int qSlicerAstroVOServicesPage::test()
         }
       self->refresh();
     });
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOServicesPagePrivate::fillRegistry()
+{
+  this->RegistryList->clear();
+  for (const QVariant& value : this->RegistryResults)
+    {
+    const QVariantMap entry = value.toMap();
+    QStringList details;
+    if (!entry.value("name").toString().isEmpty())
+      {
+      details << entry.value("name").toString();
+      }
+    if (!entry.value("wavebands").toStringList().isEmpty())
+      {
+      details << entry.value("wavebands").toStringList().join(", ");
+      }
+    details << entry.value("url").toString();
+    if (entry.value("known").toBool())
+      {
+      details << Tr("in the list");
+      }
+    QListWidgetItem* item = new QListWidgetItem(
+      entry.value("title").toString() + "\n" + details.join(QString::fromUtf8("  ·  ")), this->RegistryList);
+    QString tip = entry.value("description").toString();
+    if (!entry.value("reference").toString().isEmpty())
+      {
+      tip += "\n" + entry.value("reference").toString();
+      }
+    item->setToolTip(tip + "\n" + entry.value("ivoid").toString());
+    if (entry.value("known").toBool())
+      {
+      item->setForeground(qSlicerAstroTheme::instance()->color("muted"));
+      }
+    }
+  this->RegistryAddButton->setEnabled(false);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOServicesPage::showRegistry(bool show)
+{
+  Q_D(qSlicerAstroVOServicesPage);
+  if (show)
+    {
+    d->Editor->setVisible(false);
+    d->RegistryCard->setVisible(true);
+    d->RegistryKeywords->setFocus();
+    if (d->RegistryResults.isEmpty() && d->RegistryList->count() == 0)
+      {
+      // the radio archives first (SlicerAstro is for HI data)
+      d->RegistryWaveband->setCurrentIndex(d->RegistryWaveband->findData(QString("radio")));
+      this->findInRegistry(QString(), "radio");
+      }
+    }
+  else
+    {
+    d->RegistryCard->setVisible(false);
+    d->showService(d->Current);
+    }
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVOServicesPage::isRegistryShown() const
+{
+  Q_D(const qSlicerAstroVOServicesPage);
+  return d->RegistryCard->isVisibleTo(const_cast<qSlicerAstroVOServicesPage*>(this));
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOServicesPage::findInRegistry(const QString& keywords, const QString& waveband)
+{
+  Q_D(qSlicerAstroVOServicesPage);
+  if (!d->Jobs)
+    {
+    return -1;
+    }
+  QVariantMap parameters;
+  parameters.insert("keywords", keywords);
+  parameters.insert("waveband", waveband);
+  parameters.insert("timeout", 60);
+  d->RegistryMessage->showMessage("info", tr("Asking the registry..."));
+  d->RegistrySearchButton->setEnabled(false);
+  QPointer<qSlicerAstroVOServicesPage> self(this);
+  return d->Jobs->submit(
+    "registry", tr("Find archives in the registry"), parameters,
+    [self](const QVariantMap& answer)
+    {
+      if (!self)
+        {
+        return;
+        }
+      qSlicerAstroVOServicesPagePrivate* d = self->d_func();
+      d->RegistrySearchButton->setEnabled(true);
+      d->RegistryResults = answer.value("services").toList();
+      d->fillRegistry();
+      if (d->RegistryResults.isEmpty())
+        {
+        d->RegistryMessage->showMessage("info", tr("No archive with an ObsCore table matches."));
+        }
+      else
+        {
+        d->RegistryMessage->clearMessage();
+        }
+    },
+    [self](const QString& message, const QString& kind)
+    {
+      if (!self)
+        {
+        return;
+        }
+      qSlicerAstroVOServicesPagePrivate* d = self->d_func();
+      d->RegistrySearchButton->setEnabled(true);
+      if (kind != "cancelled")
+        {
+        d->RegistryMessage->showMessage("error", tr("The registry: %1").arg(message));
+        }
+    });
+}
+
+//-----------------------------------------------------------------------------
+QVariantList qSlicerAstroVOServicesPage::registryResults() const
+{
+  Q_D(const qSlicerAstroVOServicesPage);
+  return d->RegistryResults;
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOServicesPage::addFromRegistry(int row)
+{
+  Q_D(qSlicerAstroVOServicesPage);
+  if (!d->Database || row < 0 || row >= d->RegistryResults.size())
+    {
+    return -1;
+    }
+  QVariantMap entry = d->RegistryResults.at(row).toMap();
+  const int id = d->Database->addService(entry.value("name").toString(), entry.value("url").toString(),
+                                         entry.value("title").toString());
+  if (id <= 0)
+    {
+    d->RegistryMessage->showMessage("error", d->Database->lastError());
+    return -1;
+    }
+  QVariantMap fields;
+  QString note = entry.value("description").toString();
+  if (!entry.value("reference").toString().isEmpty())
+    {
+    note += "\n" + entry.value("reference").toString();
+    }
+  fields.insert("note", note);
+  d->Database->updateService(id, fields);
+  entry.insert("known", true);
+  d->RegistryResults[row] = entry;
+  d->fillRegistry();
+  d->RegistryMessage->showMessage("success", tr("%1 added: it is searched with the other archives (Test checks "
+                                                "that it answers).").arg(entry.value("title").toString()));
+  // (the list shows it; the registry stays for more)
+  const bool shown = this->isRegistryShown();
+  d->Current = id;
+  this->refresh();
+  if (shown)
+    {
+    d->Editor->setVisible(false);
+    d->RegistryCard->setVisible(true);
+    }
+  return id;
 }
