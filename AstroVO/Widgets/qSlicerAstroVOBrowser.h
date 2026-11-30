@@ -114,7 +114,8 @@ public:
   Q_INVOKABLE void signOut(int serviceId);
   /// The user name of the account of a service (empty: not signed in)
   Q_INVOKABLE QString accountUser(int serviceId) const;
-  /// The sign in dialog of the account of a service
+  /// The sign in of the account of a service: a form in its card of the
+  /// details (user name, password, remember)
   Q_INVOKABLE void showSignIn(int serviceId);
 
   /// "table" or "cards"

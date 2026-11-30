@@ -26,7 +26,6 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
-#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -46,7 +45,6 @@
 #include <QLocale>
 #include <QMainWindow>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QtMath>
@@ -1663,6 +1661,16 @@ public:
   QLabel* AccountLabel{nullptr};
   QPushButton* SignInButton{nullptr};
   QPushButton* SignOutButton{nullptr};
+  /// a large product waiting for the confirmation in the details message
+  int LargeDownload{-1};
+  /// the sign in, in the account card (no dialog)
+  QWidget* SignInForm{nullptr};
+  QLineEdit* SignInUser{nullptr};
+  QLineEdit* SignInPassword{nullptr};
+  QCheckBox* SignInRemember{nullptr};
+  QPushButton* SignInOk{nullptr};
+  qSlicerAstroMessageWidget* SignInMessage{nullptr};
+  int SignInService{-1};
   QHash<int, QString> Users;
   QHash<int, QString> SessionPasswords;
   qSlicerAstroValueField* CutoutRAField{nullptr};
@@ -2299,7 +2307,89 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   accountButtons->addWidget(this->SignOutButton);
   accountButtons->addStretch(1);
   account->addLayout(accountButtons);
+  // the sign in form (opened by Sign in)
+  this->SignInForm = new QWidget(this->AccountFrame);
+  this->SignInForm->setObjectName("AstroVOSignInForm");
+  QVBoxLayout* signIn = new QVBoxLayout(this->SignInForm);
+  signIn->setContentsMargins(0, 0, 0, 0);
+  signIn->setSpacing(8);
+  QFormLayout* signInFields = new QFormLayout();
+  signInFields->setSpacing(8);
+  this->SignInUser = new QLineEdit(this->SignInForm);
+  this->SignInUser->setObjectName("AstroVOSignInUser");
+  this->SignInUser->setPlaceholderText(Tr("user name (e-mail)"));
+  this->SignInPassword = new QLineEdit(this->SignInForm);
+  this->SignInPassword->setObjectName("AstroVOSignInPassword");
+  this->SignInPassword->setEchoMode(QLineEdit::Password);
+  QLabel* userLabel = new QLabel(Tr("User"), this->SignInForm);
+  userLabel->setProperty("astroRole", "label");
+  QLabel* passwordLabel = new QLabel(Tr("Password"), this->SignInForm);
+  passwordLabel->setProperty("astroRole", "label");
+  signInFields->addRow(userLabel, this->SignInUser);
+  signInFields->addRow(passwordLabel, this->SignInPassword);
+  signIn->addLayout(signInFields);
+  this->SignInRemember = new QCheckBox(Tr("Remember the password (keyring of the system)"), this->SignInForm);
+  this->SignInRemember->setObjectName("AstroVOSignInRemember");
+  this->SignInRemember->setChecked(true);
+  this->SignInRemember->setToolTip(Tr("Kept by the system (e.g. Keychain, Windows Credential Manager, Secret "
+                                      "Service). Otherwise it is kept for this session only."));
+  signIn->addWidget(this->SignInRemember);
+  this->SignInMessage = new qSlicerAstroMessageWidget(this->SignInForm);
+  this->SignInMessage->setObjectName("AstroVOSignInMessage");
+  signIn->addWidget(this->SignInMessage);
+  QHBoxLayout* signInButtons = new QHBoxLayout();
+  this->SignInOk = new QPushButton(qSlicerAstroTheme::instance()->icon("unlock", "on-accent"), Tr("Sign in"),
+                                   this->SignInForm);
+  this->SignInOk->setObjectName("AstroVOSignInOk");
+  this->SignInOk->setProperty("astroRole", "primary");
+  QPushButton* signInCancel = new QPushButton(Tr("Cancel"), this->SignInForm);
+  signInCancel->setObjectName("AstroVOSignInCancel");
+  signInButtons->addWidget(this->SignInOk);
+  signInButtons->addWidget(signInCancel);
+  signInButtons->addStretch(1);
+  signIn->addLayout(signInButtons);
+  this->SignInForm->setVisible(false);
+  account->addWidget(this->SignInForm);
   layout->addWidget(this->AccountFrame);
+  QObject::connect(signInCancel, &QPushButton::clicked, q, [this]()
+    {
+    this->SignInForm->setVisible(false);
+    this->SignInPassword->clear();
+    this->SignInService = -1;
+    this->updateAccount(this->Database->result(this->CurrentResult));
+    });
+  std::function<void()> submit = [this]()
+    {
+    Q_Q(qSlicerAstroVOBrowser);
+    if (this->SignInService < 0)
+      {
+      return;
+      }
+    this->SignInOk->setEnabled(false);
+    this->SignInMessage->showMessage("info", Tr("Checking with the archive…"));
+    q->signIn(this->SignInService, this->SignInUser->text(), this->SignInPassword->text(),
+              this->SignInRemember->isChecked());
+    };
+  QObject::connect(this->SignInOk, &QPushButton::clicked, q, submit);
+  QObject::connect(this->SignInPassword, &QLineEdit::returnPressed, q, submit);
+  QObject::connect(q, &qSlicerAstroVOBrowser::signedIn, q, [this](int service, bool success, const QString& text)
+    {
+    if (service != this->SignInService)
+      {
+      return;
+      }
+    this->SignInOk->setEnabled(true);
+    if (!success)
+      {
+      this->SignInMessage->showMessage("error", text);
+      return;
+      }
+    this->SignInMessage->clearMessage();
+    this->SignInPassword->clear();
+    this->SignInForm->setVisible(false);
+    this->SignInService = -1;
+    this->updateAccount(this->Database->result(this->CurrentResult));
+    });
 
   // products
   layout->addWidget(Overline(Tr("Products"), this->Details));
@@ -2427,15 +2517,15 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
     const qint64 length = row.value("content_length").toLongLong();
     if (length > 4LL * 1000 * 1000 * 1000)
       {
-      const QMessageBox::StandardButton answer = QMessageBox::question(
-        q, Tr("Large download"),
-        Tr("The data are %1: the download takes long and fills the VO folder. A cutout (only the part around the "
-           "position) is much smaller, when the archive offers it. Download the whole data?").arg(SizeText(length)),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-      if (answer != QMessageBox::Yes)
-        {
-        return;
-        }
+      // asked in the details (no dialog): the download goes on from the
+      // action of the message
+      this->LargeDownload = product;
+      this->DetailsMessage->showMessage(
+        "warning", Tr("The data are %1: the download takes long and fills the VO folder. A cutout (only the part "
+                      "around the position) is much smaller, when the archive offers it.").arg(SizeText(length)));
+      this->DetailsMessage->addAction("download-whole", Tr("Download the whole data"), true);
+      this->DetailsMessage->addAction("download-cancel", Tr("Cancel"));
+      return;
       }
     q->downloadProduct(product, this->ImportCheckBox->isChecked());
     });
@@ -2489,6 +2579,21 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
       }
     q->downloadCutout(product, this->CutoutRAField->value(), this->CutoutDecField->value(),
                       this->CutoutRadiusField->value() / 60., emMinimum, emMaximum, this->ImportCheckBox->isChecked());
+    });
+  QObject::connect(this->DetailsMessage, &qSlicerAstroMessageWidget::actionTriggered, q, [this](const QString& name)
+    {
+    Q_Q(qSlicerAstroVOBrowser);
+    const int product = this->LargeDownload;
+    this->LargeDownload = -1;
+    if (name == "download-whole" && product > 0)
+      {
+      this->DetailsMessage->clearMessage();
+      q->downloadProduct(product, this->ImportCheckBox->isChecked());
+      }
+    else if (name == "download-cancel")
+      {
+      this->DetailsMessage->clearMessage();
+      }
     });
   QObject::connect(this->SignInButton, &QPushButton::clicked, q, [this]()
     {
@@ -3527,8 +3632,13 @@ void qSlicerAstroVOBrowserPrivate::updateAccount(const QVariantMap& result)
     {
     this->AccountLabel->setText(Tr("%1: signed in as <b>%2</b>.").arg(title, user.toHtmlEscaped()));
     }
-  this->SignInButton->setVisible(user.isEmpty());
+  this->SignInButton->setVisible(user.isEmpty() && !this->SignInForm->isVisibleTo(this->AccountFrame));
   this->SignOutButton->setVisible(!user.isEmpty());
+  if (!user.isEmpty() && this->SignInService == serviceId)
+    {
+    this->SignInForm->setVisible(false);
+    this->SignInService = -1;
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -4216,86 +4326,23 @@ QString qSlicerAstroVOBrowser::accountUser(int serviceId) const
 void qSlicerAstroVOBrowser::showSignIn(int serviceId)
 {
   Q_D(qSlicerAstroVOBrowser);
-  const QVariantMap account = d->Database->serviceAccount(serviceId);
-  const QString archive = d->Database->service(serviceId).value("name").toString();
-  QDialog dialog(this);
-  dialog.setObjectName("AstroVOSignInDialog");
-  dialog.setWindowTitle(tr("Sign in to %1").arg(archive));
-  dialog.setMinimumWidth(420);
-  QVBoxLayout* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(20, 18, 20, 16);
-  layout->setSpacing(10);
-  QLabel* title = new QLabel(tr("Sign in to %1").arg(archive), &dialog);
-  qSlicerAstroTheme::setLabelRole(title, "section");
-  layout->addWidget(title);
-  QString text = tr("The data of %1 need a %2.").arg(archive.toHtmlEscaped(),
-                                                     account.value("title", tr("account")).toString().toHtmlEscaped());
-  if (!account.value("signup").toString().isEmpty())
+  // the form in the account card of the details (no dialog)
+  d->SignInService = serviceId;
+  d->SignInMessage->clearMessage();
+  d->SignInOk->setEnabled(true);
+  d->SignInUser->setText(this->accountUser(serviceId));
+  d->SignInPassword->clear();
+  d->SignInForm->setVisible(true);
+  d->SignInButton->setVisible(false);
+  d->AccountFrame->setVisible(true);
+  if (d->SignInUser->text().isEmpty())
     {
-    text += " " + tr("<a href=\"%1\">Create one</a> (free).").arg(account.value("signup").toString().toHtmlEscaped());
+    d->SignInUser->setFocus();
     }
-  QLabel* note = Note(text, &dialog);
-  note->setTextFormat(Qt::RichText);
-  note->setOpenExternalLinks(true);
-  layout->addWidget(note);
-  QFormLayout* form = new QFormLayout();
-  form->setSpacing(8);
-  QLineEdit* user = new QLineEdit(this->accountUser(serviceId), &dialog);
-  user->setObjectName("AstroVOSignInUser");
-  user->setPlaceholderText(tr("user name (e-mail)"));
-  QLineEdit* password = new QLineEdit(&dialog);
-  password->setObjectName("AstroVOSignInPassword");
-  password->setEchoMode(QLineEdit::Password);
-  form->addRow(tr("User"), user);
-  form->addRow(tr("Password"), password);
-  layout->addLayout(form);
-  QCheckBox* remember = new QCheckBox(tr("Remember the password (keyring of the system)"), &dialog);
-  remember->setObjectName("AstroVOSignInRemember");
-  remember->setChecked(true);
-  remember->setToolTip(tr("Kept by the system (e.g. Keychain, Windows Credential Manager, Secret Service). "
-                          "Otherwise it is kept for this session only."));
-  layout->addWidget(remember);
-  qSlicerAstroMessageWidget* message = new qSlicerAstroMessageWidget(&dialog);
-  layout->addWidget(message);
-  QHBoxLayout* buttons = new QHBoxLayout();
-  QPushButton* cancel = new QPushButton(tr("Cancel"), &dialog);
-  QPushButton* ok = new QPushButton(tr("Sign in"), &dialog);
-  ok->setObjectName("AstroVOSignInOk");
-  ok->setProperty("astroRole", "primary");
-  ok->setDefault(true);
-  buttons->addStretch(1);
-  buttons->addWidget(cancel);
-  buttons->addWidget(ok);
-  layout->addLayout(buttons);
-  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
-  QObject::connect(ok, &QPushButton::clicked, &dialog, [this, serviceId, user, password, remember, ok, message]()
+  else
     {
-    ok->setEnabled(false);
-    message->showMessage("info", tr("Checking with the archive…"));
-    this->signIn(serviceId, user->text(), password->text(), remember->isChecked());
-    });
-  QObject::connect(this, &qSlicerAstroVOBrowser::signedIn, &dialog,
-                   [&dialog, serviceId, ok, message](int service, bool success, const QString& text)
-    {
-    if (service != serviceId)
-      {
-      return;
-      }
-    if (success)
-      {
-      dialog.accept();
-      return;
-      }
-    ok->setEnabled(true);
-    message->showMessage("error", text);
-    });
-  qSlicerAstroTheme::instance()->applyToDialog(&dialog);
-  user->setFocus();
-  if (!user->text().isEmpty())
-    {
-    password->setFocus();
+    d->SignInPassword->setFocus();
     }
-  dialog.exec();
 }
 
 //-----------------------------------------------------------------------------

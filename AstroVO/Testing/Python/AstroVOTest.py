@@ -703,10 +703,22 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
         answers = []
         browser.connect("signedIn(int,bool,QString)", lambda service, ok, message: answers.append((ok, message)))
-        browser.signIn(casda, "user", "wrong", False)
+        # the sign in form in the account card (no dialog): a wrong password
+        slicer.util.findChild(browser, "AstroVOSignInButton").click()
+        form = slicer.util.findChild(browser, "AstroVOSignInForm")
+        self.assertTrue(form.visible)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
+        slicer.util.findChild(form, "AstroVOSignInUser").text = "user"
+        slicer.util.findChild(form, "AstroVOSignInPassword").text = "wrong"
+        slicer.util.findChild(form, "AstroVOSignInRemember").checked = False
+        slicer.util.findChild(form, "AstroVOSignInOk").click()
         self.assertTrue(self.wait(jobs, 30))
         self.assertFalse(answers[-1][0])
         self.assertEqual(browser.accountUser(casda), "")
+        self.assertTrue(form.visible)
+        self.assertEqual(slicer.util.findChild(form, "AstroVOSignInMessage").kind, "error")
+        slicer.util.findChild(form, "AstroVOSignInCancel").click()
+        self.assertFalse(form.visible)
         login = browser.signIn(casda, "user", "secret", False)
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
         self.assertTrue(answers[-1][0], answers)
