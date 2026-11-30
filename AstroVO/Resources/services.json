@@ -101,6 +101,6 @@
     "url": "https://alasky.cds.unistra.fr/MocServer/query",
     "enabled": true,
     "mode": "hips",
-    "note": "Survey cubes of the CDS (HI4PI, GALFA-HI, CGPS, WALLABY, MUSE, MaNGA, PHANGS-ALMA and more; cutouts made of their tiles) and the survey images Aladin shows (DSS2, SDSS, Pan-STARRS, DESI Legacy, SkyMapper, GALEX, 2MASS, WISE, NVSS, VLASS, SUMSS, TGSS, VLSSr, HI4PI, ROSAT; FITS images cut by hips2fits); without an account."
+    "note": "Survey cubes of the CDS (HI4PI, GALFA-HI, CGPS, WALLABY, MUSE, MaNGA, PHANGS-ALMA and more; cutouts made of their tiles) and the survey images Aladin shows (DSS2, SDSS, Pan-STARRS, DESI Legacy, SkyMapper, GALEX, 2MASS, WISE, NVSS, VLASS, ASKAP RACS, MeerKAT, SUMSS, WENSS, TGSS, LOFAR LoTSS, MWA GLEAM, VLSSr, HI4PI, ROSAT; FITS images cut by hips2fits); without an account."
   }
 ]

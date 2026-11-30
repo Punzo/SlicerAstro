@@ -105,8 +105,11 @@ unit of their values (e.g. K for the HI surveys).
 Searches of images also list the classic survey images that Aladin shows
 (2D [HiPS](https://aladin.cds.unistra.fr/hips/)): DSS2, SDSS, Pan-STARRS,
 DESI Legacy Surveys, SkyMapper, GALEX, 2MASS, WISE, NVSS, VLASS, SUMSS,
-TGSS, VLSSr, the HI4PI column density and the ROSAT all-sky survey, those
-that cover the circle searched. **Cutout** downloads a FITS image of the
+WENSS, TGSS, VLSSr, the SKA precursors and pathfinders (ASKAP RACS, MeerKAT
+Galactic Centre, MWA GLEAM, LOFAR LoTSS DR3), the HI4PI column density and
+the ROSAT all-sky survey, those that cover the circle searched. (Their
+cubes: the ASKAP cubes, e.g. WALLABY, come from CASDA; the Apertif HI cubes
+from ASTRON.) **Cutout** downloads a FITS image of the
 region, at the pixel of the survey (at most 2048 pixels a side), cut by the
 [hips2fits](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
 service of the CDS.

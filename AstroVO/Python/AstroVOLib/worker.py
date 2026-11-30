@@ -1228,7 +1228,13 @@ SURVEY_IMAGES = (
     "CDS/P/GALEXGR6_7/FUV", "CDS/P/GALEXGR6_7/NUV",
     "CDS/P/2MASS/J", "CDS/P/2MASS/H", "CDS/P/2MASS/K",
     "CDS/P/allWISE/W1", "CDS/P/allWISE/W2", "CDS/P/allWISE/W3", "CDS/P/allWISE/W4",
-    "CDS/P/NVSS", "NRAO/P/VLASS-Quicklook-MedianStack", "CDS/P/SUMSS", "Leiden/P/TGSSADR", "CDS/P/VLSSr",
+    # radio, with the SKA precursors and pathfinders (ASKAP RACS, MeerKAT,
+    # MWA GLEAM, LOFAR LoTSS)
+    "CDS/P/NVSS", "NRAO/P/VLASS-Quicklook-MedianStack", "CSIRO/P/RACS/mid/I", "CSIRO/P/RACS/low/I",
+    "CDS/P/MeerKAT/Galactic-Centre-1284MHz-StokesI", "CDS/P/SUMSS", "CDS/P/WENSS", "Leiden/P/TGSSADR",
+    "astron.nl/P/lotss_dr3_high", "astron.nl/P/lotss_dr3_low",
+    "ov-gso/P/GLEAM/170-231", "ov-gso/P/GLEAM/139-170", "ov-gso/P/GLEAM/103-134", "ov-gso/P/GLEAM/072-103",
+    "CDS/P/VLSSr",
     "CDS/P/HI4PI/NHI",
     "CDS/P/RASS",
 )
