@@ -73,6 +73,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 
 // Slicer includes
@@ -278,6 +279,16 @@ bool IsFITSName(const QString& name)
   const QString lower = name.toLower();
   return lower.endsWith(".fits") || lower.endsWith(".fit") || lower.endsWith(".fts") || lower.endsWith(".fits.gz") ||
          lower.endsWith(".fit.gz") || lower.endsWith(".fz") || lower.endsWith(".fits.fz");
+}
+
+/// The name of the file of a product: the path of its URL, or its ID
+/// parameter (as the DataLink and SODA services name the data)
+QString ProductName(const QString& url)
+{
+  const QUrl address(url);
+  const QString identifier = QUrlQuery(address).queryItemValue("ID", QUrl::FullyDecoded);
+  const QString name = identifier.isEmpty() ? address.path() : identifier;
+  return name.section('/', -1);
 }
 
 bool IsFITSType(const QString& contentType)
@@ -2195,7 +2206,12 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   layout->addLayout(fileButtons);
   layout->addStretch(1);
 
-  QObject::connect(this->ProductsTable, &QListWidget::itemSelectionChanged, q, [this]() { this->updateProducts(); });
+  QObject::connect(this->ProductsTable, &QListWidget::itemSelectionChanged, q, [this]()
+    {
+    this->updateProducts();
+    // the cutout service of the product chosen (ALMA: one per file)
+    this->updateCutout();
+    });
   QObject::connect(this->ImportCheckBox, &QCheckBox::toggled, q, [](bool checked)
     {
     if (KeepChoices())
@@ -2905,7 +2921,9 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
       {
       preferred = list->count() - 1;
       }
-    else if (preferred < 0 && semantics == "#this" && IsFITSType(product.value("content_type").toString()))
+    else if (preferred < 0 && semantics == "#this" &&
+             (IsFITSType(product.value("content_type").toString()) ||
+              IsFITSName(ProductName(product.value("access_url").toString()))))
       {
       preferred = list->count() - 1;
       }
@@ -2978,7 +2996,13 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
 //-----------------------------------------------------------------------------
 QVariantMap qSlicerAstroVOBrowserPrivate::sodaService(int result) const
 {
+  // the service of the product chosen; otherwise a service of the result,
+  // not one of another file (ALMA lists one per file: the file is the ID of
+  // its URL)
+  const QVariantMap chosen = this->Database->product(this->selectedProduct());
+  const QString name = ProductName(chosen.value("access_url").toString());
   const QVariantList products = this->Database->products(result);
+  QVariantMap fallback;
   for (const QVariant& value : products)
     {
     const QString text = value.toMap().value("service").toString();
@@ -2987,12 +3011,21 @@ QVariantMap qSlicerAstroVOBrowserPrivate::sodaService(int result) const
       continue;
       }
     const QVariantMap service = QJsonDocument::fromJson(text.toUtf8()).object().toVariantMap();
-    if (service.value("standardID").toString().toLower().startsWith("ivo://ivoa.net/std/soda#sync"))
+    if (!service.value("standardID").toString().toLower().startsWith("ivo://ivoa.net/std/soda#sync"))
+      {
+      continue;
+      }
+    const QString accessUrl = service.value("accessURL").toString();
+    if (value.toMap().value("id") == chosen.value("id") || (!name.isEmpty() && ProductName(accessUrl) == name))
       {
       return service;
       }
+    if (fallback.isEmpty() && !QUrlQuery(QUrl(accessUrl)).hasQueryItem("ID"))
+      {
+      fallback = service;
+      }
     }
-  return QVariantMap();
+  return fallback;
 }
 
 //-----------------------------------------------------------------------------
@@ -3018,6 +3051,12 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
     band.insert("name", "BAND");
     }
   const QVariantList parameters = service.value("parameters").toList();
+  if (!service.isEmpty() && parameters.isEmpty())
+    {
+    // a descriptor without its input parameters (ALMA): those of SODA
+    circle.insert("name", "CIRCLE");
+    band.insert("name", "BAND");
+    }
   for (const QVariant& value : parameters)
     {
     const QVariantMap parameter = value.toMap();
@@ -4022,6 +4061,22 @@ QStringList qSlicerAstroVOBrowser::importFile(int fileId)
     }
   QVariantMap properties;
   properties.insert("fileName", path);
+  // the name of the file without its extension (not cut at its first dot:
+  // ALMA names its files member.uid___A001_....spw16.cube.I.pbcor.fits)
+  QString name = QFileInfo(path).fileName();
+  for (const QString& extension : {".fits.gz", ".fit.gz", ".fits.fz", ".fits", ".fit", ".fts", ".fz"})
+    {
+    if (name.toLower().endsWith(extension))
+      {
+      name.chop(extension.size());
+      break;
+      }
+    }
+  if (name.startsWith("member."))
+    {
+    name.remove(0, 7);
+    }
+  properties.insert("name", name);
   vtkNew<vtkCollection> loaded;
   if (!app->coreIOManager()->loadNodes("AstroVolumeFile", properties, loaded.GetPointer()))
     {

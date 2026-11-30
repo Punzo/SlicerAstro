@@ -62,7 +62,9 @@ auxiliary files, packages, cutout services.
 Some archives need an account to download their data (e.g. CASDA, a CSIRO
 OPAL account): their results are found, the download answers that an
 account is needed. ALMA delivers the data of an observation as packages
-(tar files).
+(tar files, often of several GB): the browser lists the files inside them
+one by one, the cube of the result first, each with its cutout service, so
+only the cube needed (or a cutout of it) is downloaded.
 
 ## Survey cubes of the CDS
 

@@ -228,6 +228,19 @@ class Archive:
                                  2, 190.7 + index * 1e-4, 2.69, 0.01, 10.0, "", 0.2108, 0.2131,
                                  f"{base}/files/spectrum{index}.fits", "application/fits", 10) for index in range(300)]
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
+                # an archive that delivers packages (as ALMA): the DataLink of a
+                # package lists its files, each with its cutout service
+                if path == "/alma/tap/sync":
+                    rows = [("ivo://fixture/alma?pkg", "Fixture ALMA", "ALMA", "", "NGC 4636", "cube", 2, 190.7077,
+                             2.6878, 0.01, 1.0, "", 0.0013, 0.00131, f"{base}/alma/datalink?ID=pkg", "applicati", 0)]
+                    fields = OBSCORE_FIELDS + (("obs_id", "char"),)
+                    rows = [row + ("uid://A001/X1/X2.source.n4636.spw.16",) for row in rows]
+                    return self.send(200, "application/x-votable+xml", votable(fields, rows))
+                if path == "/alma/datalink":
+                    return self.send(200, "application/x-votable+xml;content=datalink",
+                                     archive.almaDatalink(parameters.get("ID", "")))
+                if path == "/alma/soda" or (path.startswith("/alma/files/") and ".fits" in path):
+                    return self.send(200, "application/octet-stream", archive.cube)
                 if path == "/mocserver":
                     return self.send(200, "application/json", json.dumps(surveyRecords(base)).encode("utf-8"))
                 if path.startswith("/hips3d/") and path.endswith("/Moc.fits"):
@@ -294,6 +307,38 @@ class Archive:
 </VOTABLE>"""
         return table.replace("</VOTABLE>", service).encode("utf-8")
 
+    ALMA_FILES = ("member.uid___A001_X1_X2.J1229p0203_bp.spw16.cube.I.pbcor.fits",
+                  "member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pb.fits.gz",
+                  "member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits")
+
+    def almaDatalink(self, identifier):
+        base = self.url
+        fields = (("ID", "char"), ("access_url", "char"), ("service_def", "char"), ("error_message", "char"),
+                  ("semantics", "char"), ("description", "char"), ("content_type", "char"),
+                  ("content_length", "long"))
+        services = ""
+        if identifier == "pkg":
+            rows = (("pkg", f"{base}/alma/files/README.txt", "", "", "#documentation", "README", "text/plain", 100),
+                    ("pkg", f"{base}/alma/files/pkg_001_of_001.tar", "", "", "#this", "Package",
+                     "application/x-tar", 5000000),
+                    ("pkg", f"{base}/alma/datalink?ID=pkg_001_of_001.tar", "DataLink.pkg", "", "#this", "",
+                     "application/x-votable+xml;content=datalink", None))
+        else:
+            rows = []
+            for index, name in enumerate(self.ALMA_FILES):
+                rows.append((identifier, f"{base}/alma/files/{name}", "", "", "#this", "Download dataset",
+                             "application/octet-stream", 1000 + index))
+                if name.endswith(".pbcor.fits"):
+                    rows.append((identifier, f"{base}/alma/soda?ID={name}", f"SODA.{name}", "", "#cutout",
+                                 "Synchronous SODA sub-image", "image/fits", 0))
+                    services += f"""<RESOURCE type="meta" utype="adhoc:service" ID="SODA.{name}">
+<PARAM name="standardID" datatype="char" arraysize="*" value="ivo://ivoa.net/std/SODA#sync-1.0"/>
+<PARAM name="accessURL" datatype="char" arraysize="*" value="{base}/alma/soda?ID={name}"/>
+</RESOURCE>
+"""
+        table = votable(fields, rows).decode("utf-8")
+        return table.replace("</VOTABLE>", services + "</VOTABLE>").encode("utf-8")
+
     def casdaDatalink(self):
         base = self.url
         fields = (("ID", "char"), ("access_url", "char"), ("service_def", "char"), ("error_message", "char"),
@@ -349,7 +394,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
-                     self.test_Browser):
+                     self.test_Packages, self.test_Browser):
             self.setUp()
             try:
                 test()
@@ -804,6 +849,77 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
         self.assertEqual(len(volumes), 1)
         self.assertEqual(volumes[0].GetAttribute("SlicerAstro.VO.DID"), "ivo://Fixture/C/HI")
+        browser.close()
+
+    def test_Packages(self):
+        """An archive that delivers packages (ALMA): the files of a package
+        listed one by one (its DataLink), the cube of the result first, the
+        cutout service of each file; in the browser, the cutout of the cube."""
+        self.delayDisplay("Packages")
+        from AstroVOLib import worker
+        path = os.path.join(self.directory, "worker", "VO.sqlite")
+        os.makedirs(os.path.dirname(path))
+        database = worker.createDatabase(path, [
+            {"name": "ALMA", "url": self.archive.url + "/alma/tap", "geometry": "intersects"}])
+        database.execute("INSERT INTO searches (created, target, ra, dec, radius, product_type, status) "
+                         "VALUES ('now', 'NGC 4636', 190.7077, 2.6878, 0.1, 'cube', 'running')")
+        database.commit()
+        database.close()
+        context = worker.Context(path, os.path.dirname(path))
+        self.assertEqual(worker.actionQuery(context, search=1, service=1)["rows"], 1)
+        result = context.database.execute("SELECT id FROM results").fetchone()[0]
+        self.assertEqual(worker.actionDatalink(context, result=result)["products"], 5)
+        products = context.database.execute(
+            "SELECT id, semantics, description, access_url, service FROM products ORDER BY id").fetchall()
+        target, *others = products
+        # the cube of the source and of the spectral window of the result first
+        self.assertTrue(target["access_url"].endswith("n4636_sci.spw16.cube.I.pbcor.fits"))
+        self.assertIn("(in pkg_001_of_001.tar)", target["description"])
+        self.assertEqual(json.loads(target["service"])["accessURL"],
+                         self.archive.url + "/alma/soda?ID=member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits")
+        # the package and its README stay; the DataLink of the package and the
+        # rows of the cutout services do not
+        names = [os.path.basename(row["access_url"]) for row in others]
+        self.assertIn("pkg_001_of_001.tar", names)
+        self.assertIn("README.txt", names)
+        self.assertFalse([row for row in products if "datalink" in row["access_url"] or "/soda" in row["access_url"]])
+        answer = worker.actionCutout(context, product=target["id"], circle=[190.7, 2.69, 0.01], band=[0.0013, 0.00131])
+        self.assertTrue(answer["url"].startswith(
+            self.archive.url + "/alma/soda?ID=member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits&CIRCLE="))
+        self.assertIn("BAND=", answer["url"])
+        # a file without a cutout service: not the service of another file
+        beam = [row for row in others if row["access_url"].endswith(".pb.fits.gz")][0]
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionCutout(context, product=beam["id"], circle=[190.7, 2.69, 0.01])
+        self.assertEqual(failure.exception.kind, "not-found")
+        context.database.close()
+
+        browser = self.openBrowser()
+        browser.show()
+        database = browser.database()
+        jobs = browser.jobManager()
+        database.setServiceEnabled(self.serviceId, False)
+        self.assertGreater(database.addService("ALMA", self.archive.url + "/alma/tap"), 0)
+        browser.search("190.7077 2.6878", 6., "cube")
+        self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
+        ids = browser.resultIds()
+        self.assertEqual(len(ids), 1, jobs.workerLog())
+        browser.selectResult(ids[0])
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        products = slicer.util.findChild(browser, "AstroVOProductsList")
+        self.assertEqual(products.currentRow, 0)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutFrame").visible)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutRadiusField").enabled)
+        first = database.products(ids[0])[0]
+        browser.downloadCutout(first["id"], 190.7, 2.69, 0.01, 0.0013, 0.00131, True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        files = database.files(ids[0])
+        self.assertEqual(len(files), 1, jobs.workerLog())
+        self.assertEqual(os.path.basename(files[0]["absolute_path"]),
+                         "member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor-cutout.fits")
+        volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
+        self.assertEqual(len(volumes), 1)
+        self.assertEqual(volumes[0].GetName(), "uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor-cutout")
         browser.close()
 
     def test_Browser(self):

@@ -590,12 +590,129 @@ def isDatalink(accessFormat, accessUrl=None):
     return "/datalink" in path or path.endswith("/links")
 
 
-def actionDatalink(context, result=None, timeout=60, username="", password="", **parameters):
-    """The products of a result (its DataLink rows); without DataLink the
-    access URL of the result is its only product. Archives with accounts
-    (CASDA) give their DataLink with the user name and password."""
+MAXIMUM_NESTED_DATALINKS = 8
+
+
+def readDatalink(context, url, timeout, auth=None):
+    """The rows of a DataLink document (dictionaries) and its service
+    descriptors (by id)."""
     from astropy.io import votable
     import pyvo
+    response = fetch(context, url, timeout, auth=auth)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        table = votable.parse(io.BytesIO(response.content), verify="ignore")
+    links = pyvo.dal.adhoc.DatalinkResults(table, url=url)
+    services = {}
+    for resource in links.iter_adhocservices():
+        if resource.ID:
+            services[resource.ID] = describeService(resource)
+    tokens = "authenticated_id_token" in links.fieldnames
+    rows = []
+    for link in links:
+        rows.append({
+            "semantics": plain(link.semantics), "description": plain(link.description),
+            "content_type": plain(link.content_type), "content_length": number(link.content_length),
+            "access_url": plain(link.access_url), "service_def": plain(link.service_def),
+            "error_message": plain(link.error_message),
+            "token": plain(link["authenticated_id_token"]) if tokens else None, "service": None})
+    for row in rows:
+        if row["service_def"]:
+            row["service"] = services.get(row["service_def"])
+    return rows
+
+
+def urlName(url):
+    """The file name of a URL: its path, or its ID parameter (as the
+    DataLink and SODA services name the data)."""
+    parsed = urllib.parse.urlparse(url or "")
+    identifier = urllib.parse.parse_qs(parsed.query).get("ID")
+    name = identifier[0] if identifier else parsed.path
+    return name.rstrip("/").rsplit("/", 1)[-1]
+
+
+def isFitsProduct(product):
+    name = urlName(product["access_url"]).lower()
+    return "fits" in (product["content_type"] or "").lower() or \
+        name.endswith((".fits", ".fit", ".fts", ".fits.gz", ".fit.gz", ".fz"))
+
+
+def expandPackages(context, products, timeout, auth):
+    """Products that are DataLinks of their own (ALMA: the contents of each
+    package, a tar file of the whole observation) replaced by their rows:
+    the files one by one, each with its cutout service (SODA). The rows of
+    the cutout services are attached to their files."""
+    expanded = []
+    count = 0
+    for product in products:
+        nested = "content=datalink" in (product["content_type"] or "").lower() and product["access_url"]
+        if not nested or count >= MAXIMUM_NESTED_DATALINKS:
+            expanded.append(product)
+            continue
+        count += 1
+        try:
+            rows = readDatalink(context, product["access_url"], timeout, auth)
+        except Exception as error:
+            sys.stderr.write(f"Contents of {product['access_url']}: {friendlyError(error, timeout)}\n")
+            expanded.append(product)
+            continue
+        package = urlName(product["access_url"])
+        files = {urlName(row["access_url"]): row for row in rows
+                 if row["access_url"] and not row["service_def"] and row["semantics"] == "#this"}
+        for row in rows:
+            if row["service"] and row["semantics"] == "#cutout":
+                target = files.get(urlName(row["service"].get("accessURL")) or urlName(row["access_url"]))
+                if target is not None and target["service"] is None:
+                    target["service"] = row["service"]
+                    continue
+            if not row["service_def"]:
+                # the name of the file without the prefix of ALMA (member.<uid>.:
+                # the uid is the result), e.g. NGC4636_sci.spw16.cube.I.pbcor.fits
+                name = re.sub(r"^member\.uid___[A-Za-z0-9_]+?\.", "", urlName(row["access_url"]))
+                row["description"] = name + (f" (in {package})" if package else "")
+                if (row["content_type"] or "application/octet-stream") == "application/octet-stream" and \
+                        name.lower().endswith((".fits", ".fit", ".fts")):
+                    row["content_type"] = "application/fits"
+            expanded.append(row)
+    return expanded, count > 0
+
+
+def productRank(product, result):
+    """How well a product is the data of a result (higher first): FITS data,
+    a cube, corrected for the primary beam (ALMA), of the source and of the
+    spectral window of the result (ALMA obs_id ...source.n4636.spw.16), not
+    of a calibrator (bandpass, phase, check, flux), with a cutout service."""
+    name = urlName(product["access_url"]).lower()
+    identifier = (result["obs_id"] or "").lower()
+    rank = 0
+    if product["semantics"] == "#this":
+        rank += 1
+    if product["service"]:
+        rank += 1
+    if isFitsProduct(product):
+        rank += 4
+        if ".cube." in name:
+            rank += 2
+        if "pbcor" in name:
+            rank += 2
+        if re.search(r"\.pb\.", name):
+            rank -= 3
+        window = re.search(r"\.spw\.?(\d+)", identifier)
+        if window and f"spw{window.group(1)}." in name:
+            rank += 3
+        source = re.search(r"\.source\.([^.]+)", identifier)
+        if source and source.group(1) in name:
+            rank += 3
+        if re.search(r"_(bp|ph|chk|flux|pol|amp|check)[._]", name):
+            rank -= 3
+    return rank
+
+
+def actionDatalink(context, result=None, timeout=60, username="", password="", **parameters):
+    """The products of a result (its DataLink rows; DataLinks within them,
+    as the packages of ALMA, are opened); without DataLink the access URL of
+    the result is its only product. Archives with accounts (CASDA) give their
+    DataLink with the user name and password."""
     database = context.database
     row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
     if row is None:
@@ -603,47 +720,34 @@ def actionDatalink(context, result=None, timeout=60, username="", password="", *
     serviceRow = database.execute("SELECT * FROM services WHERE id = ?", (row["service_id"],)).fetchone()
     auth = credentials(serviceAccount(serviceRow), username, password)
     products = []
-    services = {}
     if isDatalink(row["access_format"], row["access_url"]):
         try:
-            response = fetch(context, row["access_url"], timeout, auth=auth)
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                table = votable.parse(io.BytesIO(response.content), verify="ignore")
-            links = pyvo.dal.adhoc.DatalinkResults(table, url=row["access_url"])
+            products = readDatalink(context, row["access_url"], timeout, auth)
         except Exception as error:
             failure = friendlyError(error, timeout)
             database.execute("UPDATE results SET products_status = 'failed', products_message = ? WHERE id = ?",
                              (str(failure), result))
             database.commit()
             raise failure
-        for resource in links.iter_adhocservices():
-            if resource.ID:
-                services[resource.ID] = describeService(resource)
-        tokens = "authenticated_id_token" in links.fieldnames
-        for link in links:
-            products.append({
-                "semantics": plain(link.semantics), "description": plain(link.description),
-                "content_type": plain(link.content_type), "content_length": number(link.content_length),
-                "access_url": plain(link.access_url), "service_def": plain(link.service_def),
-                "error_message": plain(link.error_message),
-                "token": plain(link["authenticated_id_token"]) if tokens else None})
+        products, expanded = expandPackages(context, products, timeout, auth)
+        if expanded:
+            products.sort(key=lambda product: -productRank(product, row))
     elif row["access_url"]:
         products.append({
             "semantics": "#this", "description": "The data", "content_type": row["access_format"],
             "content_length": row["access_estsize"] * 1024 if row["access_estsize"] else None,
-            "access_url": row["access_url"], "service_def": None, "error_message": None, "token": None})
+            "access_url": row["access_url"], "service_def": None, "error_message": None, "token": None,
+            "service": None})
     database.execute("DELETE FROM products WHERE result_id = ?", (result,))
     for product in products:
-        service = services.get(product["service_def"]) if product["service_def"] else None
         length = product["content_length"]
         database.execute(
             "INSERT INTO products (result_id, semantics, description, content_type, content_length, access_url, "
             "service_def, service, error_message, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (result, product["semantics"], product["description"], product["content_type"],
              int(length) if length is not None and length > 0 else None, product["access_url"],
-             product["service_def"], json.dumps(service) if service else None, product["error_message"],
-             product["token"] or None))
+             product["service_def"], json.dumps(product["service"]) if product["service"] else None,
+             product["error_message"], product["token"] or None))
     database.execute("UPDATE results SET products_status = ?, products_message = NULL WHERE id = ?",
                      ("done" if products else "none", result))
     database.commit()
@@ -734,9 +838,18 @@ def actionCutout(context, product=None, circle=None, band=None, **parameters):
     if row is None:
         raise WorkerError("The product is not in the database.", "input")
     services = [row] if row["service"] else []
-    services += database.execute(
+    others = database.execute(
         "SELECT * FROM products WHERE result_id = ? AND service IS NOT NULL AND id != ?",
         (row["result_id"], product)).fetchall()
+    # the service of this file first (by its name); a service of another file
+    # (ALMA lists one per file: the file in the ID of its URL) is not used
+    name = urlName(row["access_url"])
+    for other in others:
+        accessUrl = json.loads(other["service"]).get("accessURL") or ""
+        if "ID" not in urllib.parse.parse_qs(urllib.parse.urlparse(accessUrl).query):
+            services.append(other)
+        elif name and urlName(accessUrl) == name:
+            services.insert(0, other)
     for candidate in services:
         service = json.loads(candidate["service"])
         if (service.get("standardID") or "").lower().startswith(SODA_SYNC) and service.get("accessURL"):
@@ -749,6 +862,9 @@ def actionCutout(context, product=None, circle=None, band=None, **parameters):
         names.add(parameter["name"].upper())
         if parameter.get("value") not in (None, ""):
             query.append((parameter["name"], str(parameter["value"])))
+    if not names:
+        # a descriptor without its input parameters (ALMA): those of SODA
+        names = {"CIRCLE", "BAND"}
     cutout = {}
     if circle:
         if "CIRCLE" not in names:

@@ -56,6 +56,7 @@ The modules are in the **Astronomy** category of the module selector.
 | [AstroModeling](docs/user_guide/modules/astromodeling.md) | Tilted-ring models of disk galaxies with 3DBarolo. |
 | [AstroReproject](docs/user_guide/modules/astroreproject.md) | Reprojection, resampling and mosaicking. |
 | [AstroSoFiACatalog](docs/user_guide/modules/astrosofiacatalog.md) | SoFiA and other source catalogues on the data. |
+| [AstroVO](docs/user_guide/modules/astrovo.md) | Searches the Virtual Observatory archives and imports their data (sky search). |
 
 Documentation
 -------------
