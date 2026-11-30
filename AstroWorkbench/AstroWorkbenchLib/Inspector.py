@@ -75,24 +75,29 @@ class PipelineStep:
 
 
 class ProductStep(PipelineStep):
-    """Done when the dataset has a product of one of the data models, or a
-    3D product (e.g. a smoothed cube)."""
+    """Done when the dataset has a product of one of the data models, a
+    product named after the step (e.g. <cube>_Crop_..., <cube>_Blank_...),
+    or a 3D product (e.g. a smoothed cube). A mask is not a product of a
+    step: loaded with the cube, it does not mark one done."""
 
-    def __init__(self, name, icon, moduleName, datamodels=(), cubeProduct=False, mask=False):
+    def __init__(self, name, icon, moduleName, datamodels=(), cubeProduct=False, nameTokens=()):
         PipelineStep.__init__(self, name, icon, moduleName)
         self.datamodels = datamodels
         self.cubeProduct = cubeProduct
-        self.mask = mask
+        self.nameTokens = nameTokens
 
     def isDone(self, volume):
         for productID, name, detail, icon, node in Astro.productsOf(volume, slicer.mrmlScene):
-            if self.mask and node.IsA("vtkMRMLSegmentationNode"):
-                return True
             if node.IsA("vtkMRMLAstroVolumeNode"):
                 if Astro.attribute(node, "DATAMODEL", "") in self.datamodels:
                     return True
+                if any((node.GetName() or "").startswith(f"{volume.GetName()}_{token}_")
+                       for token in self.nameTokens):
+                    return True
                 if (self.cubeProduct and Astro.dimensions(node) >= 3 and
-                        not node.GetAttribute(REPROJECT_INPUTS_ATTRIBUTE)):
+                        not node.GetAttribute(REPROJECT_INPUTS_ATTRIBUTE) and
+                        not any((node.GetName() or "").startswith(f"{volume.GetName()}_{token}_")
+                                for token in ("Crop", "Blank"))):
                     return True
         return False
 
@@ -118,7 +123,7 @@ class ReprojectStep(PipelineStep):
 
 STEPS = [
     ProductStep("Smooth", "module-smoothing", "AstroSmoothing", cubeProduct=True),
-    ProductStep("Crop / blank", "module-masking", "AstroMasking", mask=True),
+    ProductStep("Crop / blank", "module-masking", "AstroMasking", nameTokens=("Crop", "Blank")),
     ProductStep("Moments", "module-moment-maps", "AstroMomentMaps",
                 datamodels=("ZEROMOMENTMAP", "FIRSTMOMENTMAP", "SECONDMOMENTMAP")),
     ProductStep("Profiles", "module-profiles", "AstroProfiles"),

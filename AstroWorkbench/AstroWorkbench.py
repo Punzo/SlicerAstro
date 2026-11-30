@@ -417,6 +417,25 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         workbench().refresh()
         self.process()
 
+        # Crop / blank step: a mask loaded with the cube does not mark it
+        # done; a cropped cube does (not counted as smoothed data)
+        mask = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode", volume.GetName() + "_mask")
+        mask.SetReferenceImageGeometryParameterFromVolumeNode(volume)
+        mask.GetSegmentation().AddEmptySegment("Source 1")
+        self.assertTrue(logic.IsMaskSegmentation(mask))
+        workbench().refresh()
+        self.process()
+        self.assertEqual(slicer.util.findChild(inspector, "StepState_Crop / blank").text, "ready")
+        cropped = slicer.modules.volumes.logic().CloneVolume(slicer.mrmlScene, volume, volume.GetName() + "_Crop_1")
+        workbench().refresh()
+        self.process()
+        self.assertEqual(slicer.util.findChild(inspector, "StepState_Crop / blank").text, "done")
+        self.assertFalse(smoothStep.isDone(volume))
+        for node in (mask, cropped):
+            slicer.mrmlScene.RemoveNode(node)
+        workbench().refresh()
+        self.process()
+
         # a product click shows a map in the sky plane; a second click hides it
         mom0 = logic.GetMomentMap(volume, 0)
         for name in ("Red", "Yellow", "Green"):
