@@ -94,6 +94,12 @@ public:
   /// that prepares the files (the downloads follow).
   Q_INVOKABLE int downloadStaged(int resultId, double ra = 0., double dec = 0., double radius = -1.,
                                  double emMinimum = -1., double emMaximum = -1., bool import = true);
+  /// Make a cutout of a survey cube of the CDS (a result of the survey
+  /// service: HiPS3D), built by the worker from the tiles of the survey:
+  /// circle on the sky (deg), spectral range (m; both <= 0: the whole
+  /// survey). Returns the id of the job.
+  Q_INVOKABLE int downloadSurveyCutout(int resultId, double ra, double dec, double radius, double emMinimum = -1.,
+                                       double emMaximum = -1., bool import = true);
   /// Import a retrieved file into the scene; the IDs of the nodes loaded
   Q_INVOKABLE QStringList importFile(int fileId);
 

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -85,10 +86,72 @@ def png(width, height, colour):
             chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+# survey cubes (HiPS3D) of the local archive: one of HI everywhere, one only
+# in the south, one optical (outside the HI searches)
+SURVEY_TILE_HEADER = {
+    # the celestial WCS of the tile 102 of order 2 (as the CDS writes it)
+    "CTYPE1": "RA---HPX", "CTYPE2": "DEC--HPX", "CRVAL1": 0., "CRVAL2": 0., "CRPIX1": -1791.5, "CRPIX2": -1791.5,
+    "CD1_1": -4.39453125e-02, "CD1_2": -4.39453125e-02, "CD2_1": 4.39453125e-02, "CD2_2": -4.39453125e-02,
+    "PV2_1": 4, "PV2_2": 3}
+
+
+def surveyRecords(base):
+    common = {"hips_order": "2", "hips_order_freq": "20", "hips_order_min": "0", "hips_tile_width": "256",
+              "hips_tile_depth": "16", "hips_frame": "equatorial", "dataproduct_type": "spectral-cube",
+              "hips_release_date": "2026-01-01T00:00Z", "hips_pixel_bitpix": "-32", "s_pixel_scale": "0.08333"}
+    hi = dict(common, ID="Fixture/C/HI", obs_title="Fixture HI survey", creator_did="ivo://Fixture/C/HI",
+              em_min="0.2106277794508675", em_max="0.21148425483324654", obs_restfreq="1.42040575177E9",
+              obs_description="An HI survey of the whole sky.", bib_reference="2016A&A...594A.116H",
+              bib_reference_url="https://ui.adsabs.harvard.edu/abs/2016A%26A...594A.116H",
+              hips_service_url=f"{base}/hips3d/HI")
+    south = dict(hi, ID="Fixture/C/South", obs_title="Fixture southern survey", creator_did="ivo://Fixture/C/South",
+                 hips_service_url=f"{base}/hips3d/South")
+    optical = dict(common, ID="Fixture/C/Optical", obs_title="Fixture optical cubes", em_min="4.6E-7",
+                   em_max="9.3E-7", hips_service_url=f"{base}/hips3d/Optical")
+    return [hi, south, optical]
+
+
+def spaceFrequencyMoc(frequencyRanges, spaceRanges):
+    """A space-frequency MOC (FITS, ranges): the frequency values with the
+    sign bit, each followed by the space ranges (order 29)."""
+    def header(cards):
+        text = "".join(f"{key:<8}= {value:>20}".ljust(80) if key else "".ljust(80) for key, value in cards)
+        text += "END".ljust(80)
+        return (text + " " * (-len(text) % 2880)).encode("ascii")
+    values = []
+    for low, high in frequencyRanges:
+        values += [low | (1 << 63), high | (1 << 63)]
+        for start, end in spaceRanges:
+            values += [start, end]
+    data = np.array(values, dtype=">u8").tobytes()
+    primary = header([("SIMPLE", "T"), ("BITPIX", "8"), ("NAXIS", "0"), ("EXTEND", "T")])
+    table = header([("XTENSION", "'BINTABLE'"), ("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "8"),
+                    ("NAXIS2", str(len(values))), ("PCOUNT", "0"), ("GCOUNT", "1"), ("TFIELDS", "1"),
+                    ("TFORM1", "'1K      '"), ("MOCVERS", "'2.1     '"), ("MOCDIM", "'FREQUENCY.SPACE'"),
+                    ("ORDERING", "'RANGE   '"), ("MOCORD_F", "20"), ("MOCORD_S", "7")])
+    return primary + table + data + b"\0" * (-len(data) % 2880)
+
+
+def surveyTile(frequencyCell):
+    """A tile (16 channels of 256 x 256): the value of a pixel is its
+    channel (frequency cell of order 24) modulo 4096."""
+    import io
+    from astropy.io import fits
+    channels = (frequencyCell * 16 + np.arange(16)) % 4096
+    data = np.repeat(channels.astype(np.float32), 256 * 256).reshape(16, 256, 256)
+    header = fits.Header()
+    for key, value in SURVEY_TILE_HEADER.items():
+        header[key] = value
+    output = io.BytesIO()
+    fits.PrimaryHDU(data, header).writeto(output)
+    return output.getvalue()
+
+
 class Archive:
     """A local HTTP server playing a VO archive: /tap (ObsCore; INTERSECTS
     unsupported, as some services), /slowtap (never answers in time),
-    /datalink, /soda, /files, /hips2fits."""
+    /datalink, /soda, /files, /hips2fits; /mocserver and /hips3d (survey
+    cubes of the CDS: HiPS3D)."""
 
     def __init__(self, cube, picture):
         self.cube = cube
@@ -165,6 +228,18 @@ class Archive:
                                  2, 190.7 + index * 1e-4, 2.69, 0.01, 10.0, "", 0.2108, 0.2131,
                                  f"{base}/files/spectrum{index}.fits", "application/fits", 10) for index in range(300)]
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
+                if path == "/mocserver":
+                    return self.send(200, "application/json", json.dumps(surveyRecords(base)).encode("utf-8"))
+                if path.startswith("/hips3d/") and path.endswith("/Moc.fits"):
+                    from AstroVOLib import surveys
+                    low = surveys.frequencyHash(1.4174e9, 20) << 31
+                    high = (surveys.frequencyHash(1.4234e9, 20) + 1) << 31
+                    sky = 12 << 58
+                    space = [(11 << 58, sky)] if "/South/" in path else [(0, sky)]
+                    return self.send(200, "application/fits", spaceFrequencyMoc([(low, high)], space))
+                tile = re.fullmatch(r"/hips3d/HI/Norder2_20/Dir0_\d+/Npix102_(\d+)\.fits", path)
+                if tile:
+                    return self.send(200, "application/fits", surveyTile(int(tile.group(1))))
                 if path == "/slowtap/sync":
                     time.sleep(20)
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, ()))
@@ -273,7 +348,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.archive.stop()
 
     def runTest(self):
-        for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Browser):
+        for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
+                     self.test_Browser):
             self.setUp()
             try:
                 test()
@@ -497,13 +573,13 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         connection.commit()
         connection.close()
         self.assertTrue(database.open(folder), database.lastError())
+        self.assertEqual(database.serviceAccount(casda["id"])["kind"], "casda")
+        self.assertEqual(database.service(cadc["id"])["enabled"], 0)
+        database.close()
         connection = sqlite3.connect(os.path.join(folder, "VO.sqlite"))
         self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
         self.assertIn("token", [row[1] for row in connection.execute("PRAGMA table_info(products)")])
         connection.close()
-        self.assertEqual(database.serviceAccount(casda["id"])["kind"], "casda")
-        self.assertEqual(database.service(cadc["id"])["enabled"], 0)
-        database.close()
 
     def test_Jobs(self):
         """Jobs in the worker processes: done, failed, cancelled (the worker
@@ -587,8 +663,6 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(answers[-1][0], answers)
         self.assertEqual(browser.accountUser(casda), "user")
         self.assertNotIn("password", jobs.job(login)["parameters"])
-        stored = sqlite3.connect(database.databasePath()).execute("SELECT parameters FROM jobs").fetchall()
-        self.assertFalse([row for row in stored if "secret" in (row[0] or "")], stored)
         # the products with the account
         self.assertEqual(database.result(result)["products_status"], "done")
         self.assertFalse(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
@@ -611,6 +685,125 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(self.wait(jobs, 30))
         self.assertEqual(browser.accountUser(casda), "")
         self.assertTrue(slicer.util.findChild(browser, "AstroVOSignInButton").visible)
+        # the password is not in the jobs of the database (read when the
+        # browser has closed it: see test_Surveys)
+        path = database.databasePath()
+        browser.close()
+        database.close()
+        connection = sqlite3.connect(path)
+        stored = connection.execute("SELECT parameters FROM jobs").fetchall()
+        connection.close()
+        self.assertTrue(stored)
+        self.assertFalse([row for row in stored if "secret" in (row[0] or "")], stored)
+
+    def test_Surveys(self):
+        """Survey cubes of the CDS (HiPS3D): the surveys that have data in a
+        search (coverage kept), a cutout made of their tiles (channels,
+        frequencies), the picture; then in the browser to the scene."""
+        self.delayDisplay("Survey cubes")
+        from astropy.io import fits
+        from AstroVOLib import surveys, worker
+        path = os.path.join(self.directory, "worker", "VO.sqlite")
+        os.makedirs(os.path.dirname(path))
+        database = worker.createDatabase(path, [
+            {"name": "Surveys", "url": self.archive.url + "/mocserver", "mode": "hips"}])
+        low, high = worker.wavelengthsOfVelocities(500., 1500.)
+        database.execute("INSERT INTO searches (created, target, ra, dec, radius, product_type, em_min, em_max, "
+                         "status) VALUES ('now', 'NGC 4636', 190.7077, 2.6878, 0.2, 'cube', ?, ?, 'running')",
+                         (low, high))
+        database.commit()
+        database.close()
+        context = worker.Context(path, os.path.dirname(path))
+        answer = worker.actionQuery(context, search=1, service=1)
+        self.assertEqual(answer["rows"], 1)
+        result = context.database.execute("SELECT * FROM results").fetchone()
+        self.assertEqual(result["obs_id"], "Fixture/C/HI")
+        self.assertEqual(result["obs_collection"], "Fixture HI survey")
+        self.assertEqual(result["products_status"], "done")
+        self.assertIsNone(result["separation"])
+        product = context.database.execute("SELECT * FROM products WHERE result_id = ?", (result["id"],)).fetchone()
+        self.assertEqual((product["semantics"], product["service_def"]), ("#cutout", "hips3d"))
+        mocs = [route for route, parameters in self.archive.requests if route.endswith("/Moc.fits")]
+        # the optical survey is outside the spectral range: its coverage is not read
+        self.assertEqual(sorted(mocs), ["/hips3d/HI/Moc.fits", "/hips3d/South/Moc.fits"])
+        self.assertEqual(len(os.listdir(os.path.join(os.path.dirname(path), "surveys"))), 2)
+        worker.actionQuery(context, search=1, service=1)
+        self.assertEqual(len([route for route, parameters in self.archive.requests if route.endswith("/Moc.fits")]), 2)
+
+        # a cutout: the channels of the tiles, the frequencies of the channels
+        cutoutPath = os.path.join(self.directory, "worker", "data", "HI-cutout.fits")
+        bandLow, bandHigh = worker.wavelengthsOfVelocities(-50., 50.)
+        answer = worker.actionSurveyCutout(context, result=result["id"], circle=[190.7077, 2.6878, 0.5],
+                                           band=[bandLow, bandHigh], path=cutoutPath)
+        self.assertEqual(answer["path"], cutoutPath)
+        with fits.open(cutoutPath) as hdus:
+            header, data = hdus[0].header, hdus[0].data
+        first = surveys.frequencyHash(surveys.SPEED_OF_LIGHT / bandHigh, 24)
+        last = surveys.frequencyHash(surveys.SPEED_OF_LIGHT / bandLow, 24)
+        self.assertEqual(data.shape[0], last - first + 1)
+        self.assertEqual(answer["channels"], data.shape[0])
+        self.assertEqual(data.shape[1], data.shape[2])
+        self.assertFalse(np.isnan(data).any())
+        centre = data.shape[1] // 2
+        np.testing.assert_array_equal(data[:, centre, centre], (first + np.arange(data.shape[0])) % 4096)
+        self.assertEqual(header["CTYPE3"], "FREQ")
+        self.assertEqual(header["CTYPE1"], "RA---TAN")
+        self.assertAlmostEqual(header["RESTFRQ"], 1.42040575177e9, 0)
+        for channel in (0, data.shape[0] - 1):
+            expected = surveys.frequencyOfHash(first + channel + 0.5, 24)
+            frequency = header["CRVAL3"] + (channel + 1 - header["CRPIX3"]) * header["CDELT3"]
+            self.assertLess(abs(frequency - expected), 0.5 * header["CDELT3"])
+        # outside the survey, too large
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionSurveyCutout(context, result=result["id"], band=[1.e-6, 2.e-6], path=cutoutPath)
+        self.assertEqual(failure.exception.kind, "input")
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionSurveyCutout(context, result=result["id"], path=cutoutPath, maximumBytes=1.e6)
+        self.assertEqual(failure.exception.kind, "input")
+        # the picture: the peak of the channels of a tile
+        answer = worker.actionThumbnail(context, result=result["id"])
+        self.assertEqual(answer["kind"], "survey")
+        with open(os.path.join(os.path.dirname(path), "thumbnails", answer["thumbnail"]), "rb") as file:
+            self.assertTrue(file.read(8).startswith(b"\x89PNG"))
+        context.database.close()
+
+        # in the browser: a search, the cutout card, the cutout in the scene
+        browser = self.openBrowser()
+        browser.show()
+        database = browser.database()
+        jobs = browser.jobManager()
+        database.setServiceEnabled(self.serviceId, False)
+        # (not with sqlite3 here: the SQLite of Python and the one of Qt in one
+        # process do not see each other's locks; closing a Python connection
+        # would remove the WAL file the browser writes to)
+        self.assertGreater(database.addService("Surveys", self.archive.url + "/mocserver", "", "hips"), 0)
+        search = browser.search("190.7077 2.6878", 6., "cube")
+        self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
+        # without a spectral range: the optical survey too (no data in its tiles)
+        surveyIds = {database.result(identifier)["obs_id"]: identifier for identifier in browser.resultIds()}
+        self.assertEqual(set(surveyIds), {"Fixture/C/HI", "Fixture/C/Optical"},
+                         (database.searchServices(search), jobs.workerLog()))
+        result = surveyIds["Fixture/C/HI"]
+        browser.selectResult(result)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutFrame").visible)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVODownloadButton").enabled)
+        # the rows ask their pictures as they are painted
+        end = time.time() + 1.
+        while time.time() < end:
+            slicer.app.processEvents()
+            time.sleep(0.02)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        self.assertEqual(database.result(result)["thumbnail_kind"], "survey")
+        browser.downloadSurveyCutout(result, 190.7077, 2.6878, 0.3, bandLow, bandHigh, True)
+        self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
+        files = database.files(result)
+        self.assertEqual(len(files), 1, jobs.workerLog())
+        self.assertEqual(os.path.basename(files[0]["absolute_path"]), "HI-cutout.fits")
+        self.assertIn("HIPS_ORDER", json.loads(files[0]["cutout"]))
+        volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
+        self.assertEqual(len(volumes), 1)
+        self.assertEqual(volumes[0].GetAttribute("SlicerAstro.VO.DID"), "ivo://Fixture/C/HI")
         browser.close()
 
     def test_Browser(self):

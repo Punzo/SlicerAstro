@@ -20,9 +20,10 @@ of the AstroVO module (*Open the sky browser*).
 - **Data**: cubes, images, spectra or all types.
 - **Spectral range**: any, the HI line at a range of velocities (cz, optical
   convention), a range of frequencies or of wavelengths.
-- **Archives**: the services searched. SlicerAstro lists CADC, CASDA, ALMA
-  and ESO (on) and MAST, GAVO and ASTRON (off: slower or less often useful
-  for line data). Any TAP service with an ObsCore table can be added.
+- **Archives**: the services searched. SlicerAstro lists CADC, CASDA, ALMA,
+  ESO, ASTRON and the survey cubes of the CDS (on) and MAST and GAVO (off:
+  slower or less often useful for line data). Any TAP service with an
+  ObsCore table can be added.
 
 The archives are asked in parallel (*Parallel queries* in the settings); the
 results come in as they answer. Under the title of the search each archive
@@ -62,6 +63,25 @@ Some archives need an account to download their data (e.g. CASDA, a CSIRO
 OPAL account): their results are found, the download answers that an
 account is needed. ALMA delivers the data of an observation as packages
 (tar files).
+
+## Survey cubes of the CDS
+
+The CDS serves survey cubes cut into tiles
+([HiPS3D](https://aladin.cds.unistra.fr/hips/), the cubes of HiPS 2.0, an
+IVOA working draft): HI4PI, GALFA-HI, CGPS, DHIGLS, WALLABY (pilot), MUSE,
+MaNGA, PHANGS-ALMA, SEDIGISM and more. The *CDS* archive lists the ones with
+data in the circle searched and in its spectral range (from the coverage of
+each survey, kept in the VO folder until the survey changes). Their picture
+is the peak of a few channels of the survey at the position, from its
+tiles.
+
+A survey has no file to download: **Cutout** makes one from its tiles, in a
+circle on the sky and a spectral range (the whole survey without one). The
+cutout has the pixels of the survey on a TAN grid centred on the position
+and its channels on a frequency axis; a cutout of a large region or a long
+spectral range uses coarser tiles (half the pixels on the sky and on the
+spectral axis at each step) to stay within 2 GB. The surveys do not give the
+unit of their values (e.g. K for the HI surveys).
 
 ## Jobs
 

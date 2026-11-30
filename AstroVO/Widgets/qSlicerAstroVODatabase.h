@@ -76,9 +76,11 @@ public:
   Q_INVOKABLE QVariantMap service(int id) const;
   Q_INVOKABLE QList<int> enabledServices() const;
   Q_INVOKABLE void setServiceEnabled(int id, bool enabled);
-  /// Add a TAP service with an ObsCore table; its id (or of the service with
-  /// the same URL), -1 on error
-  Q_INVOKABLE int addService(const QString& name, const QString& url, const QString& title = QString());
+  /// Add a TAP service with an ObsCore table (mode: sync or async queries;
+  /// hips: a MocServer of survey cubes); its id (or of the service with the
+  /// same URL), -1 on error
+  Q_INVOKABLE int addService(const QString& name, const QString& url, const QString& title = QString(),
+                             const QString& mode = QString("sync"));
   /// The account the data of a service need (keys: kind, title, login,
   /// signup; empty: none). Set for services added by the user.
   Q_INVOKABLE QVariantMap serviceAccount(int id) const;

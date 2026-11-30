@@ -67,5 +67,13 @@
     "geometry": "intersects",
     "mode": "sync",
     "note": "Apertif (WSRT) HI spectral cubes of the imaging surveys, LOFAR surveys."
+  },
+  {
+    "name": "CDS",
+    "title": "CDS survey cubes (HiPS3D)",
+    "url": "https://alasky.cds.unistra.fr/MocServer/query",
+    "enabled": true,
+    "mode": "hips",
+    "note": "Survey cubes of the CDS: HI4PI, GALFA-HI, CGPS, WALLABY, MUSE, MaNGA, PHANGS-ALMA and more; cutouts made of their tiles, without an account."
   }
 ]

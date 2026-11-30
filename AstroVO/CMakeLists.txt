@@ -13,7 +13,7 @@ add_subdirectory(Widgets)
 # PythonSlicer) and the schema of the database, with the scripted modules
 ctkMacroCompilePythonScript(
   TARGET_NAME AstroVOLib
-  SCRIPTS AstroVOLib/__init__.py AstroVOLib/worker.py
+  SCRIPTS AstroVOLib/__init__.py AstroVOLib/worker.py AstroVOLib/surveys.py
   RESOURCES AstroVOLib/schema.sql
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Python
   DESTINATION_DIR ${CMAKE_BINARY_DIR}/${Slicer_QTSCRIPTEDMODULES_LIB_DIR}

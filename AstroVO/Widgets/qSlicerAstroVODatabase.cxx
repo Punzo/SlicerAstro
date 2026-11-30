@@ -453,9 +453,15 @@ void qSlicerAstroVODatabase::setServiceEnabled(int id, bool enabled)
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, const QString& title)
+int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, const QString& title,
+                                      const QString& mode)
 {
   Q_D(qSlicerAstroVODatabase);
+  if (mode != "sync" && mode != "async" && mode != "hips")
+    {
+    d->LastError = tr("Unknown mode of a service: %1").arg(mode);
+    return -1;
+    }
   QString address = url.trimmed();
   while (address.endsWith('/'))
     {
@@ -474,8 +480,8 @@ int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, 
     return existing.toInt();
     }
   const QString shortName = name.trimmed().isEmpty() ? QUrl(address).host() : name.trimmed();
-  const qint64 id = d->run("INSERT INTO services (name, title, url, enabled, builtin) VALUES (?, ?, ?, 1, 0)",
-                           {shortName, title.isEmpty() ? QVariant(shortName) : QVariant(title), address});
+  const qint64 id = d->run("INSERT INTO services (name, title, url, enabled, builtin, mode) VALUES (?, ?, ?, 1, 0, ?)",
+                           {shortName, title.isEmpty() ? QVariant(shortName) : QVariant(title), address, mode});
   if (id > 0)
     {
     emit this->servicesChanged();

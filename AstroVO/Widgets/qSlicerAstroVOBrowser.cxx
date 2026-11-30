@@ -497,6 +497,8 @@ public:
   Qt::SortOrder Order{Qt::AscendingOrder};
   QSet<int> Requested;
   QHash<int, QString> Thumbnails;
+  /// the kinds of the pictures that came after the rows were read
+  QHash<int, QString> Kinds;
   std::function<void(int)> ThumbnailNeeded;
 
   void refresh()
@@ -567,9 +569,10 @@ public:
     return found;
   }
 
-  void thumbnailChanged(int id)
+  void thumbnailChanged(int id, const QString& kind)
   {
     this->Thumbnails.remove(id);
+    this->Kinds.insert(id, kind);
     const int row = this->rowOfResult(id);
     if (row >= 0)
       {
@@ -677,7 +680,7 @@ public:
       }
     if (role == KindRole)
       {
-      return record.value("thumbnail_kind");
+      return this->Kinds.contains(id) ? QVariant(this->Kinds.value(id)) : record.value("thumbnail_kind");
       }
     if (role == Qt::ToolTipRole)
       {
@@ -890,12 +893,13 @@ public:
     QColor shade(0, 0, 0, 150);
     const QString archive = index.sibling(index.row(), ResultsModel::ArchiveColumn).data().toString();
     DrawChip(painter, QPointF(picture.left() + 7., picture.top() + 7.), archive, small, QColor(255, 255, 255), shade);
-    if (index.data(KindRole).toString() == "sky")
+    const QString kind = index.data(KindRole).toString();
+    if (kind == "sky" || kind == "survey")
       {
       const QFontMetricsF metrics(small);
-      const QString sky = Tr("sky");
-      DrawChip(painter, QPointF(picture.right() - metrics.horizontalAdvance(sky) - 19., picture.bottom() - metrics.height() - 11.),
-               sky, small, QColor(255, 255, 255, 220), shade);
+      const QString text = kind == "sky" ? Tr("sky") : Tr("survey");
+      DrawChip(painter, QPointF(picture.right() - metrics.horizontalAdvance(text) - 19., picture.bottom() - metrics.height() - 11.),
+               text, small, QColor(255, 255, 255, 220), shade);
       }
     // texts
     const double left = card.left() + 12.;
@@ -1348,6 +1352,8 @@ public:
   QVariantMap sodaService(int result) const;
   /// The result is of an archive that stages its files with an account (CASDA)
   bool isStaged(const QVariantMap& result) const;
+  /// The result is a survey cube of the CDS (HiPS3D): cutouts made of its tiles
+  bool isSurvey(const QVariantMap& result) const;
   /// user name and session password of the account of a service (job parameters)
   QVariantMap accountParameters(int serviceId) const;
   void updateAccount(const QVariantMap& result);
@@ -1704,7 +1710,7 @@ void qSlicerAstroVOBrowserPrivate::init()
     });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::thumbnailChanged, q, [this](int result)
     {
-    this->Results->thumbnailChanged(result);
+    this->Results->thumbnailChanged(result, this->Database->result(result).value("thumbnail_kind").toString());
     if (result == this->CurrentResult)
       {
       this->updateDetails();
@@ -2252,7 +2258,15 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
         emMaximum = high * 1.e-6;
         }
       }
-    if (this->isStaged(this->Database->result(this->CurrentResult)))
+    const QVariantMap result = this->Database->result(this->CurrentResult);
+    if (this->isSurvey(result))
+      {
+      q->downloadSurveyCutout(this->CurrentResult, this->CutoutRAField->value(), this->CutoutDecField->value(),
+                              this->CutoutRadiusField->value() / 60., emMinimum, emMaximum,
+                              this->ImportCheckBox->isChecked());
+      return;
+      }
+    if (this->isStaged(result))
       {
       q->downloadStaged(this->CurrentResult, this->CutoutRAField->value(), this->CutoutDecField->value(),
                         this->CutoutRadiusField->value() / 60., emMinimum, emMaximum, this->ImportCheckBox->isChecked());
@@ -2408,6 +2422,7 @@ void qSlicerAstroVOBrowserPrivate::refreshResults()
   const int selected = this->CurrentResult;
   this->Results->Search = this->CurrentSearch;
   this->Results->Thumbnails.clear();
+  this->Results->Kinds.clear();
   this->Results->refresh();
   this->ResultsHeaderWidget->update();
   const QVariantMap search = this->Database->search(this->CurrentSearch);
@@ -2622,12 +2637,17 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
   QPixmap pixmap;
   if (!picture.isEmpty() && pixmap.load(picture))
     {
-    const bool sky = result.value("thumbnail_kind").toString() == "sky";
+    const QString kind = result.value("thumbnail_kind").toString();
     this->DetailsPicture->setPixmap(RoundedPixmap(pixmap, QSize(320, 220), 14., this->DetailsPicture->devicePixelRatioF(),
-                                                  sky ? Tr("Sky at the position · DSS2") : Tr("Preview of the archive")));
-    this->DetailsPicture->setToolTip(sky ? Tr("No preview from the archive: the sky at the position of the data "
-                                              "(DSS2 colour survey, from the hips2fits service of the CDS).") :
-                                           Tr("Preview of the data given by the archive (DataLink)."));
+                                                  kind == "sky" ? Tr("Sky at the position · DSS2") :
+                                                  kind == "survey" ? Tr("Peak of the survey at the position") :
+                                                                     Tr("Preview of the archive")));
+    this->DetailsPicture->setToolTip(
+      kind == "sky" ? Tr("No preview from the archive: the sky at the position of the data "
+                         "(DSS2 colour survey, from the hips2fits service of the CDS).") :
+      kind == "survey" ? Tr("The brightest of a few channels of the survey around the middle of the spectral range "
+                            "searched (from its tiles: HiPS3D of the CDS).") :
+                         Tr("Preview of the data given by the archive (DataLink)."));
     }
   else
     {
@@ -2749,6 +2769,57 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
       {
       add(Tr("Resolving power"), Number(result.value("em_res_power").toDouble(), 4));
       }
+    }
+  if (this->isSurvey(result))
+    {
+    // the description of the survey (HiPS properties)
+    const QVariantMap properties = QJsonDocument::fromJson(result.value("columns").toString().toUtf8())
+                                     .object().toVariantMap();
+    group(Tr("Survey"));
+    std::function<void(const QString&, const QString&, const QString&)> text =
+      [&grid, &row](const QString& name, const QString& value, const QString& link)
+      {
+      if (value.trimmed().isEmpty() || !grid)
+        {
+        return;
+        }
+      QWidget* parent = grid->parentWidget();
+      QLabel* key = new QLabel(name, parent);
+      key->setProperty("astroRole", "label");
+      QLabel* label = new QLabel(parent);
+      label->setWordWrap(true);
+      // links of the survey: only to web pages
+      const QString scheme = QUrl(link).scheme().toLower();
+      if (scheme != "http" && scheme != "https")
+        {
+        label->setText(value.trimmed());
+        label->setTextFormat(Qt::PlainText);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        }
+      else
+        {
+        label->setTextFormat(Qt::RichText);
+        label->setText(QString("<a href=\"%1\" style=\"color: %3; text-decoration: none;\">%2</a>")
+                         .arg(link.toHtmlEscaped(), value.trimmed().toHtmlEscaped(), Token("accent").name()));
+        label->setOpenExternalLinks(true);
+        label->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        }
+      grid->addWidget(key, row, 0, Qt::AlignTop);
+      grid->addWidget(label, row, 1);
+      row++;
+      };
+    text(Tr("About"), properties.value("obs_description").toString(), QString());
+    text(Tr("Reference"), properties.value("bib_reference").toString(), properties.value("bib_reference_url").toString());
+    text(Tr("Credit"), properties.value("obs_ack").toString(), QString());
+    text(Tr("Licence"), properties.value("hips_license").toString(), QString());
+    bool scale = false;
+    const double pixel = properties.value("s_pixel_scale").toString().toDouble(&scale);
+    if (scale && pixel > 0.)
+      {
+      add(Tr("Data pixel"), AngleText(pixel));
+      }
+    text(Tr("Copyright"), properties.value("obs_copyright").toString(), properties.value("obs_copyright_url").toString());
+    add(Tr("Survey"), properties.value("ID").toString());
     }
   group(Tr("Observation"));
   if (result.value("t_exptime").toDouble() > 0.)
@@ -2874,6 +2945,12 @@ int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 void qSlicerAstroVOBrowserPrivate::updateProducts()
 {
   const QVariantMap result = this->Database->result(this->CurrentResult);
+  if (this->isSurvey(result))
+    {
+    this->DownloadButton->setEnabled(false);
+    this->DownloadButton->setToolTip(Tr("A survey of the whole sky region: make a cutout of it (below)."));
+    return;
+    }
   if (this->isStaged(result))
     {
     // the archive prepares the files of the result (all its products)
@@ -2924,8 +3001,9 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
   const QVariantMap service = this->sodaService(this->CurrentResult);
   const QVariantMap result = this->Database->result(this->CurrentResult);
   const bool staged = this->isStaged(result);
-  this->CutoutFrame->setVisible(!service.isEmpty() || staged);
-  if (service.isEmpty() && !staged)
+  const bool survey = this->isSurvey(result);
+  this->CutoutFrame->setVisible(!service.isEmpty() || staged || survey);
+  if (service.isEmpty() && !staged && !survey)
     {
     return;
     }
@@ -2933,7 +3011,7 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
   const QVariantMap search = this->Database->search(result.value("search_id").toInt());
   QVariantMap circle;
   QVariantMap band;
-  if (staged)
+  if (staged || survey)
     {
     // the cutout service of the archive (POS, BAND)
     circle.insert("name", "CIRCLE");
@@ -3089,6 +3167,16 @@ bool qSlicerAstroVOBrowserPrivate::isStaged(const QVariantMap& result) const
     return false;
     }
   return this->Database->serviceAccount(result.value("service_id").toInt()).value("kind").toString() == "casda";
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVOBrowserPrivate::isSurvey(const QVariantMap& result) const
+{
+  if (result.isEmpty())
+    {
+    return false;
+    }
+  return this->Database->service(result.value("service_id").toInt()).value("mode").toString() == "hips";
 }
 
 //-----------------------------------------------------------------------------
@@ -3697,6 +3785,51 @@ int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, d
       if (resultId == d->CurrentResult && kind != "cancelled")
         {
         d->DetailsMessage->showMessage(kind == "account" ? "warning" : "error", message);
+        }
+    });
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowser::downloadSurveyCutout(int resultId, double ra, double dec, double radius,
+                                                double emMinimum, double emMaximum, bool import)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  const QVariantMap result = d->Database->result(resultId);
+  if (result.isEmpty())
+    {
+    return -1;
+    }
+  const QString name = result.value("obs_collection").toString().isEmpty() ? result.value("obs_id").toString() :
+                                                                               result.value("obs_collection").toString();
+  const QString folder = QDir(d->Database->dataDirectory())
+                           .absoluteFilePath(SafeName(result.value("service").toString()) + "/cutouts");
+  // the identifier without its authority and type (CDS/C/HI4PI/NHI: HI4PI-NHI)
+  QString base = SafeName(result.value("obs_id").toString().section('/', 2).replace('/', '-'));
+  if (base.isEmpty())
+    {
+    base = SafeName(name);
+    }
+  QVariantMap parameters;
+  parameters.insert("result", resultId);
+  parameters.insert("circle", QVariantList() << ra << dec << radius);
+  if (emMinimum > 0. && emMaximum > 0.)
+    {
+    parameters.insert("band", QVariantList() << std::min(emMinimum, emMaximum) << std::max(emMinimum, emMaximum));
+    }
+  parameters.insert("path", UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits")));
+  return d->Jobs->submit(
+    "survey", tr("Cutout of %1").arg(name), parameters,
+    [d, resultId, import](const QVariantMap& answer)
+    {
+      const QString cutout = QString::fromUtf8(
+        QJsonDocument(QJsonObject::fromVariantMap(answer.value("cutout").toMap())).toJson(QJsonDocument::Compact));
+      d->downloadFinished(resultId, -1, answer, cutout, import);
+    },
+    [d, resultId](const QString& message, const QString& kind)
+    {
+      if (resultId == d->CurrentResult && kind != "cancelled")
+        {
+        d->DetailsMessage->showMessage(kind == "input" || kind == "not-found" ? "warning" : "error", message);
         }
     });
 }

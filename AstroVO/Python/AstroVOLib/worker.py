@@ -25,7 +25,14 @@ Actions:
   otherwise the sky at its position from the CDS hips2fits service) -> a
   file in the thumbnails folder;
 - cutout {product, circle, band}: the URL of a SODA cutout;
+- stage {result, circle, band}: the files of an archive that stages them
+  (CASDA, with an account);
+- survey {result, circle, band, path}: a cutout of a survey cube of the CDS
+  (HiPS3D) built from its tiles -> a FITS file;
 - ping: {} (tests).
+
+A service with mode "hips" is the MocServer of the CDS: its "query" lists
+the survey cubes (HiPS3D) that cover the search (surveys.py).
 """
 
 import argparse
@@ -118,6 +125,25 @@ def createDatabase(path, services=None):
     return database
 
 
+def newSession():
+    """An HTTP session with a default timeout (connect, read): pyvo sends its
+    queries without one (run_sync passes its keywords to the service). One
+    per thread when downloading in parallel."""
+    import requests
+
+    class Session(requests.Session):
+        timeout = (CONNECT_TIMEOUT, 60)
+
+        def request(self, *arguments, **keywords):
+            if keywords.get("timeout") is None:
+                keywords["timeout"] = self.timeout
+            return requests.Session.request(self, *arguments, **keywords)
+
+    session = Session()
+    session.headers["User-Agent"] = USER_AGENT
+    return session
+
+
 class Context:
     """What the actions share: the database, the VO folder, the HTTP session."""
 
@@ -142,21 +168,7 @@ class Context:
     @property
     def session(self):
         if self._session is None:
-            import requests
-
-            class Session(requests.Session):
-                """A session with a default timeout (connect, read): pyvo sends
-                its queries without one (run_sync passes its keywords to
-                the service)."""
-                timeout = (CONNECT_TIMEOUT, 60)
-
-                def request(self, *arguments, **keywords):
-                    if keywords.get("timeout") is None:
-                        keywords["timeout"] = self.timeout
-                    return requests.Session.request(self, *arguments, **keywords)
-
-            self._session = Session()
-            self._session.headers["User-Agent"] = USER_AGENT
+            self._session = newSession()
         return self._session
 
     def folder(self, name):
@@ -375,6 +387,8 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
     send(id=context.requestId, event="progress", progress=5, message=f"Querying {serviceRow['name']}")
     started = time.monotonic()
     context.session.timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
+    if serviceRow["mode"] == "hips":
+        return querySurveys(context, searchRow, serviceRow, maximumRows, timeout, started)
     tap = pyvo.dal.TAPService(serviceRow["url"], session=context.session)
     geometries = [serviceRow["geometry"]] if serviceRow["geometry"] else ["intersects", "contains"]
     table = None
@@ -394,14 +408,7 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
                 database.execute("UPDATE services SET geometry = ? WHERE id = ?", (geometry, service))
             break
     except Exception as error:
-        failure = friendlyError(error, timeout)
-        database.execute("UPDATE search_services SET status = 'failed', message = ?, seconds = ? "
-                         "WHERE search_id = ? AND service_id = ?",
-                         (str(failure), time.monotonic() - started, search, service))
-        database.execute("UPDATE services SET status = 'error', status_message = ?, checked = ? WHERE id = ?",
-                         (str(failure), now(), service))
-        database.commit()
-        raise failure
+        raise queryFailed(database, search, service, friendlyError(error, timeout), started)
     send(id=context.requestId, event="progress", progress=80, message=f"Reading the results of {serviceRow['name']}")
     names = {name.lower(): name for name in table.fieldnames}
     rows = list(table)
@@ -420,18 +427,39 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
             values["s_region"] = " ".join(str(item) for item in values["s_region"])
         values["separation"] = separation(searchRow["ra"], searchRow["dec"], values["s_ra"], values["s_dec"])
         values["columns"] = json.dumps({name: plain(row[name]) for name in table.fieldnames}, default=str)
-        columns = list(values.keys())
-        database.execute(
-            f"INSERT INTO results (search_id, service_id, {', '.join(columns)}) "
-            f"VALUES (?, ?, {', '.join('?' for _ in columns)})",
-            [search, service] + [values[column] for column in columns])
+        insertResult(database, search, service, values)
+    return queryDone(database, search, service, len(rows), truncated, started)
+
+
+def queryFailed(database, search, service, failure, started):
+    """Write the failure of the query of a search on a service; the error to
+    raise."""
+    database.execute("UPDATE search_services SET status = 'failed', message = ?, seconds = ? "
+                     "WHERE search_id = ? AND service_id = ?",
+                     (str(failure), time.monotonic() - started, search, service))
+    database.execute("UPDATE services SET status = 'error', status_message = ?, checked = ? WHERE id = ?",
+                     (str(failure), now(), service))
+    database.commit()
+    return failure
+
+
+def queryDone(database, search, service, rows, truncated, started):
     seconds = time.monotonic() - started
     database.execute("UPDATE search_services SET status = 'done', message = NULL, rows = ?, truncated = ?, seconds = ? "
-                     "WHERE search_id = ? AND service_id = ?", (len(rows), int(truncated), seconds, search, service))
+                     "WHERE search_id = ? AND service_id = ?", (rows, int(truncated), seconds, search, service))
     database.execute("UPDATE services SET status = 'ok', status_message = NULL, checked = ? WHERE id = ?",
                      (now(), service))
     database.commit()
-    return {"rows": len(rows), "truncated": truncated, "seconds": seconds}
+    return {"rows": rows, "truncated": truncated, "seconds": seconds}
+
+
+def insertResult(database, search, service, values):
+    columns = list(values.keys())
+    cursor = database.execute(
+        f"INSERT INTO results (search_id, service_id, {', '.join(columns)}) "
+        f"VALUES (?, ?, {', '.join('?' for _ in columns)})",
+        [search, service] + [values[column] for column in columns])
+    return cursor.lastrowid
 
 
 def describeService(resource):
@@ -640,6 +668,12 @@ def actionThumbnail(context, result=None, size=256, timeout=30, **parameters):
     row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
     if row is None:
         raise WorkerError("The result is not in the database.", "input")
+    serviceRow = database.execute("SELECT mode FROM services WHERE id = ?", (row["service_id"],)).fetchone()
+    folder = context.folder("thumbnails")
+    if serviceRow is not None and serviceRow["mode"] == "hips":
+        content = surveyThumbnail(context, row, timeout)
+        if content and imageExtension(content):
+            return saveThumbnail(database, folder, result, content, imageExtension(content), "survey")
     if row["products_status"] is None:
         try:
             actionDatalink(context, result=result, timeout=timeout)
@@ -649,7 +683,6 @@ def actionThumbnail(context, result=None, size=256, timeout=30, **parameters):
         "SELECT access_url, content_length FROM products WHERE result_id = ? AND access_url IS NOT NULL AND "
         "(semantics = '#thumbnail' OR semantics = '#preview') AND (content_type IS NULL OR content_type LIKE 'image/%') "
         "ORDER BY semantics = '#thumbnail' DESC, id", (result,)).fetchall()
-    folder = context.folder("thumbnails")
     for candidate in candidates:
         if candidate["content_length"] and candidate["content_length"] > MAXIMUM_THUMBNAIL_BYTES:
             continue
@@ -811,6 +844,337 @@ def actionStage(context, result=None, circle=None, band=None, username="", passw
         raise WorkerError("The archive prepared no files.", "service")
     return {"urls": urls, "cutout": cutout}
 
+# --------------------------------------------------------------------------
+# survey cubes of the CDS (HiPS3D, surveys.py): the MocServer lists them,
+# their own coverage (Moc.fits) says where they have data (the MocServer has
+# no coverage of the HiPS3D), the cutouts are made of their tiles
+
+MAXIMUM_MOC_BYTES = 256 * 1024 * 1024
+SURVEY_EXPRESSION = "hips_order_freq=*"
+
+
+def surveysModule():
+    try:
+        from . import surveys
+    except ImportError:
+        from AstroVOLib import surveys
+    return surveys
+
+
+def surveyUrls(record):
+    """The URLs of a survey: its service and its mirrors."""
+    urls = []
+    for key in sorted(record):
+        if re.fullmatch(r"hips_service_url(_\d+)?", key) and record[key] and record[key] not in urls:
+            urls.append(record[key].rstrip("/"))
+    return urls
+
+
+def surveyGet(session, record, path, timeout, maximumBytes=None):
+    """A file of a survey (from its service or a mirror); None if it does not
+    have it (404)."""
+    failure = None
+    for base in surveyUrls(record):
+        try:
+            response = session.get(f"{base}/{path}", timeout=(min(CONNECT_TIMEOUT, timeout), timeout),
+                                   stream=maximumBytes is not None)
+            if response.status_code == 404:
+                return None
+            if response.status_code >= 400:
+                raise httpError(response.status_code)
+            if maximumBytes is None:
+                return response.content
+            content = io.BytesIO()
+            for chunk in response.iter_content(1 << 20):
+                content.write(chunk)
+                if content.tell() > maximumBytes:
+                    response.close()
+                    raise WorkerError("The file of the survey is larger than expected.", "service")
+            return content.getvalue()
+        except Exception as error:
+            failure = friendlyError(error, timeout)
+            if failure.kind not in ("timeout", "network", "service"):
+                raise failure
+    if failure is not None:
+        raise failure
+    raise WorkerError("The survey gives no service URL.", "service")
+
+
+def surveyCoverage(context, record, timeout, session=None):
+    """The space coverage of a survey (surveys.readCoverage), kept in the
+    surveys folder until the survey is released again."""
+    import numpy
+    surveys = surveysModule()
+    folder = context.folder("surveys")
+    path, name = surveys.coveragePath(folder, record)
+    if os.path.exists(path):
+        try:
+            return numpy.load(path)
+        except Exception:
+            pass
+    content = surveyGet(session or context.session, record, "Moc.fits", timeout, MAXIMUM_MOC_BYTES)
+    if content is None:
+        raise WorkerError(f"The survey {record.get('ID')} has no coverage (Moc.fits).", "not-found")
+    try:
+        coverage = surveys.readCoverage(content)
+    except surveys.SurveyError as error:
+        raise WorkerError(str(error), error.kind)
+    temporary = path[:-len(".npy")] + ".part.npy"
+    numpy.save(temporary, coverage)
+    os.replace(temporary, path)
+    for old in os.listdir(folder):
+        if old.startswith(name + "-") and old.endswith(".npy") and os.path.join(folder, old) != path:
+            try:
+                os.remove(os.path.join(folder, old))
+            except OSError:
+                pass
+    return coverage
+
+
+def querySurveys(context, searchRow, serviceRow, maximumRows, timeout, started):
+    """The survey cubes (HiPS3D) of the MocServer that have data in the disc
+    and the spectral range of a search: one result each, with a cutout as
+    its product."""
+    import concurrent.futures
+    import threading
+    surveys = surveysModule()
+    database = context.database
+    search, service = searchRow["id"], serviceRow["id"]
+    matches = []
+    try:
+        records = []
+        if searchRow["product_type"] in (None, "", "cube"):
+            response = context.session.get(serviceRow["url"], params={
+                "expr": SURVEY_EXPRESSION, "get": "record", "fmt": "json"}, timeout=(CONNECT_TIMEOUT, timeout))
+            if response.status_code >= 400:
+                raise httpError(response.status_code)
+            records = [record for record in response.json() if isinstance(record, dict) and record.get("ID")]
+        candidates = [record for record in records if surveyUrls(record) and record.get("hips_order_freq") and
+                      surveys.surveyOverlaps(record, searchRow["em_min"], searchRow["em_max"])]
+        cells = surveys.discCells(surveys.COVERAGE_ORDER, searchRow["ra"], searchRow["dec"],
+                                  searchRow["radius"] or 0.)
+        local = threading.local()
+
+        def coverage(record):
+            if not hasattr(local, "session"):
+                local.session = newSession()
+            return surveyCoverage(context, record, timeout, local.session)
+
+        failures = []
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            futures = {pool.submit(coverage, record): record for record in candidates}
+            for count, future in enumerate(concurrent.futures.as_completed(futures)):
+                record = futures[future]
+                send(id=context.requestId, event="progress", progress=10 + int(75 * (count + 1) / len(futures)),
+                     message=f"Coverage of {record.get('obs_title') or record['ID']}")
+                try:
+                    if surveys.covers(future.result(), cells):
+                        matches.append(record)
+                except Exception as error:
+                    failures.append(friendlyError(error, timeout))
+                    sys.stderr.write(f"Coverage of {record['ID']}: {failures[-1]}\n")
+        if candidates and len(failures) == len(candidates):
+            raise failures[0]
+    except Exception as error:
+        raise queryFailed(database, search, service, friendlyError(error, timeout), started)
+
+    def pixelScale(record):
+        return number(record.get("s_pixel_scale")) or number(record.get("hips_pixel_scale")) or 1.
+
+    matches.sort(key=lambda record: (pixelScale(record), record.get("obs_title") or record["ID"]))
+    truncated = len(matches) > maximumRows
+    matches = matches[:maximumRows]
+    database.execute("DELETE FROM results WHERE search_id = ? AND service_id = ?", (search, service))
+    for record in matches:
+        # no resolution (the HiPS gives the pixel of the data, not the beam)
+        # and no distance: a survey is around the position searched
+        values = {column: None for column in OBSCORE_COLUMNS}
+        values.update({
+            "obs_publisher_did": record.get("creator_did") or f"ivo://{record['ID']}",
+            "obs_id": record["ID"],
+            "obs_collection": record.get("obs_title") or record["ID"],
+            "dataproduct_type": "cube",
+            "s_ra": searchRow["ra"],
+            "s_dec": searchRow["dec"],
+            "em_min": number(record.get("em_min")),
+            "em_max": number(record.get("em_max")),
+            "t_min": number(record.get("t_min")),
+            "t_max": number(record.get("t_max")),
+            "access_url": surveyUrls(record)[0],
+            "access_format": "application/x-hips3d",
+            "columns": json.dumps(record, default=str),
+            "products_status": "done",
+        })
+        result = insertResult(database, search, service, values)
+        database.execute(
+            "INSERT INTO products (result_id, semantics, description, content_type, access_url, service_def, service) "
+            "VALUES (?, '#cutout', ?, 'application/fits', NULL, 'hips3d', ?)",
+            (result, "A cube cut out of the survey (its HiPS3D tiles)",
+             json.dumps({"standardID": "hips3d", "accessURL": values["access_url"]})))
+    return queryDone(database, search, service, len(matches), truncated, started)
+
+
+def surveyResult(database, result):
+    row = database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
+    if row is None:
+        raise WorkerError("The result is not in the database.", "input")
+    try:
+        record = json.loads(row["columns"] or "{}")
+    except ValueError:
+        record = {}
+    if not record.get("hips_order_freq"):
+        raise WorkerError("The result is not a survey cube (HiPS3D).", "input")
+    search = database.execute("SELECT * FROM searches WHERE id = ?", (row["search_id"],)).fetchone()
+    return row, record, search
+
+
+def surveyFrequencies(record, band):
+    """The frequency range (Hz) of a cutout: the band (m) within the survey,
+    or the whole survey."""
+    surveys = surveysModule()
+    low, high = number(record.get("em_min")), number(record.get("em_max"))
+    if band:
+        emMinimum, emMaximum = sorted(float(value) for value in band)
+        if low is not None and high is not None:
+            if emMinimum > high or emMaximum < low:
+                raise WorkerError("The spectral range is outside the survey.", "input")
+            emMinimum, emMaximum = max(emMinimum, low), min(emMaximum, high)
+    elif low is not None and high is not None:
+        emMinimum, emMaximum = low, high
+    else:
+        raise WorkerError("The survey gives no spectral range: choose one.", "input")
+    return surveys.SPEED_OF_LIGHT / emMaximum, surveys.SPEED_OF_LIGHT / emMinimum
+
+
+def actionSurveyCutout(context, result=None, circle=None, band=None, path=None, maximumBytes=2.e9,
+                       maximumPixels=1024, threads=6, timeout=120, **parameters):
+    """A cutout of a survey cube (HiPS3D) made of its tiles: circle [ra, dec,
+    radius] (deg; the search if not given), band [minimum, maximum] (m; the
+    whole survey if not given) -> the FITS file path."""
+    import concurrent.futures
+    import threading
+    import numpy
+    from astropy.io import fits
+    surveys = surveysModule()
+    if not path:
+        raise WorkerError("No file for the cutout.", "input")
+    row, record, search = surveyResult(context.database, result)
+    if circle:
+        ra, dec, radius = (float(value) for value in circle)
+    else:
+        ra, dec, radius = search["ra"], search["dec"], search["radius"] or 0.1
+    frequencyMinimum, frequencyMaximum = surveyFrequencies(record, band)
+    try:
+        plan = surveys.planCutout(record, ra, dec, radius, frequencyMinimum, frequencyMaximum, maximumBytes,
+                                  maximumPixels)
+    except surveys.SurveyError as error:
+        raise WorkerError(str(error), error.kind)
+    total = len(plan["cells"]) * len(plan["frequencyCells"])
+    send(id=context.requestId, event="progress", progress=3,
+         message=f"Reading {total} tiles ({plan['tilesBytes'] / 1.e6:.0f} MB) of {row['obs_collection']}")
+    local = threading.local()
+
+    def tile(cell, frequencyCell):
+        if not hasattr(local, "session"):
+            local.session = newSession()
+        content = surveyGet(local.session, record, surveys.tilePath(plan["order"], cell, plan["frequencyOrder"],
+                                                                     frequencyCell), timeout)
+        if content is None:
+            return cell, frequencyCell, None, None
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with fits.open(io.BytesIO(content), memmap=False) as hdus:
+                return cell, frequencyCell, hdus[0].header.copy(), numpy.array(hdus[0].data, dtype=numpy.float32)
+
+    def progress(done, count):
+        if done % max(1, count // 50) == 0 or done == count:
+            send(id=context.requestId, event="progress", progress=5 + int(85 * done / count),
+                 message=f"Tiles of {row['obs_collection']}: {done} of {count}")
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max(1, int(threads))) as pool:
+            futures = [pool.submit(tile, cell, frequencyCell) for cell in plan["cells"]
+                       for frequencyCell in plan["frequencyCells"]]
+            cube = surveys.assembleCutout(
+                plan, (future.result() for future in concurrent.futures.as_completed(futures)), progress)
+    except WorkerError:
+        raise
+    except Exception as error:
+        raise friendlyError(error, timeout)
+    if not numpy.isfinite(cube).any():
+        raise WorkerError("The survey has no data there (in this spectral range).", "not-found")
+    send(id=context.requestId, event="progress", progress=95, message="Writing the cutout")
+    header = surveys.cutoutHeader(plan, record, search["target"] if search is not None else None)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    temporary = path + ".part"
+    fits.PrimaryHDU(cube, header).writeto(temporary, overwrite=True)
+    os.replace(temporary, path)
+    cutout = {"CIRCLE": "%.8f %.8f %.8f" % (ra, dec, radius),
+              "BAND": "%.10g %.10g" % (surveys.SPEED_OF_LIGHT / frequencyMaximum,
+                                       surveys.SPEED_OF_LIGHT / frequencyMinimum),
+              "HIPS_ORDER": "%d %d" % (plan["order"], plan["frequencyOrder"])}
+    return {"path": path, "url": surveyUrls(record)[0], "size": os.path.getsize(path), "cutout": cutout,
+            "channels": plan["channels"], "pixels": plan["size"]}
+
+
+def surveyThumbnail(context, row, timeout):
+    """A picture of a survey cube at the position of a result: the peak of
+    the channels of one tile (the frequency tile in the middle of the range
+    searched, the sky tile that holds the search disc) on a small grid
+    (PNG); None if no data there."""
+    surveys = surveysModule()
+    try:
+        record = json.loads(row["columns"] or "{}")
+        layout = surveys.surveyLayout(record)
+    except (ValueError, surveys.SurveyError):
+        return None
+    search = context.database.execute("SELECT * FROM searches WHERE id = ?", (row["search_id"],)).fetchone()
+    radius = max((search["radius"] if search is not None else None) or 0.1, 1. / 60.)
+    band = None
+    if search is not None and search["em_min"] is not None and search["em_max"] is not None:
+        band = (search["em_min"], search["em_max"])
+    try:
+        low, high = surveyFrequencies(record, band)
+    except WorkerError:
+        low, high = surveyFrequencies(record, None)
+    order = layout["minimumOrder"]
+    for candidate in range(layout["order"], layout["minimumOrder"] - 1, -1):
+        order = candidate
+        if surveys.cellSize(candidate) >= 2. * radius:
+            break
+    frequencyOrder = layout["frequencyOrder"] - (layout["order"] - order)
+    channelOrder = frequencyOrder + layout["depthOrder"]
+    first = surveys.frequencyHash(math.sqrt(low * high), frequencyOrder) * layout["depth"]
+    try:
+        plan = surveys.planCutout(record, row["s_ra"], row["s_dec"], radius,
+                                  surveys.frequencyOfHash(first + 0.5, channelOrder),
+                                  surveys.frequencyOfHash(first + layout["depth"] - 0.5, channelOrder),
+                                  maximumBytes=128.e6, maximumPixels=256, order=order)
+    except surveys.SurveyError:
+        return None
+    from astropy.io import fits
+    import numpy
+
+    def tiles():
+        for cell in plan["cells"]:
+            for frequencyCell in plan["frequencyCells"]:
+                content = surveyGet(context.session, record, surveys.tilePath(
+                    plan["order"], cell, plan["frequencyOrder"], frequencyCell), timeout)
+                if content is None:
+                    yield cell, frequencyCell, None, None
+                    continue
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    with fits.open(io.BytesIO(content), memmap=False) as hdus:
+                        yield (cell, frequencyCell, hdus[0].header.copy(),
+                               numpy.array(hdus[0].data, dtype=numpy.float32))
+
+    try:
+        picture = surveys.peakPicture(surveys.assembleCutout(plan, tiles()))
+    except WorkerError:
+        return None
+    return surveys.encodePng(picture) if picture is not None else None
+
 
 ACTIONS = {
     "login": actionLogin,
@@ -822,6 +1186,7 @@ ACTIONS = {
     "datalink": actionDatalink,
     "thumbnail": actionThumbnail,
     "cutout": actionCutout,
+    "survey": actionSurveyCutout,
 }
 
 
