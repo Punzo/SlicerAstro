@@ -1173,11 +1173,7 @@ void qSlicerAstroWelcomeWidget::clearRecentFiles()
 //-----------------------------------------------------------------------------
 void qSlicerAstroWelcomeWidget::openData()
 {
-  qSlicerApplication* app = qSlicerApplication::application();
-  if (app && app->ioManager())
-    {
-    app->ioManager()->openAddDataDialog();
-    }
+  qSlicerAstroPageHost::instance()->showOpen();
 }
 
 //-----------------------------------------------------------------------------

@@ -52,6 +52,14 @@ public:
   /// The settings of SlicerAstro shown in the window of a widget (the main
   /// window: in place of its views); the page
   Q_INVOKABLE qSlicerAstroPage* showSettings(QWidget* widget = nullptr);
+  /// The page to open data from the disk (see qSlicerAstroOpenPage)
+  Q_INVOKABLE qSlicerAstroPage* showOpen(QWidget* widget = nullptr);
+  /// Load files as the page does (packages unpacked, the data first, the
+  /// catalogues last); the IDs of the nodes loaded. When some files fail,
+  /// the page shows what failed.
+  Q_INVOKABLE QStringList openFiles(const QStringList& paths);
+  /// Show what could not be loaded (on the page to open data)
+  Q_INVOKABLE void showProblems(const QStringList& messages);
 
 signals:
   /// A page of the main window is shown or closed (for the owner)
@@ -60,8 +68,12 @@ signals:
 
 protected:
   explicit qSlicerAstroPageHost(QObject* parent = nullptr);
+  /// Files dropped on the main window (while active) are opened as the page
+  /// opens them (instead of the Add data dialog of Slicer)
+  bool eventFilter(QObject* watched, QEvent* event) override;
   friend class qSlicerAstroPage;
   bool Active{false};
+  QPointer<QWidget> DropTarget;
   QPointer<qSlicerAstroPage> Current;
 };
 

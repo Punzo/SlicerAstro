@@ -145,6 +145,12 @@ class AstroSoFiACatalogFileReader:
             referenceNode = None
             if "referenceNodeID" in properties:
                 referenceNode = slicer.mrmlScene.GetNodeByID(properties["referenceNodeID"])
+            elif logic.findReferenceNode(properties["fileName"]) is None:
+                # chosen together with its data cube or mask and read before
+                # them (e.g. dropped files): placed once they are loaded
+                AstroSoFiACatalogLogic.loadWhenDataLoaded(properties["fileName"])
+                self.parent.loadedNodes = []
+                return True
             tableNode, pointListNode = logic.loadCatalog(properties["fileName"], referenceNode)
         except Exception as e:
             import logging
@@ -200,7 +206,7 @@ SPECTRAL_COLUMNS = (
 
 class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
     CATALOG_SUFFIX = re.compile(r"_cat\.(txt|xml|ascii)$", re.IGNORECASE)
-    MASK_SUFFIX = re.compile(r"_mask(-2d|-raw)?\.fits(\.gz)?$", re.IGNORECASE)
+    MASK_SUFFIX = re.compile(r"_mask(-2d|-raw)?\.(fits|fit|fts)(\.(gz|z|fz))?$", re.IGNORECASE)
 
     @staticmethod
     def isSoFiACatalog(filePath):
@@ -525,6 +531,68 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
             rowArray.InsertNextValue(row)
         return slicer.vtkSlicerAstroVolumeLogic.DeleteSources(tableNode, rowArray)
 
+    # catalogues waiting for their data cube or mask (see loadWhenDataLoaded)
+    pendingCatalogues = []
+    pendingObserver = None
+    pendingTimer = None
+    pendingStart = 0.0
+
+    @classmethod
+    def loadWhenDataLoaded(cls, catalogPath, wait=1500):
+        """Load a catalogue once its data cube or mask is loaded: the files
+        chosen together are read in any order (the catalogue may come first).
+        Retried when data are added to the scene; when nothing comes within a
+        few seconds, the catalogue fails with the message of loadCatalog."""
+        import time
+
+        if catalogPath not in cls.pendingCatalogues:
+            cls.pendingCatalogues.append(catalogPath)
+        if cls.pendingTimer is None:
+            cls.pendingTimer = qt.QTimer()
+            cls.pendingTimer.setSingleShot(True)
+            cls.pendingTimer.connect("timeout()", cls.loadPendingCatalogues)
+        if cls.pendingObserver is None:
+            cls.pendingStart = time.time()
+
+            def onNodeAdded(caller, event, node):
+                if node and (node.IsA("vtkMRMLAstroVolumeNode") or node.IsA("vtkMRMLSegmentationNode")):
+                    cls.pendingTimer.start(300)
+
+            onNodeAdded.CallDataType = vtk.VTK_OBJECT
+
+            cls.pendingObserver = (slicer.mrmlScene,
+                                   slicer.mrmlScene.AddObserver(slicer.vtkMRMLScene.NodeAddedEvent, onNodeAdded))
+        cls.pendingTimer.start(wait)
+
+    @classmethod
+    def loadPendingCatalogues(cls):
+        import logging
+        import time
+
+        logic = cls()
+        waiting = []
+        for path in cls.pendingCatalogues:
+            referenceNode = logic.findReferenceNode(path)
+            if referenceNode is not None and referenceNode.IsA("vtkMRMLVolumeNode") and \
+                    referenceNode.GetImageData() is None and time.time() - cls.pendingStart < 120:
+                # the data cube is being read
+                waiting.append(path)
+                continue
+            try:
+                logic.loadCatalog(path, referenceNode)
+            except Exception as e:
+                logging.error(f"Failed to load the SoFiA catalogue {path}: {e}")
+                host = slicer.app.property("SlicerAstroPageHost")
+                if host is not None and not slicer.app.testingEnabled():
+                    host.showProblems([str(e)])
+        cls.pendingCatalogues = waiting
+        if waiting:
+            cls.pendingTimer.start(300)
+        elif cls.pendingObserver is not None:
+            scene, tag = cls.pendingObserver
+            scene.RemoveObserver(tag)
+            cls.pendingObserver = None
+
     def loadCatalog(self, catalogPath, referenceNode=None):
         """Load a SoFiA catalogue: table with all the columns, and point list of the sources.
 
@@ -611,6 +679,8 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         self.test_ModuleWidget()
         self.setUp()
         self.test_CelestialCatalogues()
+        self.setUp()
+        self.test_OpenTogether()
 
     def writeMask(self, path, cube=False):
         import numpy as np
@@ -683,8 +753,15 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         self.assertEqual(ioManager.fileType(textPath), "SoFiACatalogFile")
         self.assertEqual(ioManager.fileType(xmlPath), "SoFiACatalogFile")
 
-        # Without cube or mask: a clear error
-        self.assertFalse(slicer.app.ioManager().loadFile(textPath))
+        # Without cube or mask: the catalogue waits for its data (loaded
+        # together, in any order), then a clear error, nothing added
+        tables = slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode")
+        self.assertTrue(slicer.app.ioManager().loadFile(textPath))
+        self.assertEqual(AstroSoFiACatalogLogic.pendingCatalogues, [textPath])
+        AstroSoFiACatalogLogic.loadPendingCatalogues()
+        self.assertEqual(AstroSoFiACatalogLogic.pendingCatalogues, [])
+        self.assertIsNone(AstroSoFiACatalogLogic.pendingObserver)
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), tables)
 
         maskNode = slicer.util.loadSegmentation(maskPath)
         self.assertIsNotNone(maskNode)
@@ -868,4 +945,105 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
             logic.loadCatalog(csvPath)
         self.assertIn("Load the data cube of the catalogue", str(context.exception))
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), tables)
+        self.delayDisplay("Test passed")
+
+    def test_OpenTogether(self):
+        """The page to open data: the kinds of the files, the catalogue chosen
+        with its data cube and mask loaded last (placed on its mask), tar
+        packages and .bz2 files unpacked; a catalogue read before its data by
+        Slicer (e.g. dropped files) placed once they are loaded."""
+        import bz2
+        import shutil
+        import tarfile
+
+        folder = os.path.join(self.directory, "together")
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        cubePath = os.path.join(folder, "test.fits")
+        maskPath = os.path.join(folder, "test_mask.fits")
+        textPath = os.path.join(folder, "test_cat.txt")
+        self.writeMask(cubePath, cube=True)
+        self.writeMask(maskPath)
+        self.writeTextCatalog(textPath)
+
+        host = slicer.app.property("SlicerAstroPageHost")
+        page = host.showOpen(slicer.util.mainWindow())
+        self.assertIsNotNone(page)
+        for name, kind in (("a.fits", "data"), ("a.FIT", "data"), ("a.fts.gz", "data"), ("a.fits.Z", "data"),
+                           ("a.fits.fz", "data"), ("a_mask.fits", "mask"), ("a_cat.txt", "catalogue"),
+                           ("a_cat.xml", "catalogue"), ("a.tar", "package"), ("a.tgz", "package"),
+                           ("a.fits.bz2", "compressed"), ("a.png", "picture"), ("a.JPG", "picture"),
+                           ("a.mrb", "scene"), ("notes.txt", ""), ("a.html", "")):
+            self.assertEqual(page.kindOf(name), kind, name)
+        page.setDirectory(folder)
+        self.assertEqual(page.directory(), folder)
+        self.assertEqual(sorted(os.path.basename(path) for path in page.listedFiles()),
+                         ["test.fits", "test_cat.txt", "test_mask.fits"])
+
+        # the catalogue first in the choice: loaded last, on its mask
+        ids = page.openFiles([textPath, maskPath, cubePath])
+        self.assertEqual(page.lastMessage(), "")
+        self.assertFalse(page.isVisible())
+        tableNode = slicer.util.getNode("test_catalogue")
+        self.assertIn(tableNode.GetID(), ids)
+        maskNode = slicer.mrmlScene.GetNodeByID(tableNode.GetAttribute("SlicerAstro.SoFiAReference"))
+        self.assertTrue(maskNode.IsA("vtkMRMLSegmentationNode"))
+        self.checkSources(slicer.util.getNode(tableNode.GetAttribute("SlicerAstro.SoFiASources")), maskNode)
+        activeID = slicer.app.applicationLogic().GetSelectionNode().GetActiveVolumeID()
+        self.assertTrue(slicer.mrmlScene.GetNodeByID(activeID).IsA("vtkMRMLAstroVolumeNode"))
+
+        # a tar package: unpacked next to it, its files opened (not its notes)
+        slicer.mrmlScene.Clear(0)
+        packagePath = os.path.join(self.directory, "package.tar.gz")
+        notesPath = os.path.join(folder, "README.txt")
+        with open(notesPath, "w") as f:
+            f.write("notes\n")
+        with tarfile.open(packagePath, "w:gz") as archive:
+            for path in (cubePath, maskPath, textPath, notesPath):
+                archive.add(path, arcname="data/" + os.path.basename(path))
+        ids = host.openFiles([packagePath])
+        self.assertTrue(os.path.isfile(os.path.join(self.directory, "package_files", "data", "test.fits")))
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), 1)
+        # (the mask, and the contours of the cube)
+        self.assertEqual([node.GetName() for node in slicer.util.getNodesByClass("vtkMRMLSegmentationNode")
+                          if node.GetStorageNode()], ["test_mask"])
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), 1)
+
+        # a .bz2 file: decompressed next to it; another file with its name is kept
+        slicer.mrmlScene.Clear(0)
+        compressedFolder = os.path.join(self.directory, "compressed")
+        shutil.rmtree(compressedFolder, ignore_errors=True)
+        os.makedirs(compressedFolder)
+        compressedPath = os.path.join(compressedFolder, "test.fits.bz2")
+        with open(cubePath, "rb") as source, bz2.open(compressedPath, "wb") as output:
+            output.write(source.read())
+        ids = host.openFiles([compressedPath])
+        self.assertEqual(len(ids), 1)
+        volumeNode = slicer.mrmlScene.GetNodeByID(ids[0])
+        self.assertTrue(volumeNode.IsA("vtkMRMLAstroVolumeNode"))
+        self.assertEqual(volumeNode.GetImageData().GetDimensions(), (20, 16, 12))
+        self.assertTrue(os.path.isfile(os.path.join(compressedFolder, "test.fits")))
+
+        # not readable: what failed on the page (not a dialog)
+        slicer.mrmlScene.Clear(0)
+        brokenPath = os.path.join(folder, "broken.fits")
+        with open(brokenPath, "w") as f:
+            f.write("not a FITS file")
+        page = host.showOpen(slicer.util.mainWindow())
+        page.setDirectory(folder)
+        page.openFiles([brokenPath])
+        self.assertIn("broken.fits", page.lastMessage())
+        self.assertTrue(page.isVisible())
+        page.closePage()
+
+        # read by Slicer in any order: the catalogue placed once its mask is loaded
+        slicer.mrmlScene.Clear(0)
+        slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(None)
+        self.assertTrue(slicer.app.ioManager().loadFile(textPath))
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), 0)
+        maskNode = slicer.util.loadSegmentation(maskPath)
+        AstroSoFiACatalogLogic.loadPendingCatalogues()
+        tableNode = slicer.util.getNode("test_catalogue")
+        self.assertEqual(tableNode.GetAttribute("SlicerAstro.SoFiAReference"), maskNode.GetID())
+        self.assertIsNone(AstroSoFiACatalogLogic.pendingObserver)
         self.delayDisplay("Test passed")

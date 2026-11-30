@@ -53,6 +53,11 @@ def iconButton(iconName, toolTip, role="toolbar", checkable=False, parent=None, 
     return button
 
 
+def showOpen():
+    """Open data from the disk: a page in place of the views."""
+    return slicer.app.property("SlicerAstroPageHost").showOpen(slicer.util.mainWindow())
+
+
 class ColorFunctionDrag:
     """The colour-function tool in the 3D views: a left drag moves the 3D
     colour function of the rendered cube along the data values (left-right,
@@ -437,9 +442,9 @@ class DatasetDrawer(qt.QFrame):
         titleRow.addStretch(1)
         openButton = qt.QPushButton("Open")
         openButton.setObjectName("OpenDataButton")
-        openButton.toolTip = "Open data: FITS cubes and images, masks, catalogues, scenes."
+        openButton.toolTip = "Open data: FITS cubes and images, masks, SoFiA catalogues, packages, scenes."
         openButton.setIcon(theme().icon("folder", "text"))
-        openButton.connect("clicked()", slicer.util.openAddDataDialog)
+        openButton.connect("clicked()", showOpen)
         titleRow.addWidget(openButton)
         openPartButton = qt.QPushButton()
         openPartButton.setObjectName("OpenPartButton")

@@ -29,6 +29,8 @@
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
+class QFileIconProvider;
+
 class QLabel;
 class qSlicerAstroThemePrivate;
 
@@ -98,6 +100,9 @@ public:
   /// Icon of the SlicerAstro set (name of the SVG file without extension,
   /// e.g. "run", "module-moment-maps") drawn in the colour of a token
   Q_INVOKABLE QIcon icon(const QString& name, const QString& colorToken = QString("muted")) const;
+  /// Icons of the files and folders (lists of files, file dialogs): the
+  /// icons of the theme
+  QFileIconProvider* fileIconProvider() const;
   /// SVG of an icon with its stroke colour
   QByteArray iconSvg(const QString& name, const QColor& color) const;
 

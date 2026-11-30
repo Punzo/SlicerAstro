@@ -18,11 +18,16 @@
 
 // Qt includes
 #include <QApplication>
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QEvent>
+#include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMimeData>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
@@ -31,6 +36,7 @@
 #include <qSlicerApplication.h>
 
 // SlicerAstro includes
+#include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPage.h"
 #include "qSlicerAstroSettingsPage.h"
 #include "qSlicerAstroTheme.h"
@@ -67,6 +73,101 @@ bool qSlicerAstroPageHost::isActive() const
 void qSlicerAstroPageHost::setActive(bool active)
 {
   this->Active = active;
+  qSlicerApplication* app = qSlicerApplication::application();
+  QWidget* window = app ? app->mainWindow() : nullptr;
+  if (!this->DropTarget.isNull())
+    {
+    this->DropTarget->removeEventFilter(this);
+    this->DropTarget = nullptr;
+    }
+  if (active && window)
+    {
+    this->DropTarget = window;
+    window->installEventFilter(this);
+    }
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroPageHost::eventFilter(QObject* watched, QEvent* event)
+{
+  if (watched != this->DropTarget || (event->type() != QEvent::DragEnter && event->type() != QEvent::Drop))
+    {
+    return QObject::eventFilter(watched, event);
+    }
+  QDropEvent* drop = static_cast<QDropEvent*>(event);
+  QStringList paths;
+  const QList<QUrl> urls = drop->mimeData() ? drop->mimeData()->urls() : QList<QUrl>();
+  for (const QUrl& url : urls)
+    {
+    if (url.isLocalFile())
+      {
+      paths << url.toLocalFile();
+      }
+    }
+  if (paths.isEmpty())
+    {
+    return QObject::eventFilter(watched, event);
+    }
+  drop->acceptProposedAction();
+  if (event->type() == QEvent::Drop)
+    {
+    // a folder: its files that SlicerAstro opens
+    QStringList files;
+    for (const QString& path : paths)
+      {
+      if (!QFileInfo(path).isDir())
+        {
+        files << path;
+        continue;
+        }
+      const QFileInfoList entries = QDir(path).entryInfoList(QDir::Files, QDir::Name | QDir::IgnoreCase);
+      for (const QFileInfo& entry : entries)
+        {
+        if (!qSlicerAstroOpenPage::fileKind(entry.absoluteFilePath()).isEmpty())
+          {
+          files << entry.absoluteFilePath();
+          }
+        }
+      }
+    this->openFiles(files);
+    }
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroPage* qSlicerAstroPageHost::showOpen(QWidget* widget)
+{
+  return qSlicerAstroOpenPage::showOpen(widget);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroPageHost::showProblems(const QStringList& messages)
+{
+  qSlicerAstroOpenPage* page = qSlicerAstroOpenPage::showOpen();
+  if (page)
+    {
+    page->showProblems(messages, false);
+    }
+}
+
+//-----------------------------------------------------------------------------
+QStringList qSlicerAstroPageHost::openFiles(const QStringList& paths)
+{
+  QStringList messages;
+  const QStringList ids = qSlicerAstroOpenPage::loadFiles(paths, &messages);
+  if (!messages.isEmpty())
+    {
+    qSlicerAstroOpenPage* page = qSlicerAstroOpenPage::showOpen();
+    if (page)
+      {
+      if (!paths.isEmpty())
+        {
+        page->setDirectory(QFileInfo(paths.first()).absolutePath());
+        }
+      page->showProblems(messages, !ids.isEmpty());
+      }
+    }
+  return ids;
 }
 
 //-----------------------------------------------------------------------------

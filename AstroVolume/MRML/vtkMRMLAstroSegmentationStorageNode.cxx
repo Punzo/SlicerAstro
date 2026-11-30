@@ -239,6 +239,10 @@ void vtkMRMLAstroSegmentationStorageNode::InitializeSupportedReadFileTypes()
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fts.gz)");
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fits.fz)");
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fz)");
+  // compressed with compress (read by cfitsio)
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fits.Z)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fit.Z)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fts.Z)");
 }
 
 //----------------------------------------------------------------------------

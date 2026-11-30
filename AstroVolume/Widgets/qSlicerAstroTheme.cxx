@@ -662,6 +662,18 @@ QByteArray qSlicerAstroTheme::iconSvg(const QString& name, const QColor& color) 
 }
 
 //-----------------------------------------------------------------------------
+QFileIconProvider* qSlicerAstroTheme::fileIconProvider() const
+{
+  Q_D(const qSlicerAstroTheme);
+  qSlicerAstroThemePrivate* p = const_cast<qSlicerAstroThemePrivate*>(d);
+  if (!p->FileIconProvider)
+    {
+    p->FileIconProvider.reset(new qSlicerAstroFileIconProvider(this));
+    }
+  return p->FileIconProvider.data();
+}
+
+//-----------------------------------------------------------------------------
 QIcon qSlicerAstroTheme::icon(const QString& name, const QString& colorToken) const
 {
   return QIcon(new qSlicerAstroIconEngine(name, colorToken.isEmpty() ? QString("muted") : colorToken));
