@@ -29,8 +29,10 @@ panel of the AstroVO module, *Open the sky browser*).
 
 The archives are asked in parallel (*Parallel queries* in the settings); the
 results come in as they answer. Under the title of the search each archive
-shows its number of results (`+`: more than the 1000 kept), or why it
-failed. *Stop* ends the queries of the search shown.
+is a chip with its number of results in a badge (green; orange: nothing
+found; `+`: more than the 1000 kept), or why it failed. Click a chip to hide
+or show the results of that archive. *Stop* ends the queries of the search
+shown.
 
 The searches stay in the list on the left (right click: search again,
 remove).
@@ -52,9 +54,12 @@ auxiliary files, packages, cutout services.
   first: a cutout is often much smaller.
 - **Cutout**: when the archive has a cutout service
   ([SODA](https://www.ivoa.net/documents/SODA/)), only the part of the data
-  in a circle on the sky (and in a spectral range) is downloaded.
+  in a circle on the sky (and in a spectral range) is downloaded. The card
+  is shown when the data are the product chosen (a preview or a thumbnail
+  cannot be cut).
 - **Import into the scene when downloaded**: FITS data are loaded as
-  datasets. Their nodes keep the provenance in the attributes
+  datasets, pictures (PNG, JPEG, ...) as 2D datasets (the brightness of
+  their colours, in pixel coordinates). Their nodes keep the provenance in the attributes
   `SlicerAstro.VO.DID` (publisher identifier), `SlicerAstro.VO.Service`,
   `SlicerAstro.VO.Collection`, `SlicerAstro.VO.URL`,
   `SlicerAstro.VO.Retrieved` and, for cutouts, `SlicerAstro.VO.Cutout`.
