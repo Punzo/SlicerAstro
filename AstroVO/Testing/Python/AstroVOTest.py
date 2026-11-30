@@ -1173,6 +1173,19 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertIn("BAND", soda[-1])
         self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 2)
 
+        # a picture of the archive: an AstroVolume (its 2D FITS image, the
+        # luminance of its colour), shown
+        browser.downloadProduct(products["#thumbnail"]["id"], True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        thumbnail = slicer.util.getNode("thumb")
+        self.assertTrue(thumbnail.IsA("vtkMRMLAstroVolumeNode"))
+        self.assertEqual(thumbnail.GetImageData().GetDimensions(), (32, 24, 1))
+        self.assertAlmostEqual(thumbnail.GetImageData().GetScalarComponentAsDouble(5, 5, 0, 0),
+                               0.2126 * 51. + 0.7152 * 102. + 0.0722 * 170., places=2)
+        self.assertEqual(thumbnail.GetAttribute("SlicerAstro.VO.Service"), "Fixture")
+        self.assertEqual(slicer.app.applicationLogic().GetSelectionNode().GetActiveVolumeID(), thumbnail.GetID())
+        self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 3)
+
         # a search with nothing found; the history
         empty = browser.search("190.7077 2.6878", 10., "image")
         self.assertTrue(self.wait(jobs, 60))

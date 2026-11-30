@@ -19,8 +19,11 @@
 ==============================================================================*/
 
 // Qt includes
+#include <QCryptographicHash>
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QSettings>
 
 // SlicerQt includes
@@ -30,6 +33,7 @@
 #include "qSlicerAstroTheme.h"
 #include <qSlicerApplication.h>
 #include <QMainWindow>
+#include <vtkAstroFitsio.h>
 #include <vtkFITSReader.h>
 #include <vtkNew.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
@@ -56,6 +60,10 @@
 #include <vtkCommand.h>
 #include <vtkSmartPointer.h>
 #include <vtkStringArray.h>
+
+// STD includes
+#include <limits>
+#include <vector>
 
 //-----------------------------------------------------------------------------
 class qSlicerAstroVolumeReaderPrivate
@@ -118,7 +126,122 @@ QStringList qSlicerAstroVolumeReader::extensions()const
     << "Volume (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z *.fits.bz2 *.fit.bz2 *.fts.bz2)"
     << "Image (*.fits *.fit *.fts *.fz)"
     << "Image (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z *.fits.bz2 *.fit.bz2 *.fts.bz2)"
+    << "Picture (*.png *.jpg *.jpeg *.gif *.tif *.tiff *.bmp)"
     << "All Files (*)";
+}
+
+//-----------------------------------------------------------------------------
+double qSlicerAstroVolumeReader::canLoadFileConfidence(const QString& file) const
+{
+  const double confidence = this->Superclass::canLoadFileConfidence(file);
+  // (Slicer's image reader stays the default of the pictures in Slicer)
+  return confidence > 0. && isPicture(file) ? 0.4 : confidence;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVolumeReader::isPicture(const QString& fileName)
+{
+  const QString lower = fileName.toLower();
+  for (const char* extension : {".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff", ".bmp"})
+    {
+    if (lower.endsWith(QLatin1String(extension)))
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVolumeReader::pictureToFITS(const QString& picture, QString* error)
+{
+  const QFileInfo info(picture);
+  QImage image(picture);
+  if (image.isNull())
+    {
+    if (error)
+      {
+      *error = tr("%1 is not a picture that can be read.").arg(info.fileName());
+      }
+    return QString();
+    }
+  // in the temporary folder: a folder per picture (two pictures of the same
+  // name in different folders do not share their FITS file)
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  const QString temporary = app ? app->temporaryPath() : QDir::tempPath();
+  const QString key = QString::fromLatin1(
+    QCryptographicHash::hash(info.absoluteFilePath().toUtf8(), QCryptographicHash::Sha1).toHex().left(12));
+  const QString folder = QDir(temporary).filePath(QString("SlicerAstroPictures/%1").arg(key));
+  if (!QDir().mkpath(folder))
+    {
+    if (error)
+      {
+      *error = tr("The folder %1 could not be created.").arg(folder);
+      }
+    return QString();
+    }
+  const QString fits = QDir(folder).filePath(info.completeBaseName() + ".fits");
+
+  // the values: grey, or the luminance of the colours (Rec. 709); the
+  // transparent pixels are blank (NaN)
+  const bool grey = image.allGray();
+  image = image.convertToFormat(QImage::Format_ARGB32);
+  const long width = image.width();
+  const long height = image.height();
+  std::vector<float> values(static_cast<size_t>(width) * static_cast<size_t>(height));
+  for (long y = 0; y < height; ++y)
+    {
+    // the first FITS row is the bottom of the picture
+    const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(static_cast<int>(height - 1 - y)));
+    float* row = values.data() + y * width;
+    for (long x = 0; x < width; ++x)
+      {
+      const QRgb pixel = line[x];
+      if (qAlpha(pixel) == 0)
+        {
+        row[x] = std::numeric_limits<float>::quiet_NaN();
+        }
+      else if (grey)
+        {
+        row[x] = static_cast<float>(qRed(pixel));
+        }
+      else
+        {
+        row[x] = static_cast<float>(0.2126 * qRed(pixel) + 0.7152 * qGreen(pixel) + 0.0722 * qBlue(pixel));
+        }
+      }
+    }
+
+  int status = 0;
+  fitsfile* file = nullptr;
+  // ("!": an earlier FITS file of the picture is replaced)
+  const QByteArray name = QString("!" + fits).toLocal8Bit();
+  long axes[2] = {width, height};
+  fits_create_file(&file, name.constData(), &status);
+  fits_create_img(file, FLOAT_IMG, 2, axes, &status);
+  const QByteArray object = info.completeBaseName().left(68).toUtf8();
+  fits_write_key_str(file, "OBJECT", object.constData(), "name of the picture", &status);
+  fits_write_key_str(file, "ORIGIN", "SlicerAstro", "picture converted to FITS", &status);
+  const QByteArray history = QString("Picture %1%2").arg(info.fileName())
+    .arg(grey ? QString() : QString(" (the luminance of its colours)")).left(70).toUtf8();
+  fits_write_history(file, history.constData(), &status);
+  fits_write_img(file, TFLOAT, 1, static_cast<LONGLONG>(values.size()), values.data(), &status);
+  int closeStatus = 0;
+  if (file)
+    {
+    fits_close_file(file, &closeStatus);
+    }
+  if (status || closeStatus)
+    {
+    char text[FLEN_STATUS] = {0};
+    fits_get_errstatus(status ? status : closeStatus, text);
+    if (error)
+      {
+      *error = tr("The FITS image of %1 could not be written: %2.").arg(info.fileName()).arg(QString::fromLatin1(text));
+      }
+    return QString();
+    }
+  return fits;
 }
 
 //-----------------------------------------------------------------------------
@@ -149,6 +272,21 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
   QString fileName = properties["fileName"].toString();
 
   QString name = QFileInfo(fileName).baseName();
+  // a picture: its 2D FITS image
+  const bool picture = isPicture(fileName);
+  if (picture)
+    {
+    QString error;
+    const QString fits = pictureToFITS(fileName, &error);
+    if (fits.isEmpty())
+      {
+      qWarning() << Q_FUNC_INFO << error;
+      this->userMessages()->AddMessage(vtkCommand::ErrorEvent, error.toStdString());
+      return false;
+      }
+    name = QFileInfo(fileName).completeBaseName();
+    fileName = fits;
+    }
 
   if (properties.contains("name"))
     {
@@ -249,6 +387,11 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
     options,
     fileList.GetPointer());
   vtkMRMLAstroVolumeStorageNode::ClearNextReadOptions();
+  if (node && picture)
+    {
+    // its FITS image is a temporary file: the data are saved with the scene
+    node->StorableModified();
+    }
   if (node)
     {
     // the first free name (the scene's own numbering never restarts: data

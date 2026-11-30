@@ -57,7 +57,20 @@ public:
   /// Define and return the I/O options widget
   virtual qSlicerIOOptions* options()const;
 
+  /// Pictures (PNG, JPEG, ...) are read too, but below the image reader of
+  /// Slicer: SlicerAstro chooses this reader for them (open page, VO)
+  double canLoadFileConfidence(const QString& file) const override;
+
+  /// Pictures (PNG, JPEG, GIF, TIFF, BMP) are loaded as AstroVolumes: a 2D
+  /// FITS image (float, the luminance of the colours; transparent: blank)
+  /// written in the temporary folder, then read as the FITS files
   virtual bool load(const IOProperties& properties);
+
+  /// A picture file name (by its extension)
+  static bool isPicture(const QString& fileName);
+  /// The 2D FITS image of a picture (the file written, empty: the picture
+  /// could not be read or the FITS file written; error: why)
+  static QString pictureToFITS(const QString& picture, QString* error = nullptr);
 protected:
   QScopedPointer<qSlicerAstroVolumeReaderPrivate> d_ptr;
 

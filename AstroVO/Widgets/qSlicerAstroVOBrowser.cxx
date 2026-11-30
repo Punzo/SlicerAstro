@@ -298,7 +298,7 @@ QString ProductName(const QString& url)
   return name.section('/', -1);
 }
 
-/// Pictures (imported as images of the scene)
+/// Pictures (imported as AstroVolumes: their 2D FITS images)
 bool IsImageName(const QString& name)
 {
   const QString lower = name.toLower();
@@ -4674,12 +4674,8 @@ QStringList qSlicerAstroVOBrowser::importFile(int fileId)
     }
   properties.insert("name", name);
   vtkNew<vtkCollection> loaded;
-  if (image)
-    {
-    // a picture (preview of the archive): an image of the scene
-    properties.insert("singleFile", true);
-    }
-  if (!app->coreIOManager()->loadNodes(image ? "VolumeFile" : "AstroVolumeFile", properties, loaded.GetPointer()))
+  // (a picture, preview of the archive: an AstroVolume too, its 2D FITS image)
+  if (!app->coreIOManager()->loadNodes("AstroVolumeFile", properties, loaded.GetPointer()))
     {
     d->DetailsMessage->showMessage("error", tr("%1 could not be loaded (see the error log).")
                                               .arg(QFileInfo(path).fileName()));

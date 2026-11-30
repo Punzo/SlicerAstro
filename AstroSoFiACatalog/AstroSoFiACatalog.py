@@ -1038,6 +1038,48 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
             if node.GetNodeReference(slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole())
             is volumeNode])
 
+        # pictures: AstroVolumes (2D FITS images: grey, or the luminance of
+        # the colours; transparent pixels blank), the top row at the top
+        slicer.mrmlScene.Clear(0)
+        pictureFolder = os.path.join(self.directory, "pictures")
+        shutil.rmtree(pictureFolder, ignore_errors=True)
+        os.makedirs(pictureFolder)
+        picture = qt.QImage(4, 3, qt.QImage.Format_ARGB32)
+        picture.fill(qt.QColor(0, 0, 255))
+        picture.setPixelColor(0, 0, qt.QColor(255, 0, 0))
+        picture.setPixelColor(3, 2, qt.QColor(0, 0, 0, 0))
+        pngPath = os.path.join(pictureFolder, "sky.png")
+        self.assertTrue(picture.save(pngPath))
+        greyPicture = qt.QImage(5, 2, qt.QImage.Format_RGB32)
+        greyPicture.fill(qt.QColor(100, 100, 100))
+        jpegPath = os.path.join(pictureFolder, "grey.JPG")
+        self.assertTrue(greyPicture.save(jpegPath, "JPEG", 100))
+        ids = host.openFiles([pngPath, jpegPath])
+        self.assertEqual(len(ids), 2)
+        skyNode = slicer.util.getNode("sky")
+        self.assertTrue(skyNode.IsA("vtkMRMLAstroVolumeNode"))
+        self.assertEqual(skyNode.GetImageData().GetDimensions(), (4, 3, 1))
+        self.assertEqual(skyNode.GetAttribute("SlicerAstro.NAXIS"), "2")
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        def voxels(node):
+            dimensions = node.GetImageData().GetDimensions()
+            return vtk_to_numpy(node.GetImageData().GetPointData().GetScalars()).reshape(
+                dimensions[2], dimensions[1], dimensions[0])
+
+        values = voxels(skyNode)
+        self.assertAlmostEqual(float(values[0, 2, 0]), 0.2126 * 255., places=2)
+        self.assertAlmostEqual(float(values[0, 0, 1]), 0.0722 * 255., places=2)
+        self.assertTrue(math.isnan(float(values[0, 0, 3])))
+        self.assertTrue(skyNode.GetModifiedSinceRead())
+        greyNode = slicer.util.getNode("grey")
+        self.assertTrue(greyNode.IsA("vtkMRMLAstroVolumeNode"))
+        self.assertEqual(greyNode.GetImageData().GetDimensions(), (5, 2, 1))
+        self.assertAlmostEqual(float(voxels(greyNode).mean()), 100., delta=1.)
+        # (nothing written next to the pictures)
+        self.assertEqual(sorted(os.listdir(pictureFolder)), ["grey.JPG", "sky.png"])
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLScalarVolumeNode"), 2)
+
         # not readable: what failed on the page (not a dialog)
         slicer.mrmlScene.Clear(0)
         brokenPath = os.path.join(folder, "broken.fits")

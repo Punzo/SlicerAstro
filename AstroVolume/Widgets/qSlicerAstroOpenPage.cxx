@@ -665,7 +665,9 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
   QList<QPair<int, QPair<QString, QString>>> ordered;
   for (const QString& file : files)
     {
-    const qSlicerIO::IOFileType type = app->coreIOManager()->fileType(file);
+    // (pictures: AstroVolumes, not the images of Slicer)
+    const qSlicerIO::IOFileType type =
+      fileKind(file) == "picture" ? QString("AstroVolumeFile") : app->coreIOManager()->fileType(file);
     if (type.isEmpty() || type == "NoFile")
       {
       if (messages && !fileKind(file).isEmpty())
