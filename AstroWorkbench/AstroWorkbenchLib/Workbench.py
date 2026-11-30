@@ -367,8 +367,8 @@ class Rail(qt.QFrame):
             layout.addWidget(button, 0, qt.Qt.AlignHCenter)
             self.buttons[name] = button
             button.connect("clicked()", lambda n=name: self.workbench.showDrawerPage(n))
-        # the sky browser (Virtual Observatory): a window of its own, not a
-        # page of the drawer
+        # the sky browser (Virtual Observatory): a page in place of the views,
+        # as the home page
         self.skyButton = qt.QToolButton()
         self.skyButton.setProperty("astroRole", "rail")
         self.skyButton.setObjectName("Rail_sky")
@@ -376,10 +376,13 @@ class Rail(qt.QFrame):
         self.skyButton.setIcon(theme().icon("globe", "muted"))
         self.skyButton.setIconSize(qt.QSize(20, 20))
         self.skyButton.text = "Sky"
-        self.skyButton.toolTip = ("Sky search: data of the Virtual Observatory archives (CADC, CASDA, ALMA, ESO, ...) "
-                                  "by object or position, in the sky browser (its own window).")
+        self.skyButton.toolTip = ("Sky search: data of the Virtual Observatory archives (CADC, CASDA, ALMA, ESO, "
+                                  "survey cubes of the CDS, ...) by object or position. Data or Scenes: back to "
+                                  "the views.")
+        self.skyButton.checkable = True
         self.skyButton.enabled = hasattr(slicer.modules, "astrovo")
-        self.skyButton.connect("clicked()", lambda: slicer.modules.astrovo.showBrowser())
+        self.group.addButton(self.skyButton)
+        self.skyButton.connect("clicked()", lambda: self.workbench.setPage("sky"))
         layout.addWidget(self.skyButton, 0, qt.Qt.AlignHCenter)
         self.buttons["sky"] = self.skyButton
         self.buttons["data"].checked = True
@@ -798,7 +801,10 @@ class Workbench:
         self.colorFunctionDrag = ColorFunctionDrag(self)
         self.activeViewKey = "Red"
         self.home = None
-        self.homeShown = None
+        self.sky = None
+        # the page in place of the views: home, sky or None (the views); ""
+        # before the first one
+        self.page = ""
         self.datasetCount = 0
 
     # ------------------------------------------------------------------
@@ -1349,6 +1355,13 @@ class Workbench:
         self.home.setOverlayTarget(mainWindow.centralWidget())
         self.home.connect("dataLoaded()", lambda: self.setHomeVisible(False))
         self.home.connect("scenesRequested()", self.openScenes)
+        # the sky browser (AstroVO) in the same place: a page of the rail
+        if hasattr(slicer.modules, "astrovo"):
+            self.sky = slicer.modules.astrovo.browser()
+            self.sky.setOverlayTarget(mainWindow.centralWidget())
+            # (slicer.modules.astrovo.showBrowser(), the Sky card of the home
+            # page) shows the page
+            self.sky.connect("showRequested()", self.onSkyRequested)
         self.datasetCount = len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"))
         self.setHomeVisible(self.datasetCount == 0)
 
@@ -1398,51 +1411,66 @@ class Workbench:
         self.refresh()
         self.arrangeViews()
 
-    def setHomeVisible(self, visible):
-        """The home page (welcome dashboard) in place of the views, without
-        the Datasets drawer, the inspector and the scrubber (the rail stays);
-        hidden: the views and the panels back."""
-        if self.home is None or self.homeShown == visible:
+    def setPage(self, page):
+        """A page in place of the views: "home" (the welcome dashboard) or
+        "sky" (the sky browser), without the Datasets drawer, the inspector
+        and the scrubber (the rail stays); None: the views and the panels
+        back."""
+        if (page == "home" and self.home is None) or (page == "sky" and self.sky is None) or self.page == page:
             return
-        self.homeShown = visible
+        self.page = page
+        shown = page is not None
         mainWindow = slicer.util.mainWindow()
-        self.drawer.visible = not visible
-        self.leftPanel.setMinimumWidth(60 if visible else 360)
+        self.drawer.visible = not shown
+        self.leftPanel.setMinimumWidth(60 if shown else 360)
         for name in ("WorkbenchInspector", "WorkbenchScrubber"):
             dock = mainWindow.findChild("QDockWidget", name)
             if dock is not None:
-                dock.visible = not visible
+                dock.visible = not shown
         left = mainWindow.findChild("QDockWidget", "WorkbenchDatasets")
         if left is not None:
-            # only the rail on the home page (the dock keeps its width otherwise)
-            left.setMaximumWidth(60 if visible else 16777215)
-            self.leftPanel.setMaximumWidth(60 if visible else 16777215)
+            # only the rail on a page (the dock keeps its width otherwise)
+            left.setMaximumWidth(60 if shown else 16777215)
+            self.leftPanel.setMaximumWidth(60 if shown else 16777215)
             # the dock geometry is applied again (it may keep its width)
             left.hide()
             left.show()
             mainWindow.layout().invalidate()
-            mainWindow.resizeDocks([left], [60 if visible else 360], qt.Qt.Horizontal)
-        # shown over the views (raised by the widget)
-        self.home.visible = visible
-        if visible and (getattr(self, "tool", None) in self.PLACE_CLASSES or
-                        getattr(self, "tool", None) == "colorFunction"):
+            mainWindow.resizeDocks([left], [60 if shown else 360], qt.Qt.Horizontal)
+        # shown over the views (raised by the widgets)
+        if self.home is not None:
+            self.home.visible = page == "home"
+        if self.sky is not None:
+            if page == "sky":
+                self.sky.showBrowser()
+            else:
+                self.sky.hide()
+        if shown and (getattr(self, "tool", None) in self.PLACE_CLASSES or
+                      getattr(self, "tool", None) == "colorFunction"):
             # no placement or colour-function drag left active on the views
             self.setInteraction("navigate")
-        self.header.setViewToolsEnabled(not visible)
-        button = self.rail.buttons["home" if visible else "data"]
-        if visible or self.rail.homeButton.checked:
+        self.header.setViewToolsEnabled(not shown)
+        button = self.rail.buttons[page or "data"]
+        if shown or self.rail.homeButton.checked or self.rail.skyButton.checked:
             button.checked = True
-        if not visible:
+        if not shown:
             self.drawer.showPage("scenes" if self.rail.buttons["scenes"].checked else "data")
+
+    def setHomeVisible(self, visible):
+        """The home page in place of the views; hidden: the views."""
+        self.setPage("home" if visible else None)
+
+    def onSkyRequested(self):
+        self.setPage("sky")
 
     def showDrawerPage(self, name):
         """A page of the Datasets drawer (Data, Scenes), with the views."""
-        self.setHomeVisible(False)
+        self.setPage(None)
         self.rail.buttons[name].checked = True
         self.drawer.showPage(name)
 
     def isHomeVisible(self):
-        return self.home is not None and bool(self.homeShown)
+        return self.home is not None and self.page == "home"
 
     def openScenes(self):
         self.showDrawerPage("scenes")
@@ -1491,11 +1519,11 @@ class Workbench:
     def refresh(self):
         if not self.active:
             return
-        # new data (loaded or made by a script) while the home page is shown:
-        # the views
+        # new data (loaded, imported from the sky browser or made by a script)
+        # while a page is shown: the views
         count = len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"))
-        if count > self.datasetCount and self.isHomeVisible():
-            self.setHomeVisible(False)
+        if count > self.datasetCount and self.page:
+            self.setPage(None)
         self.datasetCount = count
         volume = self.activeVolume()
         self.drawer.refresh()
@@ -1583,7 +1611,12 @@ class Workbench:
             self.home.setParent(None)
             self.home.delete()
             self.home = None
-            self.homeShown = None
+        if self.sky is not None:
+            # a window of its own again
+            self.sky.disconnect("showRequested()", self.onSkyRequested)
+            self.sky.setOverlayTarget(None)
+            self.sky = None
+        self.page = ""
         self.header.cleanup()
         self.scrubberBar.cleanup()
         self.statusBar.cleanup()

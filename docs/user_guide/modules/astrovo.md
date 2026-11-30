@@ -6,9 +6,11 @@ cubes, images and spectra of the
 found, retrieved and imported into the scene. The searches run in the
 background: the work goes on in the views meanwhile.
 
-The sky browser is a window of its own. It opens from the *Sky* entry of the
-AstroWorkbench rail, the *Search the sky* card of the home page, or the panel
-of the AstroVO module (*Open the sky browser*).
+In the AstroWorkbench the sky browser is a page in place of the views, as
+the home page: the *Sky* entry of the rail or the *Search the sky* card of
+the home page; *Data* or *Scenes* bring the views back (and so does data
+imported from it). Outside the AstroWorkbench it is a window of its own (the
+panel of the AstroVO module, *Open the sky browser*).
 
 ## Searching
 

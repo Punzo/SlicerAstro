@@ -1383,6 +1383,8 @@ public:
   QSet<int> ProductsRequested;
   /// The VO folder of the settings when the database was last opened from them
   QString SettingsDirectory;
+  /// the widget the browser is shown in (nullptr: a window of its own)
+  QPointer<QWidget> OverlayTarget;
   QTimer* ResultsTimer{nullptr};
   QTimer* SearchesTimer{nullptr};
 
@@ -4138,6 +4140,19 @@ void qSlicerAstroVOBrowser::showBrowser()
     this->openDatabase();
     }
   d->Jobs->setMaximumWorkers(qSlicerAstroSettingsDialog::voWorkers());
+  if (d->OverlayTarget)
+    {
+    // a page of another widget: its owner shows it (once)
+    if (!this->isVisible())
+      {
+      emit this->showRequested();
+      }
+    this->setGeometry(d->OverlayTarget->rect());
+    this->show();
+    this->raise();
+    d->TargetEdit->setFocus();
+    return;
+    }
   this->show();
   this->raise();
   this->activateWindow();
@@ -4145,10 +4160,65 @@ void qSlicerAstroVOBrowser::showBrowser()
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowser::setOverlayTarget(QWidget* target)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  if (d->OverlayTarget == target)
+    {
+    return;
+    }
+  if (d->OverlayTarget)
+    {
+    d->OverlayTarget->removeEventFilter(this);
+    }
+  d->OverlayTarget = target;
+  if (target)
+    {
+    // a child over the target, opaque in the background colour of the theme
+    this->setParent(target, Qt::Widget);
+    this->setMinimumSize(0, 0);
+    this->setAutoFillBackground(true);
+    QPalette palette = this->palette();
+    palette.setColor(QPalette::Window, qSlicerAstroTheme::instance()->color("bg"));
+    this->setPalette(palette);
+    target->installEventFilter(this);
+    this->setGeometry(target->rect());
+    this->setVisible(false);
+    }
+  else
+    {
+    // a window of its own again (hidden)
+    this->setParent(nullptr, Qt::Window);
+    this->setMinimumSize(900, 560);
+    this->setAutoFillBackground(false);
+    this->setVisible(false);
+    }
+}
+
+//-----------------------------------------------------------------------------
+QWidget* qSlicerAstroVOBrowser::overlayTarget() const
+{
+  Q_D(const qSlicerAstroVOBrowser);
+  return d->OverlayTarget;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVOBrowser::eventFilter(QObject* watched, QEvent* event)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  if (watched == d->OverlayTarget && event->type() == QEvent::Resize)
+    {
+    this->setGeometry(d->OverlayTarget->rect());
+    }
+  return this->QWidget::eventFilter(watched, event);
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowser::closeEvent(QCloseEvent* event)
 {
-  // hidden: the jobs go on
-  if (KeepChoices())
+  Q_D(qSlicerAstroVOBrowser);
+  // hidden: the jobs go on (the geometry of the window, not of a page)
+  if (KeepChoices() && !d->OverlayTarget)
     {
     QSettings().setValue(GeometryKey, this->saveGeometry());
     }

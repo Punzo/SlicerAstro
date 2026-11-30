@@ -118,8 +118,15 @@ public:
   Q_INVOKABLE void setResultsView(const QString& view);
   Q_INVOKABLE QString resultsView() const;
 
+  /// The browser in another widget (the AstroWorkbench: the area of the
+  /// views, as its home page), over it with its size; nullptr: a window of
+  /// its own (the default).
+  Q_INVOKABLE void setOverlayTarget(QWidget* target);
+  Q_INVOKABLE QWidget* overlayTarget() const;
+
 public slots:
-  /// Show the window (raised) with the search field in focus
+  /// Show the window (raised) with the search field in focus; in another
+  /// widget (setOverlayTarget), showRequested() lets its owner show it.
   void showBrowser();
 
 signals:
@@ -129,9 +136,13 @@ signals:
   void searchFinished(int searchId);
   /// The archive answered a sign in (ok, or the reason)
   void signedIn(int serviceId, bool ok, const QString& message);
+  /// showBrowser() while the browser is in another widget: its owner shows
+  /// its page (e.g. the Sky page of the AstroWorkbench)
+  void showRequested();
 
 protected:
   void closeEvent(QCloseEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
   QScopedPointer<qSlicerAstroVOBrowserPrivate> d_ptr;
 
