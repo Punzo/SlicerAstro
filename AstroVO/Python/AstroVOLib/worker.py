@@ -50,6 +50,9 @@ SCHEMA_VERSION = 2
 USER_AGENT = "SlicerAstro-VO"
 HI_REST_WAVELENGTH = 0.21106114054160  # m
 SPEED_OF_LIGHT = 299792.458  # km/s
+# a service that does not answer at all is given up soon; one that answers
+# slowly has the time of the job
+CONNECT_TIMEOUT = 15
 # (the environment variable SLICERASTRO_VO_HIPS2FITS_URL replaces it: tests)
 HIPS2FITS_URL = "https://alasky.cds.unistra.fr/hips-image-services/hips2fits"
 SESAME_URL = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?"
@@ -140,7 +143,19 @@ class Context:
     def session(self):
         if self._session is None:
             import requests
-            self._session = requests.Session()
+
+            class Session(requests.Session):
+                """A session with a default timeout (connect, read): pyvo sends
+                its queries without one (run_sync passes its keywords to
+                the service)."""
+                timeout = (CONNECT_TIMEOUT, 60)
+
+                def request(self, *arguments, **keywords):
+                    if keywords.get("timeout") is None:
+                        keywords["timeout"] = self.timeout
+                    return requests.Session.request(self, *arguments, **keywords)
+
+            self._session = Session()
             self._session.headers["User-Agent"] = USER_AGENT
         return self._session
 
@@ -244,6 +259,8 @@ def friendlyError(error, timeout=None):
     except ImportError:
         requests = None
     if requests is not None:
+        if isinstance(error, requests.exceptions.ConnectTimeout):
+            return WorkerError("The service could not be reached (no answer: server down?).", "network")
         if isinstance(error, requests.exceptions.Timeout):
             return WorkerError(f"The service did not answer in {timeout or ''} s.".replace(" in  s", ""), "timeout")
         if isinstance(error, requests.exceptions.ConnectionError):
@@ -357,6 +374,7 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
     database.commit()
     send(id=context.requestId, event="progress", progress=5, message=f"Querying {serviceRow['name']}")
     started = time.monotonic()
+    context.session.timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
     tap = pyvo.dal.TAPService(serviceRow["url"], session=context.session)
     geometries = [serviceRow["geometry"]] if serviceRow["geometry"] else ["intersects", "contains"]
     table = None
@@ -367,7 +385,7 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
                 if serviceRow["mode"] == "async":
                     table = tap.run_async(adql, timeout=timeout)
                 else:
-                    table = tap.run_sync(adql, timeout=timeout)
+                    table = tap.run_sync(adql)
             except Exception as error:
                 if index + 1 < len(geometries) and geometryUnsupported(error):
                     continue
@@ -821,6 +839,8 @@ def packages():
 def handle(context, request):
     identifier = request.get("id")
     context.requestId = identifier
+    if context._session is not None:
+        context._session.timeout = (CONNECT_TIMEOUT, 60)
     action = ACTIONS.get(request.get("action"))
     if action is None:
         send(id=identifier, event="error", kind="input", message=f"Unknown action {request.get('action')}")

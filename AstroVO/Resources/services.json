@@ -61,11 +61,11 @@
   },
   {
     "name": "ASTRON",
-    "title": "ASTRON VO",
-    "url": "https://vo.astron.nl/tap",
-    "enabled": false,
+    "title": "ASTRON VO (Apertif, LOFAR)",
+    "url": "https://vo.astron.nl/__system__/tap/run/tap",
+    "enabled": true,
     "geometry": "intersects",
     "mode": "sync",
-    "note": "Apertif (WSRT) and LOFAR surveys."
+    "note": "Apertif (WSRT) HI spectral cubes of the imaging surveys, LOFAR surveys."
   }
 ]
