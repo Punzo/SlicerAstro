@@ -312,6 +312,21 @@ bool IsImageName(const QString& name)
   return false;
 }
 
+/// The data of a result, which its cutout service cuts: FITS, or the data
+/// (#this) that are not a picture or a web page (not its previews,
+/// thumbnails, pages)
+bool IsCutoutData(const QVariantMap& product)
+{
+  const QString type = product.value("content_type").toString().toLower();
+  const QString name = ProductName(product.value("access_url").toString());
+  if (type.contains("fits") || IsFITSName(name))
+    {
+    return true;
+    }
+  return product.value("semantics").toString() == "#this" && !type.startsWith("image/") &&
+         !type.startsWith("text/html") && !IsImageName(name);
+}
+
 /// Packages and compressed files unpacked before the import (tar of ALMA,
 /// .bz2 of SDSS; .gz and .Z FITS files are read as they are)
 bool IsPackageName(const QString& name)
@@ -1707,6 +1722,7 @@ public:
   QListWidget* ProductsTable{nullptr};
   QPushButton* DownloadButton{nullptr};
   QFrame* CutoutFrame{nullptr};
+  QLabel* CutoutNote{nullptr};
   QFrame* AccountFrame{nullptr};
   QLabel* AccountLabel{nullptr};
   QPushButton* SignInButton{nullptr};
@@ -2510,9 +2526,9 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   cutoutToggle->setIcon(qSlicerAstroTheme::instance()->icon("chevronRight", "text"));
   cutoutToggle->setStyleSheet("QToolButton { font-weight: 600; border: none; padding: 2px 0; }");
   cutoutLayout->addWidget(cutoutToggle);
-  cutoutLayout->addWidget(Note(Tr("The archive cuts the data on its server (its cutout service, IVOA SODA): only "
-                                  "the part in a circle around a position (and in a spectral range) is downloaded, "
-                                  "much smaller than the whole data."), this->CutoutFrame));
+  this->CutoutNote = Note(QString(), this->CutoutFrame);
+  this->CutoutNote->setObjectName("AstroVOCutoutNote");
+  cutoutLayout->addWidget(this->CutoutNote);
   QWidget* cutoutBody = new QWidget(this->CutoutFrame);
   cutoutBody->setObjectName("AstroVOCutoutBody");
   cutoutBody->setVisible(false);
@@ -3072,15 +3088,22 @@ void qSlicerAstroVOBrowserPrivate::updateSearchStatus()
     const char* token = "muted";
     QString text = name;
     QString tip;
+    QString badge;
     if (state == "done")
       {
       token = "ok";
-      text += QString(" %1%2").arg(service.value("rows").toInt())
-                .arg(service.value("truncated").toInt() != 0 ? QString("+") : QString());
+      const int rows = service.value("rows").toInt();
+      const bool truncated = service.value("truncated").toInt() != 0;
+      // the number of results: a badge (green; orange: none)
+      badge = QString("%1%2").arg(rows).arg(truncated ? QString("+") : QString());
       chip->setCheckable(true);
       chip->setChecked(!this->HiddenServices.contains(id));
-      tip = chip->isChecked() ? Tr("Click to hide the results of %1").arg(name) :
-                                Tr("Click to show the results of %1").arg(name);
+      tip = rows == 0 ? Tr("%1 found nothing").arg(name) :
+            truncated ? Tr("%1: the first %2 results (the archive has more; a smaller region or range finds the "
+                           "others)").arg(name).arg(rows) :
+                        Tr("%1: %2 results").arg(name).arg(rows);
+      tip += "\n" + (chip->isChecked() ? Tr("Click to hide them") : Tr("Click to show them"));
+      chip->setProperty("astroResults", rows);
       }
     else if (state == "failed")
       {
@@ -3122,6 +3145,38 @@ void qSlicerAstroVOBrowserPrivate::updateSearchStatus()
     }
     chip->setIcon(QIcon(dot));
     chip->setIconSize(QSize(10, 10));
+    if (!badge.isEmpty())
+      {
+      // the badge after the name (the icon on the right), in place of the dot
+      QFont font = chip->font();
+      font.setBold(true);
+      font.setPointSizeF(std::max(6., font.pointSizeF() * 0.85));
+      const QFontMetricsF metrics(font);
+      const QColor colour = Token(badge == "0" ? "warn" : "ok");
+      const double height = 16.;
+      const double width = std::max(height, std::ceil(metrics.horizontalAdvance(badge)) + 10.);
+      QPixmap pill(static_cast<int>(width * 2.), static_cast<int>(height * 2.));
+      pill.setDevicePixelRatio(2.);
+      pill.fill(Qt::transparent);
+      {
+      QPainter painter(&pill);
+      painter.setRenderHint(QPainter::Antialiasing);
+      QColor fill = colour;
+      fill.setAlphaF(0.2);
+      QColor edge = colour;
+      edge.setAlphaF(0.65);
+      painter.setPen(QPen(edge, 1.));
+      painter.setBrush(fill);
+      painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1., height - 1.), height / 2., height / 2.);
+      painter.setFont(font);
+      painter.setPen(colour);
+      painter.drawText(QRectF(0., 0., width, height), Qt::AlignCenter, badge);
+      }
+      chip->setIcon(QIcon(pill));
+      chip->setIconSize(QSize(static_cast<int>(width), static_cast<int>(height)));
+      chip->setLayoutDirection(Qt::RightToLeft);
+      chip->setProperty("astroBadge", badge);
+      }
     chip->setStyleSheet(QString("QToolButton { border: 1px solid %1; border-radius: 11px; padding: 2px 9px; "
                                 "background: %2; color: %3; }"
                                 "QToolButton:checked { border-color: %4; background: %5; color: %6; }"
@@ -3678,11 +3733,24 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
   const QVariantMap result = this->Database->result(this->CurrentResult);
   const bool staged = this->isStaged(result);
   const bool survey = this->isSurvey(result);
-  this->CutoutFrame->setVisible(!service.isEmpty() || staged || survey);
-  if (service.isEmpty() && !staged && !survey)
+  // a cut of the data: not shown for their previews, thumbnails, pages
+  const QVariantMap chosen = this->Database->product(this->selectedProduct());
+  const bool data = chosen.isEmpty() || IsCutoutData(chosen);
+  this->CutoutFrame->setVisible(survey || ((!service.isEmpty() || staged) && data));
+  if (!this->CutoutFrame->isVisibleTo(this->Details))
     {
     return;
     }
+  const QString file = chosen.isEmpty() || survey ? QString() : ProductName(chosen.value("access_url").toString());
+  this->CutoutNote->setText(
+    survey ? Tr("The survey is cut for the region: only the part in a circle around a position (and in a spectral "
+                "range) is downloaded.") :
+    file.isEmpty() ? Tr("The archive cuts the data on its server (its cutout service, IVOA SODA): only the part in "
+                        "a circle around a position (and in a spectral range) is downloaded, much smaller than the "
+                        "whole data.") :
+                     Tr("The archive cuts %1 on its server (its cutout service, IVOA SODA): only the part in a "
+                        "circle around a position (and in a spectral range) is downloaded, much smaller than the "
+                        "whole data.").arg(file));
   this->CutoutButton->setEnabled(!staged || !this->accountParameters(result.value("service_id").toInt()).isEmpty());
   const QVariantMap search = this->Database->search(result.value("search_id").toInt());
   QVariantMap circle;

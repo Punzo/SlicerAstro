@@ -1138,9 +1138,21 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertFalse(slicer.util.findChild(browser, "AstroVOCutoutBody").visible)
         slicer.util.findChild(browser, "AstroVOCutoutToggle").click()
         self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutBody").visible)
-        # the chip of an archive hides and shows its results
+        self.assertIn("cube1.fits", slicer.util.findChild(browser, "AstroVOCutoutNote").text)
+        # the cutout is of the data: not shown for the thumbnail
+        productsList = slicer.util.findChild(browser, "AstroVOProductsList")
+        dataRow = productsList.currentRow
+        thumbnailRow = [row for row in range(productsList.count)
+                        if productsList.item(row).data(qt.Qt.UserRole) == products["#thumbnail"]["id"]][0]
+        productsList.setCurrentRow(thumbnailRow)
+        self.assertFalse(cutoutFrame.visible)
+        productsList.setCurrentRow(dataRow)
+        self.assertTrue(cutoutFrame.visible)
+        # the chip of an archive hides and shows its results; their number a badge
         chip = slicer.util.findChild(browser, "AstroVOServiceChip_Fixture")
         self.assertTrue(chip.checkable)
+        self.assertEqual(chip.property("astroBadge"), "3")
+        self.assertEqual(chip.text, "Fixture")
         chip.click()
         self.assertEqual(len(browser.resultIds()), 0)
         slicer.util.findChild(browser, "AstroVOServiceChip_Fixture").click()
