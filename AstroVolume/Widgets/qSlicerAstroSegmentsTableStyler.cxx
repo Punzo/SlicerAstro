@@ -12,9 +12,12 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
+#include <QBoxLayout>
 #include <QAbstractItemModel>
 #include <QFrame>
 #include <QHeaderView>
@@ -29,7 +32,7 @@
 #include <qMRMLSegmentsModel.h>
 #include <qMRMLSegmentsTableView.h>
 
-#include "qSlicerAstroSegmentDialog.h"
+#include "qSlicerAstroSegmentEditor.h"
 #include "qSlicerAstroSegmentsTableStyler.h"
 #include "qSlicerAstroTheme.h"
 
@@ -132,11 +135,34 @@ bool qSlicerAstroSegmentsTableStyler::editSegment(const QString& segmentID)
     {
     return false;
     }
-  const bool changed = qSlicerAstroSegmentDialog::editSegment(this->Table->segmentationNode(), segmentID,
-                                                              this->Table);
-  if (changed)
+  if (!this->Editor)
     {
-    emit this->segmentEdited(segmentID);
+    // under the list, in its layout
+    QWidget* parent = this->Table->parentWidget();
+    this->Editor = new qSlicerAstroSegmentEditor(parent);
+    this->Editor->setVisible(false);
+    QBoxLayout* layout = parent ? qobject_cast<QBoxLayout*>(parent->layout()) : nullptr;
+    const int index = layout ? layout->indexOf(this->Table) : -1;
+    if (layout && index >= 0)
+      {
+      layout->insertWidget(index + 1, this->Editor);
+      }
+    qSlicerAstroTheme::instance()->applyTo(this->Editor);
+    QObject::connect(this->Editor, &qSlicerAstroSegmentEditor::applied, this,
+                     &qSlicerAstroSegmentsTableStyler::segmentEdited);
     }
-  return changed;
+  if (!this->Editor->setSegment(this->Table->segmentationNode(), segmentID))
+    {
+    this->Editor->setVisible(false);
+    return false;
+    }
+  this->Editor->setVisible(true);
+  return true;
 }
+
+//-----------------------------------------------------------------------------
+qSlicerAstroSegmentEditor* qSlicerAstroSegmentsTableStyler::segmentEditor() const
+{
+  return this->Editor;
+}
+

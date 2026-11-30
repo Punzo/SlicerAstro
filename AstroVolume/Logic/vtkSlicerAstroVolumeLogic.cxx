@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -293,6 +294,42 @@ void vtkSlicerAstroVolumeLogic::SetDefaultVolumeRenderingQuality(int quality)
 {
   this->DefaultVolumeRenderingQuality = quality;
   this->ApplySceneSettings();
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetVolumeRenderingMethod(const std::string& method, bool changeExisting)
+{
+  if (!this->VolumeRenderingLogic)
+    {
+    return;
+    }
+  const char* className = method == "CPU" ? "vtkMRMLCPURayCastVolumeRenderingDisplayNode" :
+                                            "vtkMRMLGPURayCastVolumeRenderingDisplayNode";
+  this->VolumeRenderingLogic->SetDefaultRenderingMethod(className);
+  vtkMRMLScene* scene = this->GetMRMLScene();
+  if (!changeExisting || !scene)
+    {
+    return;
+    }
+  // the renderings of the scene made again only if one is of the other kind
+  std::vector<vtkMRMLNode*> renderings;
+  scene->GetNodesByClass("vtkMRMLVolumeRenderingDisplayNode", renderings);
+  bool other = false;
+  for (vtkMRMLNode* rendering : renderings)
+    {
+    other = other || !rendering->IsA(className);
+    }
+  if (other)
+    {
+    this->VolumeRenderingLogic->ChangeVolumeRenderingMethod(className);
+    }
+}
+
+//----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetVolumeRenderingMethod()
+{
+  const char* className = this->VolumeRenderingLogic ? this->VolumeRenderingLogic->GetDefaultRenderingMethod() : nullptr;
+  return className && std::string(className).find("CPU") != std::string::npos ? "CPU" : "GPU";
 }
 
 //----------------------------------------------------------------------------

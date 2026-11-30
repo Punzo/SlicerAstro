@@ -1432,17 +1432,27 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(len(Scenes.listScenes()), 1)
         finally:
             Scenes.setScenesDirectory(None, persistent=False)
-        # the settings button of the header opens the SlicerAstro settings
+        # the settings button of the header: the SlicerAstro settings as a
+        # page in place of the views (no dialog), the panels hidden; Back:
+        # the page before it again
+        slicer.util.findChild(mainWindow, "Rail_home").click()
+        self.process()
         settingsButton = slicer.util.findChild(workbench().header, "SettingsButton")
-        qt.QTimer.singleShot(300, lambda: [widget.close() for widget in slicer.app.topLevelWidgets()
-                                           if widget.objectName == "SlicerAstroSettings" and widget.visible])
-        opened = []
-        def onShown():
-            opened.extend(widget for widget in slicer.app.topLevelWidgets()
-                          if widget.objectName == "SlicerAstroSettings" and widget.visible)
-        qt.QTimer.singleShot(150, onShown)
         settingsButton.click()
-        self.assertEqual(len(opened), 1)
+        self.process()
+        settings = slicer.util.findChild(mainWindow, "SlicerAstroSettings")
+        self.assertTrue(settings.visible)
+        self.assertFalse(settings.isWindow())
+        self.assertFalse(home.visible)
+        self.assertFalse(workbench().drawer.visible)
+        self.assertEqual(settings.size, mainWindow.centralWidget().size)
+        method = qt.QSettings().value("SlicerAstro/VolumeRenderingMethod", "GPU")
+        self.assertEqual(slicer.util.findChild(settings, "SettingsRendererButton").currentIndex,
+                         1 if method == "CPU" else 0)
+        slicer.util.findChild(settings, "AstroPageBack").click()
+        self.process()
+        self.assertFalse(settings.visible)
+        self.assertTrue(home.visible)
         # the Scenes card opens the scenes
         slicer.util.findChild(mainWindow, "Rail_home").click()
         self.process()

@@ -12,12 +12,15 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDateTime>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QHash>
 #include <QGridLayout>
@@ -50,7 +53,7 @@
 
 #include <string>
 
-#include "qSlicerAstroSubCubeDialog.h"
+#include "qSlicerAstroSubCubePage.h"
 #include "qSlicerAstroTheme.h"
 
 namespace
@@ -70,7 +73,7 @@ QString FormatBytes(double bytes)
 } // end of anonymous namespace
 
 //-----------------------------------------------------------------------------
-class qSlicerAstroSubCubeDialogPrivate
+class qSlicerAstroSubCubePagePrivate
 {
 public:
   QString FileName;
@@ -88,63 +91,60 @@ public:
   QSpinBox* First[3]{nullptr, nullptr, nullptr};
   QSpinBox* Last[3]{nullptr, nullptr, nullptr};
   QLabel* AxisLabels[3]{nullptr, nullptr, nullptr};
-  int Choice{qSlicerAstroSubCubeDialog::Cancelled};
+  int Choice{qSlicerAstroSubCubePage::Cancelled};
+  bool Decided{false};
+  QWidget* ExtensionRow{nullptr};
 };
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSubCubeDialog::qSlicerAstroSubCubeDialog(QWidget* parent)
-  : QDialog(parent)
-  , d_ptr(new qSlicerAstroSubCubeDialogPrivate)
+qSlicerAstroSubCubePage::qSlicerAstroSubCubePage(QWidget* parent)
+  : qSlicerAstroPage(parent)
+  , d_ptr(new qSlicerAstroSubCubePagePrivate)
 {
-  Q_D(qSlicerAstroSubCubeDialog);
-  this->setObjectName("AstroSubCubeDialog");
-  this->setWindowTitle(tr("Load a part of the data"));
-  this->setMinimumWidth(420);
-  QVBoxLayout* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(16, 16, 16, 16);
-  layout->setSpacing(10);
-  d->Title = new QLabel(this);
+  Q_D(qSlicerAstroSubCubePage);
+  this->setObjectName("AstroSubCubePage");
+  this->setTitle(tr("Load a part of the data"));
+  this->setBackText(tr("Cancel"));
+  this->setContentWidth(680);
+
+  // the file: its extension and the size of its data
+  QWidget* file = this->addCard(tr("The file"), "fileData");
+  QVBoxLayout* fileLayout = this->cardLayout(file);
+  d->Title = new QLabel(file);
   d->Title->setWordWrap(true);
   d->Title->setObjectName("SubCubeTitle");
-  layout->addWidget(d->Title);
-  // the image extensions of files with several (e.g. DATA and STAT of MUSE)
-  QHBoxLayout* extensionRow = new QHBoxLayout();
-  extensionRow->setSpacing(8);
-  const QString extensionToolTip = tr("Image extension (HDU) of the file to load, e.g. the data (DATA) or the "
-                                      "variance (STAT) of a MUSE cube.");
-  d->ExtensionLabel = new QLabel(tr("Extension"), this);
-  d->ExtensionLabel->setProperty("astroRole", "label");
-  d->ExtensionLabel->setToolTip(extensionToolTip);
+  fileLayout->addWidget(d->Title);
   d->Extension = new QComboBox(this);
   d->Extension->setObjectName("SubCubeExtension");
-  d->Extension->setToolTip(extensionToolTip);
+  d->Extension->setMinimumWidth(260);
   QObject::connect(d->Extension, SIGNAL(currentIndexChanged(int)), this, SLOT(onExtensionChanged(int)));
-  extensionRow->addWidget(d->ExtensionLabel);
-  extensionRow->addWidget(d->Extension, 1);
-  layout->addLayout(extensionRow);
-  d->Whole = new QLabel(this);
+  d->ExtensionRow = this->addRow(file, tr("Extension"), tr("The image extension of the file, e.g. the data (DATA) "
+                                                            "or the variance (STAT) of a MUSE cube."), d->Extension);
+  d->ExtensionLabel = d->ExtensionRow->findChild<QLabel*>("AstroPageRowLabel");
+  d->Whole = new QLabel(file);
   d->Whole->setProperty("astroRole", "monoLabel");
   d->Whole->setObjectName("SubCubeWhole");
   d->Whole->setWordWrap(true);
-  layout->addWidget(d->Whole);
+  fileLayout->addWidget(d->Whole);
 
-  QLabel* partTitle = new QLabel(tr("PART"), this);
-  qSlicerAstroTheme::setLabelRole(partTitle, "overline");
-  layout->addWidget(partTitle);
-  QGridLayout* grid = new QGridLayout();
-  grid->setHorizontalSpacing(8);
-  grid->setVerticalSpacing(6);
+  // the part: pixels on the sky and channels
+  QWidget* part = this->addCard(tr("A part"), "crop", tr("Only these pixels and channels are read from the file."));
+  QVBoxLayout* partLayout = this->cardLayout(part);
+  QWidget* ranges = new QWidget(part);
+  QGridLayout* grid = new QGridLayout(ranges);
+  grid->setContentsMargins(0, 0, 0, 0);
+  grid->setHorizontalSpacing(10);
+  grid->setVerticalSpacing(8);
   const QString axisNames[3] = {tr("x (pixels)"), tr("y (pixels)"), tr("Channels")};
   const QString axisToolTips[3] = {tr("First and last pixel along the first axis (right ascension)"),
                                    tr("First and last pixel along the second axis (declination)"),
                                    tr("First and last channel (spectral axis)")};
   for (int axis = 0; axis < 3; axis++)
     {
-    d->AxisLabels[axis] = new QLabel(axisNames[axis], this);
-    d->AxisLabels[axis]->setProperty("astroRole", "label");
+    d->AxisLabels[axis] = new QLabel(axisNames[axis], ranges);
     d->AxisLabels[axis]->setToolTip(axisToolTips[axis]);
-    d->First[axis] = new QSpinBox(this);
-    d->Last[axis] = new QSpinBox(this);
+    d->First[axis] = new QSpinBox(ranges);
+    d->Last[axis] = new QSpinBox(ranges);
     d->First[axis]->setObjectName(QString("SubCubeFirst%1").arg(axis));
     d->Last[axis]->setObjectName(QString("SubCubeLast%1").arg(axis));
     for (QSpinBox* box : {d->First[axis], d->Last[axis]})
@@ -153,7 +153,7 @@ qSlicerAstroSubCubeDialog::qSlicerAstroSubCubeDialog(QWidget* parent)
       box->setKeyboardTracking(false);
       QObject::connect(box, SIGNAL(valueChanged(int)), this, SLOT(updateSummary()));
       }
-    QLabel* dash = new QLabel(QString::fromUtf8("–"), this);
+    QLabel* dash = new QLabel(QString::fromUtf8("–"), ranges);
     grid->addWidget(d->AxisLabels[axis], axis, 0);
     grid->addWidget(d->First[axis], axis, 1);
     grid->addWidget(dash, axis, 2);
@@ -161,54 +161,63 @@ qSlicerAstroSubCubeDialog::qSlicerAstroSubCubeDialog(QWidget* parent)
     }
   grid->setColumnStretch(1, 1);
   grid->setColumnStretch(3, 1);
-  layout->addLayout(grid);
-  d->Velocities = new QLabel(this);
+  partLayout->addWidget(ranges);
+  d->Velocities = new QLabel(part);
   d->Velocities->setProperty("astroRole", "monoLabel");
   d->Velocities->setObjectName("SubCubeVelocities");
-  layout->addWidget(d->Velocities);
-  d->Part = new QLabel(this);
+  partLayout->addWidget(d->Velocities);
+  d->Part = new QLabel(part);
   d->Part->setProperty("astroRole", "monoLabel");
   d->Part->setObjectName("SubCubePart");
-  layout->addWidget(d->Part);
+  partLayout->addWidget(d->Part);
 
+  // the choice
   QHBoxLayout* buttons = new QHBoxLayout();
   buttons->setSpacing(8);
-  QPushButton* cancel = new QPushButton(tr("Cancel"), this);
-  cancel->setObjectName("SubCubeCancel");
-  cancel->setIcon(qSlicerAstroTheme::instance()->icon("close", "text"));
-  QPushButton* whole = new QPushButton(tr("Whole data"), this);
+  buttons->addStretch(1);
+  QPushButton* whole = new QPushButton(tr("Load the whole data"), this);
   whole->setObjectName("SubCubeLoadWhole");
   whole->setIcon(qSlicerAstroTheme::instance()->icon("cube3d", "text"));
   whole->setToolTip(tr("Load all the data of the file"));
-  QPushButton* part = new QPushButton(tr("Load the part"), this);
-  part->setObjectName("SubCubeLoadPart");
-  part->setProperty("astroRole", "primary");
-  part->setIcon(qSlicerAstroTheme::instance()->icon("crop", "on-accent"));
-  part->setToolTip(tr("Load only the chosen part (only these voxels are read from the file)"));
-  part->setDefault(true);
-  QObject::connect(cancel, SIGNAL(clicked()), this, SLOT(reject()));
+  QPushButton* load = new QPushButton(tr("Load the part"), this);
+  load->setObjectName("SubCubeLoadPart");
+  load->setProperty("astroRole", "primary");
+  load->setIcon(qSlicerAstroTheme::instance()->icon("crop", "on-accent"));
+  load->setToolTip(tr("Load only the chosen part (only these voxels are read from the file)"));
   QObject::connect(whole, SIGNAL(clicked()), this, SLOT(onWholeClicked()));
-  QObject::connect(part, SIGNAL(clicked()), this, SLOT(onPartClicked()));
-  buttons->addWidget(cancel);
-  buttons->addStretch(1);
+  QObject::connect(load, SIGNAL(clicked()), this, SLOT(onPartClicked()));
   buttons->addWidget(whole);
-  buttons->addWidget(part);
-  layout->addLayout(buttons);
-  qSlicerAstroTheme::instance()->applyTo(this);
+  buttons->addWidget(load);
+  this->contentLayout()->addLayout(buttons);
+  this->contentLayout()->addStretch(1);
+  // closed without a choice (Cancel): cancelled
+  QObject::connect(this, &qSlicerAstroPage::closed, this, [this]()
+    {
+    Q_D(qSlicerAstroSubCubePage);
+    if (!d->Decided)
+      {
+      d->Choice = Cancelled;
+      d->Decided = true;
+      emit this->chosen(Cancelled);
+      }
+    });
 }
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSubCubeDialog::~qSlicerAstroSubCubeDialog() = default;
+qSlicerAstroSubCubePage::~qSlicerAstroSubCubePage() = default;
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSubCubeDialog::setFile(const QString& fileName, int hduNumber)
+bool qSlicerAstroSubCubePage::setFile(const QString& fileName, int hduNumber)
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   d->FileName = fileName;
+  d->Decided = false;
+  d->Choice = Cancelled;
   d->Title->setText(tr("Which part of %1 to load?").arg(QFileInfo(fileName).fileName()));
+  this->setSubtitle(QFileInfo(fileName).fileName());
   QList<int> numbers;
   QStringList texts;
-  qSlicerAstroSubCubeDialog::imageExtensions(fileName, numbers, texts);
+  qSlicerAstroSubCubePage::imageExtensions(fileName, numbers, texts);
   int current = -1;
   {
   const QSignalBlocker blocker(d->Extension);
@@ -227,22 +236,21 @@ bool qSlicerAstroSubCubeDialog::setFile(const QString& fileName, int hduNumber)
   view->setTextElideMode(Qt::ElideNone);
   view->setMinimumWidth(view->sizeHintForColumn(0) + 2 * view->frameWidth() + 16);
   const bool several = numbers.size() > 1;
-  d->Extension->setVisible(several);
-  d->ExtensionLabel->setVisible(several);
+  d->ExtensionRow->setVisible(several);
   return this->readDescription(current >= 0 ? numbers[current] : hduNumber);
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroSubCubeDialog::hduNumber() const
+int qSlicerAstroSubCubePage::hduNumber() const
 {
-  Q_D(const qSlicerAstroSubCubeDialog);
+  Q_D(const qSlicerAstroSubCubePage);
   return d->HDUNumber;
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::onExtensionChanged(int index)
+void qSlicerAstroSubCubePage::onExtensionChanged(int index)
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   if (index >= 0)
     {
     this->readDescription(d->Extension->itemData(index).toInt());
@@ -250,9 +258,9 @@ void qSlicerAstroSubCubeDialog::onExtensionChanged(int index)
 }
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSubCubeDialog::readDescription(int hduNumber)
+bool qSlicerAstroSubCubePage::readDescription(int hduNumber)
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   std::string unit;
   if (!vtkSlicerAstroVolumeLogic::GetFITSDataDescription(d->FileName.toUtf8().constData(), hduNumber, d->Dimensions,
                                                          &d->BytesPerVoxel, d->SpectralValues, &unit))
@@ -282,9 +290,9 @@ bool qSlicerAstroSubCubeDialog::readDescription(int hduNumber)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::setSubExtent(int i0, int i1, int j0, int j1, int k0, int k1)
+void qSlicerAstroSubCubePage::setSubExtent(int i0, int i1, int j0, int j1, int k0, int k1)
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   const int extent[6] = {i0, i1, j0, j1, k0, k1};
   for (int axis = 0; axis < 3; axis++)
     {
@@ -294,9 +302,9 @@ void qSlicerAstroSubCubeDialog::setSubExtent(int i0, int i1, int j0, int j1, int
 }
 
 //-----------------------------------------------------------------------------
-QList<int> qSlicerAstroSubCubeDialog::subExtent() const
+QList<int> qSlicerAstroSubCubePage::subExtent() const
 {
-  Q_D(const qSlicerAstroSubCubeDialog);
+  Q_D(const qSlicerAstroSubCubePage);
   QList<int> extent;
   for (int axis = 0; axis < 3; axis++)
     {
@@ -308,37 +316,37 @@ QList<int> qSlicerAstroSubCubeDialog::subExtent() const
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSubCubeDialog::wholeBytes() const
+double qSlicerAstroSubCubePage::wholeBytes() const
 {
-  Q_D(const qSlicerAstroSubCubeDialog);
+  Q_D(const qSlicerAstroSubCubePage);
   return static_cast<double>(d->Dimensions[0]) * d->Dimensions[1] * d->Dimensions[2] * d->BytesPerVoxel;
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSubCubeDialog::subCubeBytes() const
+double qSlicerAstroSubCubePage::subCubeBytes() const
 {
-  Q_D(const qSlicerAstroSubCubeDialog);
+  Q_D(const qSlicerAstroSubCubePage);
   const QList<int> extent = this->subExtent();
   return static_cast<double>(extent[1] - extent[0] + 1) * (extent[3] - extent[2] + 1) *
          (extent[5] - extent[4] + 1) * d->BytesPerVoxel;
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroSubCubeDialog::choice() const
+int qSlicerAstroSubCubePage::choice() const
 {
-  Q_D(const qSlicerAstroSubCubeDialog);
+  Q_D(const qSlicerAstroSubCubePage);
   return d->Choice;
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::updateSummary()
+void qSlicerAstroSubCubePage::updateSummary()
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   const QString times = QString::fromUtf8("×");
   const QString dims = d->Dimensions[2] > 1 ?
     QString("%1%2%3%4%5").arg(d->Dimensions[0]).arg(times).arg(d->Dimensions[1]).arg(times).arg(d->Dimensions[2]) :
     QString("%1%2%3").arg(d->Dimensions[0]).arg(times).arg(d->Dimensions[1]);
-  const double memory = qSlicerAstroSubCubeDialog::physicalMemory();
+  const double memory = qSlicerAstroSubCubePage::physicalMemory();
   d->Whole->setText(tr("Whole data: %1 · %2%3").arg(dims, FormatBytes(this->wholeBytes()),
     memory > 0. ? tr(" (memory of the computer: %1)").arg(FormatBytes(memory)) : QString()));
   const QList<int> extent = this->subExtent();
@@ -366,23 +374,27 @@ void qSlicerAstroSubCubeDialog::updateSummary()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::onWholeClicked()
+void qSlicerAstroSubCubePage::onWholeClicked()
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   d->Choice = WholeData;
-  this->accept();
+  d->Decided = true;
+  this->closePage();
+  emit this->chosen(WholeData);
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::onPartClicked()
+void qSlicerAstroSubCubePage::onPartClicked()
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   d->Choice = SubCube;
-  this->accept();
+  d->Decided = true;
+  this->closePage();
+  emit this->chosen(SubCube);
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSubCubeDialog::physicalMemory()
+double qSlicerAstroSubCubePage::physicalMemory()
 {
   vtksys::SystemInformation information;
   information.RunMemoryCheck();
@@ -391,7 +403,7 @@ double qSlicerAstroSubCubeDialog::physicalMemory()
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSubCubeDialog::dataBytes(const QString& fileName, int hduNumber)
+double qSlicerAstroSubCubePage::dataBytes(const QString& fileName, int hduNumber)
 {
   int dimensions[3] = {1, 1, 1};
   int bytesPerVoxel = 4;
@@ -404,33 +416,38 @@ double qSlicerAstroSubCubeDialog::dataBytes(const QString& fileName, int hduNumb
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroSubCubeDialog::ask(const QString& fileName, int* hduNumber, QWidget* parent, int subExtent[6])
+int qSlicerAstroSubCubePage::ask(const QString& fileName, int* hduNumber, QWidget* parent, int subExtent[6])
 {
-  qSlicerAstroSubCubeDialog dialog(parent);
-  if (!dialog.setFile(fileName, hduNumber ? *hduNumber : 0))
+  // the page in place of the views (no dialog), waiting for the choice
+  QScopedPointer<qSlicerAstroSubCubePage> page(new qSlicerAstroSubCubePage());
+  if (!page->setFile(fileName, hduNumber ? *hduNumber : 0))
     {
     return WholeData;
     }
-  if (dialog.exec() != QDialog::Accepted)
+  QEventLoop loop;
+  QObject::connect(page.data(), &qSlicerAstroSubCubePage::chosen, &loop, &QEventLoop::quit);
+  page->showIn(parent);
+  loop.exec();
+  const int choice = page->choice();
+  if (choice != Cancelled)
     {
-    return Cancelled;
+    const QList<int> extent = page->subExtent();
+    for (int index = 0; index < 6 && subExtent; index++)
+      {
+      subExtent[index] = extent[index];
+      }
+    if (hduNumber)
+      {
+      *hduNumber = page->hduNumber();
+      }
     }
-  const QList<int> extent = dialog.subExtent();
-  for (int index = 0; index < 6 && subExtent; index++)
-    {
-    subExtent[index] = extent[index];
-    }
-  if (hduNumber)
-    {
-    *hduNumber = dialog.hduNumber();
-    }
-  return dialog.choice();
+  return choice;
 }
 
 //-----------------------------------------------------------------------------
-vtkMRMLNode* qSlicerAstroSubCubeDialog::load()
+vtkMRMLNode* qSlicerAstroSubCubePage::load()
 {
-  Q_D(qSlicerAstroSubCubeDialog);
+  Q_D(qSlicerAstroSubCubePage);
   qSlicerCoreApplication* app = qSlicerCoreApplication::application();
   if (d->FileName.isEmpty() || d->Choice == Cancelled || !app || !app->coreIOManager())
     {
@@ -469,7 +486,7 @@ vtkMRMLNode* qSlicerAstroSubCubeDialog::load()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSubCubeDialog::imageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts)
+void qSlicerAstroSubCubePage::imageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts)
 {
   struct CachedExtensions
     {

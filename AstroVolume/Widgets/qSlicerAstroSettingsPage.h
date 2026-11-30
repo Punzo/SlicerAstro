@@ -12,47 +12,49 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
-#ifndef __qSlicerAstroSettingsDialog_h
-#define __qSlicerAstroSettingsDialog_h
+#ifndef __qSlicerAstroSettingsPage_h
+#define __qSlicerAstroSettingsPage_h
 
-// Qt includes
-#include <QDialog>
+#include "qSlicerAstroPage.h"
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
-class qSlicerAstroSettingsDialogPrivate;
+class qSlicerAstroSettingsPagePrivate;
 class vtkSlicerAstroVolumeLogic;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
-/// Settings of SlicerAstro (a few, for the work with astronomical data):
-/// theme, saving of new data as
-/// compressed FITS, scenes folder, quality of the 3D rendering, size
-/// of the cubes shown in 3D automatically, size of the files for which a
-/// part is offered at loading. The changes apply at once and are kept in
-/// the application settings (keys SlicerAstro/...).
-class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSettingsDialog : public QDialog
+/// Settings of SlicerAstro, a page in place of the views (no dialog):
+/// appearance, 3D views (renderer GPU or CPU, quality, cubes shown in 3D
+/// automatically), files (compressed FITS, scenes folder), loading (a part
+/// of large files) and the sky search. The changes apply at once and are
+/// kept in the application settings (keys SlicerAstro/...).
+class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSettingsPage : public qSlicerAstroPage
 {
   Q_OBJECT
 
 public:
-  explicit qSlicerAstroSettingsDialog(QWidget* parent = nullptr);
-  ~qSlicerAstroSettingsDialog() override;
+  explicit qSlicerAstroSettingsPage(QWidget* parent = nullptr);
+  ~qSlicerAstroSettingsPage() override;
 
   /// The settings applied to the AstroVolume logic (at startup and after a
   /// change); nullptr: the logic of the AstroVolume module
   static void applySettings(vtkSlicerAstroVolumeLogic* logic = nullptr);
 
-  /// Show the dialog (modal) for the application
-  static void showSettings(QWidget* parent = nullptr);
+  /// Show the settings in the window of a widget (the main window: in place
+  /// of its views); the page (one per window)
+  static qSlicerAstroSettingsPage* showSettings(QWidget* parent = nullptr);
 
   /// Values (for scripts and tests)
   static bool saveCompressed();
   static int volumeRenderingQuality();
+  /// "GPU" (default) or "CPU"
+  static QString volumeRenderingMethod();
   static double autoShow3DMaximumMegabytes();
   static double largeDataPercent();
   static QString scenesDirectory();
@@ -72,6 +74,8 @@ public slots:
   void setSaveCompressed(bool compressed);
   /// vtkMRMLViewNode::VolumeRenderingQuality (0 adaptive, 1 normal, 2 maximum)
   void setVolumeRenderingQuality(int quality);
+  /// "GPU" or "CPU": the renderings of the scene and the new ones
+  void setVolumeRenderingMethod(const QString& method);
   void setAutoShow3DMaximumMegabytes(double megabytes);
   void setLargeDataPercent(double percent);
   void setScenesDirectory(const QString& directory);
@@ -82,11 +86,11 @@ public slots:
   void updateFromSettings();
 
 protected:
-  QScopedPointer<qSlicerAstroSettingsDialogPrivate> d_ptr;
+  QScopedPointer<qSlicerAstroSettingsPagePrivate> d_ptr;
 
 private:
-  Q_DECLARE_PRIVATE(qSlicerAstroSettingsDialog);
-  Q_DISABLE_COPY(qSlicerAstroSettingsDialog);
+  Q_DECLARE_PRIVATE(qSlicerAstroSettingsPage);
+  Q_DISABLE_COPY(qSlicerAstroSettingsPage);
 };
 
 #endif

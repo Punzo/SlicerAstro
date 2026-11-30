@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -25,7 +26,7 @@
 // SlicerQt includes
 #include "qSlicerAstroVolumeIOOptionsWidget.h"
 #include "qSlicerAstroVolumeReader.h"
-#include "qSlicerAstroSubCubeDialog.h"
+#include "qSlicerAstroSubCubePage.h"
 #include "qSlicerAstroTheme.h"
 #include <qSlicerApplication.h>
 #include <QMainWindow>
@@ -209,18 +210,18 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
   if (!useSubExtent && properties.value("askLargeData", true).toBool() && app && app->mainWindow() &&
       !app->testAttribute(qSlicerCoreApplication::AA_EnableTesting))
     {
-    const double bytes = qSlicerAstroSubCubeDialog::dataBytes(fileName, hdu);
-    const double memory = qSlicerAstroSubCubeDialog::physicalMemory();
+    const double bytes = qSlicerAstroSubCubePage::dataBytes(fileName, hdu);
+    const double memory = qSlicerAstroSubCubePage::physicalMemory();
     if (bytes > 0. && memory > 0. && bytes > LargeDataFraction() * memory)
       {
       const QList<QWidget*> hiddenProgress = qSlicerAstroTheme::suspendProgressDialogs();
-      const int choice = qSlicerAstroSubCubeDialog::ask(fileName, &hdu, app->mainWindow(), subExtent);
+      const int choice = qSlicerAstroSubCubePage::ask(fileName, &hdu, app->mainWindow(), subExtent);
       qSlicerAstroTheme::resumeProgressDialogs(hiddenProgress);
-      if (choice == qSlicerAstroSubCubeDialog::Cancelled)
+      if (choice == qSlicerAstroSubCubePage::Cancelled)
         {
         return false;
         }
-      useSubExtent = choice == qSlicerAstroSubCubeDialog::SubCube;
+      useSubExtent = choice == qSlicerAstroSubCubePage::SubCube;
       }
     }
   if (hdu > 0 && !properties.contains("name"))

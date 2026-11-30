@@ -24,7 +24,7 @@
 
 // AstroVolume includes
 #include <qSlicerAstroPanelHeader.h>
-#include <qSlicerAstroSettingsDialog.h>
+#include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
 
 #include "qSlicerAstroVOBrowser.h"
@@ -76,5 +76,5 @@ void qSlicerAstroVOModuleWidget::enter()
 {
   this->Superclass::enter();
   this->FolderLabel->setText(tr("VO folder: %1 (settings of SlicerAstro)")
-                               .arg(QDir::toNativeSeparators(qSlicerAstroSettingsDialog::voDirectory())));
+                               .arg(QDir::toNativeSeparators(qSlicerAstroSettingsPage::voDirectory())));
 }

@@ -12,7 +12,12 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
+
+// STD includes
+#include <functional>
 
 // Qt includes
 #include <QAbstractItemView>
@@ -111,6 +116,10 @@ public:
   qSlicerAstroValueField* SizeField{nullptr};
   QPushButton* DeleteButton{nullptr};
   QWidget* PointsRow{nullptr};
+  /// the colour of the points or of the selected points, inline under the
+  /// row (no dialog): "points", "selected" or empty (hidden)
+  qSlicerAstroColorPicker* ColorPicker{nullptr};
+  QString ColorTarget;
   QLabel* Status{nullptr};
   QTimer* UpdateTimer{nullptr};
   QString SelectedSegmentID;
@@ -225,37 +234,26 @@ qSlicerAstroSourcesSection::qSlicerAstroSourcesSection(QWidget* parent)
   d->SelectedColorButton->setObjectName("SourcesSelectedColor");
   d->SelectedColorButton->setProperty("astroRole", "iconButton");
   d->SelectedColorButton->setToolTip(tr("Colour of the points of the sources selected in the table."));
-  QObject::connect(d->ColorButton, &QToolButton::clicked, this, [this, d]()
+  // the colours: the picker opens under the row (the same button closes it)
+  std::function<void(const QString&)> togglePicker = [this, d](const QString& target)
     {
     vtkMRMLMarkupsDisplayNode* display = d->pointsDisplay();
-    if (!display)
+    if (!display || (d->ColorPicker->isVisible() && d->ColorTarget == target))
       {
+      d->ColorPicker->setVisible(false);
+      d->ColorTarget.clear();
       return;
       }
-    bool ok = false;
-    const QColor color = qSlicerAstroColorPicker::getColor(QColor::fromRgbF(display->GetColor()[0],
-      display->GetColor()[1], display->GetColor()[2]), this->window(), tr("Colour of the sources"), &ok);
-    if (ok)
-      {
-      this->setPointColor(color);
-      }
-    });
-  QObject::connect(d->SelectedColorButton, &QToolButton::clicked, this, [this, d]()
-    {
-    vtkMRMLMarkupsDisplayNode* display = d->pointsDisplay();
-    if (!display)
-      {
-      return;
-      }
-    bool ok = false;
-    const QColor color = qSlicerAstroColorPicker::getColor(QColor::fromRgbF(display->GetSelectedColor()[0],
-      display->GetSelectedColor()[1], display->GetSelectedColor()[2]), this->window(),
-      tr("Colour of the selected sources"), &ok);
-    if (ok)
-      {
-      this->setSelectedPointColor(color);
-      }
-    });
+    d->ColorTarget = target;
+    const double* rgb = target == "selected" ? display->GetSelectedColor() : display->GetColor();
+    d->ColorPicker->setColor(QColor::fromRgbF(rgb[0], rgb[1], rgb[2]));
+    d->ColorPicker->setToolTip(target == "selected" ? tr("Colour of the selected sources") :
+                                                      tr("Colour of the sources"));
+    d->ColorPicker->setVisible(true);
+    };
+  QObject::connect(d->ColorButton, &QToolButton::clicked, this, [togglePicker]() { togglePicker("points"); });
+  QObject::connect(d->SelectedColorButton, &QToolButton::clicked, this,
+                   [togglePicker]() { togglePicker("selected"); });
   d->SizeField = new qSlicerAstroValueField(d->PointsRow);
   d->SizeField->setObjectName("SourcesSize");
   d->SizeField->setLeadingText(tr("Size"));
@@ -273,6 +271,21 @@ qSlicerAstroSourcesSection::qSlicerAstroSourcesSection(QWidget* parent)
   pointsRow->addWidget(d->SizeField, 1);
   pointsRow->addWidget(d->DeleteButton);
   layout->addWidget(d->PointsRow);
+  d->ColorPicker = new qSlicerAstroColorPicker(this);
+  d->ColorPicker->setObjectName("SourcesColorPicker");
+  d->ColorPicker->setVisible(false);
+  QObject::connect(d->ColorPicker, &qSlicerAstroColorPicker::colorChanged, this, [this, d](const QColor& color)
+    {
+    if (d->ColorTarget == "selected")
+      {
+      this->setSelectedPointColor(color);
+      }
+    else if (d->ColorTarget == "points")
+      {
+      this->setPointColor(color);
+      }
+    });
+  layout->addWidget(d->ColorPicker);
   d->Status = new QLabel(this);
   d->Status->setObjectName("SourcesStatus");
   d->Status->setProperty("astroRole", "monoLabel");
@@ -411,6 +424,11 @@ void qSlicerAstroSourcesSection::onCatalogueChanged(int index)
   }
   d->RemoveButton->setVisible(hasCatalogue);
   d->PointsRow->setVisible(displayNode != nullptr);
+  if (!displayNode)
+    {
+    d->ColorPicker->setVisible(false);
+    d->ColorTarget.clear();
+    }
   if (displayNode)
     {
     const double* color = displayNode->GetColor();

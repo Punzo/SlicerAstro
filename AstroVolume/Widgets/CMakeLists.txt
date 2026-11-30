@@ -50,12 +50,12 @@ set(${KIT}_SRCS
   qSlicerAstroMasksSection.h
   qSlicerAstroColorPicker.cxx
   qSlicerAstroColorPicker.h
-  qSlicerAstroSegmentDialog.cxx
-  qSlicerAstroSegmentDialog.h
+  qSlicerAstroSegmentEditor.cxx
+  qSlicerAstroSegmentEditor.h
   qSlicerAstroSegmentsTableStyler.cxx
   qSlicerAstroSegmentsTableStyler.h
-  qSlicerAstroSubCubeDialog.cxx
-  qSlicerAstroSubCubeDialog.h
+  qSlicerAstroSubCubePage.cxx
+  qSlicerAstroSubCubePage.h
   qSlicerAstroRenderingSection.cxx
   qSlicerAstroRenderingSection.h
   qSlicerAstroInfoSection.cxx
@@ -64,8 +64,10 @@ set(${KIT}_SRCS
   qSlicerAstroSourcesSection.h
   qSlicerAstroWelcomeWidget.cxx
   qSlicerAstroWelcomeWidget.h
-  qSlicerAstroSettingsDialog.cxx
-  qSlicerAstroSettingsDialog.h
+  qSlicerAstroPage.cxx
+  qSlicerAstroPage.h
+  qSlicerAstroSettingsPage.cxx
+  qSlicerAstroSettingsPage.h
   qSlicerAstroContoursSection.h
   qSlicerAstroDisplaySection.h
   qSlicerAstroDatasetCard.h
@@ -122,14 +124,15 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroContoursSection.h
   qSlicerAstroMasksSection.h
   qSlicerAstroColorPicker.h
-  qSlicerAstroSegmentDialog.h
+  qSlicerAstroSegmentEditor.h
   qSlicerAstroSegmentsTableStyler.h
-  qSlicerAstroSubCubeDialog.h
+  qSlicerAstroSubCubePage.h
   qSlicerAstroRenderingSection.h
   qSlicerAstroInfoSection.h
   qSlicerAstroSourcesSection.h
   qSlicerAstroWelcomeWidget.h
-  qSlicerAstroSettingsDialog.h
+  qSlicerAstroPage.h
+  qSlicerAstroSettingsPage.h
   qSlicerAstroFoldSection.h
   qSlicerAstroHistogramWidget.h
   qSlicerAstroMapPreview.h

@@ -89,7 +89,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         os.makedirs(self.directory, exist_ok=True)
 
     def runTest(self):
-        for test in (self.test_AxisLabels, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
+        for test in (self.test_AxisLabels, self.test_RenderingMethod, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
                      self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube,
                      self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection):
             self.setUp()
@@ -140,6 +140,36 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         for view in views:
             self.assertEqual([view.GetAxisLabel(index) for index in range(6)], ["W", "E", "Z", "z", "S", "N"],
                              view.GetID())
+
+    def test_RenderingMethod(self):
+        """The renderer of the volume renderings (settings: GPU, the default,
+        or CPU): the renderings of the scene are made again with it, the new
+        ones use it."""
+        self.delayDisplay("Renderer of the volume renderings")
+        logic = slicer.modules.astrovolume.logic()
+        previous = logic.GetVolumeRenderingMethod()
+        try:
+            node = self.loadCube("rendering", np.ones((4, 8, 8), dtype=np.float32))
+            logic.SetVolumeRenderingMethod("GPU", True)
+            rendering = logic.GetVolumeRenderingDisplayNode(node, True)
+            self.assertTrue(rendering.IsA("vtkMRMLGPURayCastVolumeRenderingDisplayNode"), rendering.GetClassName())
+            logic.SetVolumeRenderingMethod("CPU", True)
+            self.assertEqual(logic.GetVolumeRenderingMethod(), "CPU")
+            renderings = slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode")
+            self.assertTrue(renderings)
+            for rendering in renderings:
+                self.assertTrue(rendering.IsA("vtkMRMLCPURayCastVolumeRenderingDisplayNode"), rendering.GetClassName())
+            self.assertTrue(logic.GetVolumeRenderingDisplayNode(node, False).IsA(
+                "vtkMRMLCPURayCastVolumeRenderingDisplayNode"))
+            # a new rendering: CPU too
+            other = self.loadCube("rendering2", np.ones((4, 8, 8), dtype=np.float32))
+            self.assertTrue(logic.GetVolumeRenderingDisplayNode(other, True).IsA(
+                "vtkMRMLCPURayCastVolumeRenderingDisplayNode"))
+            logic.SetVolumeRenderingMethod("GPU", True)
+            for rendering in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode"):
+                self.assertTrue(rendering.IsA("vtkMRMLGPURayCastVolumeRenderingDisplayNode"), rendering.GetClassName())
+        finally:
+            logic.SetVolumeRenderingMethod(previous, False)
 
     def test_EstimateBeamFromNoise(self):
         """The beam of interferometric noise (noise correlated on the scale of

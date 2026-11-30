@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 #ifndef __qSlicerAstroColorPicker_h
@@ -19,7 +21,7 @@
 
 // Qt includes
 #include <QColor>
-#include <QDialog>
+#include <QWidget>
 #include <QList>
 #include <QScopedPointer>
 
@@ -28,10 +30,11 @@
 class qSlicerAstroColorPickerPrivate;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
-/// Colour picker of SlicerAstro: the colours of the astronomical palette
-/// (the colours of the types of the SlicerAstro terminology), the hex code
-/// and, with "More colours", Qt's full colour dialog (themed).
-class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroColorPicker : public QDialog
+/// Colour picker of SlicerAstro, inline (no dialog): the colours of the
+/// astronomical palette (the colours of the types of the SlicerAstro
+/// terminology) as swatches, the chosen colour and its hex code.
+/// colorChanged() as soon as a colour is chosen.
+class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroColorPicker : public QWidget
 {
   Q_OBJECT
   Q_PROPERTY(QColor color READ color WRITE setColor)
@@ -45,8 +48,6 @@ public:
   Q_INVOKABLE void setPalette(const QList<QColor>& colors);
   Q_INVOKABLE QList<QColor> paletteColors() const;
 
-  /// Asks for a colour; ok (if given) tells whether the user accepted
-  static QColor getColor(const QColor& initial, QWidget* parent, const QString& title, bool* ok = nullptr);
   /// The SlicerAstro palette (colour-blind safe colours of the terminology)
   static QList<QColor> defaultPalette();
   /// A rounded swatch icon of a colour
@@ -54,8 +55,10 @@ public:
 
 public slots:
   void setColor(const QColor& color);
-  /// Qt's full colour dialog, themed
-  void showMoreColors();
+
+signals:
+  /// A colour chosen by the user (a swatch, the hex code)
+  void colorChanged(const QColor& color);
 
 protected slots:
   void onHexEdited();

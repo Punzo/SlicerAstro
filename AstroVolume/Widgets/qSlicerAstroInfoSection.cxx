@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
@@ -51,7 +53,7 @@
 #include <vector>
 
 #include "qSlicerAstroInfoSection.h"
-#include "qSlicerAstroSubCubeDialog.h"
+#include "qSlicerAstroSubCubePage.h"
 #include <qSlicerCoreIOManager.h>
 #include <qSlicerCoreApplication.h>
 #include <vtkSlicerApplicationLogic.h>
@@ -428,7 +430,7 @@ void qSlicerAstroInfoSection::updateExtensions()
   // the image HDUs of the file (headers only)
   QList<int> numbers;
   QStringList texts;
-  qSlicerAstroSubCubeDialog::imageExtensions(file, numbers, texts);
+  qSlicerAstroSubCubePage::imageExtensions(file, numbers, texts);
   const int current = this->hduNumber();
   for (int index = 0; index < numbers.size(); index++)
     {

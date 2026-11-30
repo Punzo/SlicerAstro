@@ -576,7 +576,9 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         added = database.addService("", "https://example.org/tap/")
         self.assertEqual(database.service(added)["url"], "https://example.org/tap")
         self.assertEqual(database.addService("", "https://example.org/tap"), added)
-        self.assertFalse(database.removeService(cadc["id"]))
+        # an archive of SlicerAstro can be removed too
+        mast = [service for service in database.services() if service["name"] == "MAST"][0]
+        self.assertTrue(database.removeService(mast["id"]))
         self.assertTrue(database.removeService(added))
 
         search = database.createSearch({"target": "NGC 4636", "radius": 0.1, "product_type": "cube"})
@@ -1006,6 +1008,25 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             stored = json.loads(qt.QSettings(settings, qt.QSettings.IniFormat).value("SlicerAstro/VOServices"))
             self.assertNotIn("CADC", stored["builtin"])
             self.assertFalse(database.resetService(services["Fixture"]["id"]))
+            # an archive of SlicerAstro removed: not added again; Restore
+            self.assertTrue(database.removeService(services["ALMA"]["id"]), database.lastError())
+            browser.openDatabase(os.path.join(self.directory, "VO3"))
+            self.assertNotIn("ALMA", [service["name"] for service in database.services()])
+            self.assertTrue(database.restoreServices(), database.lastError())
+            self.assertIn("ALMA", [service["name"] for service in database.services()])
+            # an entry of an older list of SlicerAstro (an address that
+            # changed) is removed when the folder opens
+            path = database.databasePath()
+            database.close()
+            connection = sqlite3.connect(path)
+            connection.execute("INSERT INTO services (name, title, url, enabled, builtin) "
+                               "VALUES ('ASTRON', 'ASTRON VO', 'https://vo.astron.nl/tap', 0, 1)")
+            connection.commit()
+            connection.close()
+            self.assertTrue(database.open(os.path.join(self.directory, "VO3")), database.lastError())
+            self.assertEqual([service["name"] for service in database.services()].count("ASTRON"), 1)
+            browser.openDatabase(os.path.join(self.directory, "VO2"))
+            services = {service["name"]: service for service in database.services()}
 
             # the page: edit, save, test, remove (asked inline)
             browser.show()

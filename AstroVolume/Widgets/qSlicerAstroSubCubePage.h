@@ -12,26 +12,28 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
-#ifndef __qSlicerAstroSubCubeDialog_h
-#define __qSlicerAstroSubCubeDialog_h
+#ifndef __qSlicerAstroSubCubePage_h
+#define __qSlicerAstroSubCubePage_h
 
-// Qt includes
-#include <QDialog>
+#include "qSlicerAstroPage.h"
 #include <QScopedPointer>
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
-class qSlicerAstroSubCubeDialogPrivate;
+class qSlicerAstroSubCubePagePrivate;
 class vtkMRMLNode;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
-/// Which part of a FITS file to load: the whole data or a sub-cube (pixel
-/// ranges on the sky and a range of channels, with their velocities), with
-/// the memory each takes. Asked when the data of a file would take a large
-/// part of the memory, and from the Info section (load a part of the file).
-class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSubCubeDialog : public QDialog
+/// Which part of a FITS file to load, a page in place of the views (no
+/// dialog): the whole data or a sub-cube (pixel ranges on the sky and a range
+/// of channels, with their velocities), with the memory each takes. Shown
+/// when the data of a file would take a large part of the memory, and to
+/// open a part of a file (AstroWorkbench).
+class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSubCubePage : public qSlicerAstroPage
 {
   Q_OBJECT
 
@@ -44,8 +46,8 @@ public:
     SubCube
     };
 
-  explicit qSlicerAstroSubCubeDialog(QWidget* parent = nullptr);
-  ~qSlicerAstroSubCubeDialog() override;
+  explicit qSlicerAstroSubCubePage(QWidget* parent = nullptr);
+  ~qSlicerAstroSubCubePage() override;
 
   /// The file and its HDU (0: the first image HDU with data); false if its
   /// header can not be read
@@ -69,13 +71,17 @@ public:
   static double physicalMemory();
   /// Bytes of the data of a FITS HDU when loaded (header only; 0 if unknown)
   static double dataBytes(const QString& fileName, int hduNumber = 0);
-  /// Asks which part to load; subExtent receives the sub-cube
-  /// Asks which extension and part of the file to load: hduNumber (in and
-  /// out) and subExtent (out); returns the choice
+  /// Asks which extension and part of the file to load (the page, waiting
+  /// for the choice): hduNumber (in and out) and subExtent (out); returns
+  /// the choice
   static int ask(const QString& fileName, int* hduNumber, QWidget* parent, int subExtent[6]);
   /// The image extensions of a file (HDU numbers and "NAME · 134×70×83 ·
   /// Jy/beam" texts), read from the headers and cached by file and date
   static void imageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts);
+
+signals:
+  /// The choice is made (Cancelled when the page is closed)
+  void chosen(int choice);
 
 protected slots:
   void updateSummary();
@@ -87,11 +93,11 @@ protected:
   /// Dimensions and spectral axis of an extension in the ranges
   bool readDescription(int hduNumber);
 
-  QScopedPointer<qSlicerAstroSubCubeDialogPrivate> d_ptr;
+  QScopedPointer<qSlicerAstroSubCubePagePrivate> d_ptr;
 
 private:
-  Q_DECLARE_PRIVATE(qSlicerAstroSubCubeDialog);
-  Q_DISABLE_COPY(qSlicerAstroSubCubeDialog);
+  Q_DECLARE_PRIVATE(qSlicerAstroSubCubePage);
+  Q_DISABLE_COPY(qSlicerAstroSubCubePage);
 };
 
 #endif

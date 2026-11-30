@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 #ifndef __qSlicerAstroSegmentsTableStyler_h
@@ -19,10 +21,12 @@
 
 // Qt includes
 #include <QObject>
+#include <QPointer>
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
 class qMRMLSegmentsTableView;
+class qSlicerAstroSegmentEditor;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// The look of a segment list of SlicerAstro (Masks section, module panels
@@ -50,10 +54,17 @@ public slots:
   void scheduleUpdate();
   void updateRows();
   /// The segment dialog of SlicerAstro for a segment of the table
+  /// The name, type and colour of a segment edited inline, under the list
+  /// (segmentEdited() when applied); false if the segment is not found
   bool editSegment(const QString& segmentID);
+
+  /// The inline editor of the segments (under the list; created at the first
+  /// edit)
+  Q_INVOKABLE qSlicerAstroSegmentEditor* segmentEditor() const;
 
 protected:
   qMRMLSegmentsTableView* Table{nullptr};
+  QPointer<qSlicerAstroSegmentEditor> Editor;
 };
 
 #endif

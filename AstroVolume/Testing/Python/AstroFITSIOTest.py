@@ -408,7 +408,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertIn("6565.00", text)
         self.assertIn("\u00c5", text)
         # the part dialog shows the wavelengths of the channels
-        dialog = slicer.qSlicerAstroSubCubeDialog()
+        dialog = slicer.qSlicerAstroSubCubePage()
         self.assertTrue(dialog.setFile(path, 0))
         self.assertIn("6560.0 to 6580.0 \u00c5", slicer.util.findChild(dialog, "SubCubeVelocities").text)
 
@@ -679,7 +679,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
 
         # the part dialog (Workbench, Open part of a FITS file): the
         # extension and the ranges are chosen, then only that part is read
-        dialog = slicer.qSlicerAstroSubCubeDialog()
+        dialog = slicer.qSlicerAstroSubCubePage()
         self.assertTrue(dialog.setFile(paths[0], 0))
         extension = slicer.util.findChild(dialog, "SubCubeExtension")
         self.assertEqual(extension.count, 2)

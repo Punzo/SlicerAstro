@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 #ifndef __qSlicerAstroMasksSection_h
@@ -92,7 +94,7 @@ public slots:
   QString addSegment();
   /// Removes the selected segments from the mask
   void removeSelectedSegments();
-  /// The segment dialog of SlicerAstro (name, type, colour) for a segment
+  /// The name, type and colour of a segment, edited inline under the list
   bool editSegment(const QString& segmentID);
   /// Sets the cursor of the active effect on the views
   void applyEffectCursor();

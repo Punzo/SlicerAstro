@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -21,7 +22,6 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QFileDialog>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -41,11 +41,10 @@
 
 // STD includes
 #include <algorithm>
-#include <functional>
 
 // AstroVolume includes
 #include "qSlicerAstroSegmentedButton.h"
-#include "qSlicerAstroSettingsDialog.h"
+#include "qSlicerAstroSettingsPage.h"
 #include "qSlicerAstroTheme.h"
 #include "qSlicerAstroValueField.h"
 #include "vtkSlicerAstroVolumeLogic.h"
@@ -54,6 +53,7 @@ namespace
 {
 const char* SaveCompressedKey = "SlicerAstro/SaveCompressed";
 const char* QualityKey = "SlicerAstro/VolumeRenderingQuality";
+const char* MethodKey = "SlicerAstro/VolumeRenderingMethod";
 const char* AutoShow3DKey = "SlicerAstro/AutoShow3DMaximumMegabytes";
 const char* LargeDataKey = "SlicerAstro/LargeDataFraction";
 const char* ScenesKey = "SlicerAstro/ScenesDirectory";
@@ -64,24 +64,7 @@ const char* VOWorkersKey = "SlicerAstro/VOWorkers";
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
 {
-  return qSlicerAstroSettingsDialog::tr(text);
-}
-
-//-----------------------------------------------------------------------------
-QLabel* Overline(const QString& text, QWidget* parent)
-{
-  QLabel* label = new QLabel(text, parent);
-  qSlicerAstroTheme::setLabelRole(label, "overline");
-  return label;
-}
-
-//-----------------------------------------------------------------------------
-QLabel* Note(const QString& text, QWidget* parent)
-{
-  QLabel* label = new QLabel(text, parent);
-  label->setProperty("astroRole", "label");
-  label->setWordWrap(true);
-  return label;
+  return qSlicerAstroSettingsPage::tr(text);
 }
 
 //-----------------------------------------------------------------------------
@@ -92,17 +75,36 @@ vtkSlicerAstroVolumeLogic* AstroVolumeLogic()
                                                                     nullptr;
   return module ? vtkSlicerAstroVolumeLogic::SafeDownCast(module->logic()) : nullptr;
 }
+
+//-----------------------------------------------------------------------------
+/// A field of a folder: the path and a button to choose it
+QWidget* FolderField(QLineEdit*& edit, QPushButton*& choose, const QString& name, QWidget* parent)
+{
+  QWidget* field = new QWidget(parent);
+  field->setMinimumWidth(380);
+  QHBoxLayout* layout = new QHBoxLayout(field);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(6);
+  edit = new QLineEdit(field);
+  edit->setObjectName(name + "Edit");
+  choose = new QPushButton(qSlicerAstroTheme::instance()->icon("folder", "text"), Tr("Choose"), field);
+  choose->setObjectName(name + "Browse");
+  layout->addWidget(edit, 1);
+  layout->addWidget(choose);
+  return field;
+}
 } // end of anonymous namespace
 
 //-----------------------------------------------------------------------------
-class qSlicerAstroSettingsDialogPrivate
+class qSlicerAstroSettingsPagePrivate
 {
 public:
   qSlicerAstroSegmentedButton* ThemeButton{nullptr};
-  QCheckBox* CompressedCheckBox{nullptr};
-  QLineEdit* ScenesEdit{nullptr};
+  qSlicerAstroSegmentedButton* MethodButton{nullptr};
   qSlicerAstroSegmentedButton* QualityButton{nullptr};
   qSlicerAstroValueField* AutoShowField{nullptr};
+  QCheckBox* CompressedCheckBox{nullptr};
+  QLineEdit* ScenesEdit{nullptr};
   qSlicerAstroValueField* LargeDataField{nullptr};
   QLineEdit* VOEdit{nullptr};
   qSlicerAstroValueField* VOSizeField{nullptr};
@@ -110,154 +112,97 @@ public:
 };
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSettingsDialog::qSlicerAstroSettingsDialog(QWidget* parent)
-  : QDialog(parent)
-  , d_ptr(new qSlicerAstroSettingsDialogPrivate)
+qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
+  : qSlicerAstroPage(parent)
+  , d_ptr(new qSlicerAstroSettingsPagePrivate)
 {
-  Q_D(qSlicerAstroSettingsDialog);
+  Q_D(qSlicerAstroSettingsPage);
   qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
   this->setObjectName("SlicerAstroSettings");
-  this->setWindowTitle(Tr("SlicerAstro settings"));
-  this->setMinimumWidth(520);
-  QVBoxLayout* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(20, 18, 20, 16);
-  layout->setSpacing(16);
-
-  QLabel* title = new QLabel(Tr("SlicerAstro settings"), this);
-  title->setStyleSheet("font-size: 18px; font-weight: 700;");
-  layout->addWidget(title);
-  layout->addWidget(Note(Tr("Changes apply at once and are kept for the next sessions."), this));
-
-  QGridLayout* grid = new QGridLayout();
-  grid->setHorizontalSpacing(12);
-  grid->setVerticalSpacing(8);
-  grid->setColumnStretch(1, 1);
-  int row = 0;
-  std::function<void(const QString&, QWidget*, const QString&)> addRow =
-    [this, grid, &row](const QString& label, QWidget* field, const QString& toolTip)
-    {
-    QLabel* rowLabel = new QLabel(label, this);
-    rowLabel->setProperty("astroRole", "label");
-    rowLabel->setToolTip(toolTip);
-    field->setToolTip(toolTip);
-    grid->addWidget(rowLabel, row, 0);
-    grid->addWidget(field, row, 1);
-    row++;
-    };
-  std::function<void(const QString&)> addSection = [this, grid, &row](const QString& text)
-    {
-    QLabel* overline = Overline(text, this);
-    grid->addWidget(overline, row, 0, 1, 2);
-    row++;
-    };
+  this->setTitle(Tr("Settings"));
+  this->setSubtitle(Tr("Changes apply at once and are kept for the next sessions."));
+  this->setContentWidth(760);
 
   // appearance
-  addSection(Tr("Appearance"));
+  QWidget* appearance = this->addCard(Tr("Appearance"), "sun");
   d->ThemeButton = new qSlicerAstroSegmentedButton(this);
   d->ThemeButton->setObjectName("SettingsThemeButton");
   d->ThemeButton->addButton(Tr("Dark"), Tr("Observatory: dark, for long sessions with the data (default)."));
   d->ThemeButton->addButton(Tr("Light"), Tr("Daylight: light."));
   d->ThemeButton->addButton(Tr("System"), Tr("Dark or light as the operating system."));
-  addRow(Tr("Theme"), d->ThemeButton, Tr("Colours of the SlicerAstro panels and of the AstroWorkbench."));
-
-  // saving
-  addSection(Tr("Saving"));
-  d->CompressedCheckBox = new QCheckBox(Tr("Save new data as compressed FITS (.fits.gz)"), this);
-  d->CompressedCheckBox->setObjectName("SettingsCompressedCheckBox");
-  addRow(Tr("FITS files"), d->CompressedCheckBox, Tr(
-    "New data (e.g. smoothed cubes, moment maps, models) are saved as .fits.gz (smaller, slower to save and "
-    "load) instead of .fits. Loaded files keep their own format."));
-  QWidget* folder = new QWidget(this);
-  QHBoxLayout* folderLayout = new QHBoxLayout(folder);
-  folderLayout->setContentsMargins(0, 0, 0, 0);
-  folderLayout->setSpacing(6);
-  d->ScenesEdit = new QLineEdit(folder);
-  d->ScenesEdit->setObjectName("SettingsScenesEdit");
-  QPushButton* browse = new QPushButton(theme->icon("folder", "text"), Tr("Choose..."), folder);
-  browse->setObjectName("SettingsScenesBrowse");
-  browse->setToolTip(Tr("Choose the folder of the saved scenes."));
-  folderLayout->addWidget(d->ScenesEdit, 1);
-  folderLayout->addWidget(browse);
-  addRow(Tr("Scenes folder"), folder, Tr(
-    "Folder of the saved scenes of the AstroWorkbench (Scenes): one folder per saved scene with the scene, a "
-    "picture of the views and its description."));
+  this->addRow(appearance, Tr("Theme"), Tr("Colours of the panels and of the AstroWorkbench."), d->ThemeButton);
 
   // 3D views
-  addSection(Tr("3D views"));
+  QWidget* views = this->addCard(Tr("3D views"), "cube3d");
+  d->MethodButton = new qSlicerAstroSegmentedButton(this);
+  d->MethodButton->setObjectName("SettingsRendererButton");
+  d->MethodButton->addButton(Tr("GPU"), Tr("Ray casting on the graphics card: fast (default)."));
+  d->MethodButton->addButton(Tr("CPU"), Tr("Ray casting on the processor: slower, for a graphics card with "
+                                          "little memory or a driver that fails."));
+  this->addRow(views, Tr("Renderer"), Tr("Where the cubes are rendered in 3D: the renderings of the scene "
+                                         "change at once."), d->MethodButton);
   d->QualityButton = new qSlicerAstroSegmentedButton(this);
   d->QualityButton->setObjectName("SettingsQualityButton");
   d->QualityButton->addButton(Tr("Adaptive"), Tr("Lower quality while the view moves, full quality at rest (fast)."));
   d->QualityButton->addButton(Tr("Normal"), Tr("The same quality while the view moves and at rest."));
   d->QualityButton->addButton(Tr("Maximum"), Tr("Finest sampling of the data (slow with large cubes)."));
-  addRow(Tr("Rendering quality"), d->QualityButton, Tr("Quality of the volume rendering of the cubes in the 3D views."));
+  this->addRow(views, Tr("Quality"), Tr("Sampling of the data while the view moves and at rest."),
+               d->QualityButton);
   d->AutoShowField = new qSlicerAstroValueField(this);
   d->AutoShowField->setObjectName("SettingsAutoShowField");
   d->AutoShowField->setUnit("MB");
   d->AutoShowField->setDecimals(0);
   d->AutoShowField->setRange(0., 1.e6);
   d->AutoShowField->setSingleStep(256.);
-  addRow(Tr("Show in 3D up to"), d->AutoShowField, Tr(
-    "Cubes up to this size are shown in 3D automatically when they become the active data; larger cubes "
-    "(they go to the graphics memory) only on request. 0: never automatically."));
+  d->AutoShowField->setFixedWidth(150);
+  this->addRow(views, Tr("Show in 3D up to"), Tr("Larger cubes are shown in 3D only on request (0: never "
+                                                  "automatically)."), d->AutoShowField);
 
+  // files
+  QWidget* files = this->addCard(Tr("Files"), "folder");
+  d->CompressedCheckBox = new QCheckBox(Tr("Compressed"), this);
+  d->CompressedCheckBox->setObjectName("SettingsCompressedCheckBox");
+  this->addRow(files, Tr("Save new data as .fits.gz"), Tr("Smaller files, slower to save and load. Loaded files "
+                                                          "keep their own format."), d->CompressedCheckBox);
+  QPushButton* browse = nullptr;
+  QWidget* scenes = FolderField(d->ScenesEdit, browse, "SettingsScenes", this);
+  this->addRow(files, Tr("Scenes folder"), Tr("The saved scenes of the AstroWorkbench, with a picture of the "
+                                              "views."), scenes);
   // loading
-  addSection(Tr("Loading"));
   d->LargeDataField = new qSlicerAstroValueField(this);
   d->LargeDataField->setObjectName("SettingsLargeDataField");
   d->LargeDataField->setUnit(Tr("% of memory"));
   d->LargeDataField->setDecimals(0);
   d->LargeDataField->setRange(1., 100.);
   d->LargeDataField->setSingleStep(5.);
-  addRow(Tr("Offer a part above"), d->LargeDataField, Tr(
-    "Files larger than this fraction of the memory of the computer: a dialog offers to load a part (a box on "
-    "the sky and a range of channels) or an extension of the file."));
+  d->LargeDataField->setFixedWidth(150);
+  this->addRow(files, Tr("Offer a part of large files"), Tr("Above this size the loading offers a part of the "
+                                                            "file: a box on the sky and a range of channels."),
+               d->LargeDataField);
 
-  // Virtual Observatory
-  addSection(Tr("Virtual Observatory"));
-  QWidget* voFolder = new QWidget(this);
-  QHBoxLayout* voFolderLayout = new QHBoxLayout(voFolder);
-  voFolderLayout->setContentsMargins(0, 0, 0, 0);
-  voFolderLayout->setSpacing(6);
-  d->VOEdit = new QLineEdit(voFolder);
-  d->VOEdit->setObjectName("SettingsVOEdit");
-  QPushButton* voBrowse = new QPushButton(theme->icon("folder", "text"), Tr("Choose..."), voFolder);
-  voBrowse->setObjectName("SettingsVOBrowse");
-  voBrowse->setToolTip(Tr("Choose the folder of the sky searches and of the retrieved data."));
-  voFolderLayout->addWidget(d->VOEdit, 1);
-  voFolderLayout->addWidget(voBrowse);
-  addRow(Tr("VO folder"), voFolder, Tr(
-    "Folder of the sky search (Virtual Observatory): the database of the searches and their results, the "
-    "pictures of the results and the retrieved data (they are imported into the scene from there)."));
+  // sky search
+  QWidget* sky = this->addCard(Tr("Sky search"), "globe");
+  QPushButton* voBrowse = nullptr;
+  QWidget* voFolder = FolderField(d->VOEdit, voBrowse, "SettingsVO", this);
+  this->addRow(sky, Tr("VO folder"), Tr("The searches, their pictures and the retrieved data."), voFolder);
   d->VOSizeField = new qSlicerAstroValueField(this);
   d->VOSizeField->setObjectName("SettingsVOSizeField");
   d->VOSizeField->setUnit("GB");
   d->VOSizeField->setDecimals(0);
   d->VOSizeField->setRange(1., 100000.);
   d->VOSizeField->setSingleStep(5.);
-  addRow(Tr("Keep at most"), d->VOSizeField, Tr(
-    "Maximum size of the retrieved data in the VO folder: above it the data used least recently are removed "
-    "(never the data of the scene). The searches and their results stay."));
+  d->VOSizeField->setFixedWidth(150);
+  this->addRow(sky, Tr("Keep at most"), Tr("Above it the retrieved data used least recently are removed (never "
+                                           "the data of the scene)."), d->VOSizeField);
   d->VOWorkersField = new qSlicerAstroValueField(this);
   d->VOWorkersField->setObjectName("SettingsVOWorkersField");
-  d->VOWorkersField->setUnit(Tr("processes"));
+  d->VOWorkersField->setUnit(Tr("at a time"));
   d->VOWorkersField->setDecimals(0);
   d->VOWorkersField->setRange(1., 8.);
   d->VOWorkersField->setSingleStep(1.);
-  addRow(Tr("Parallel queries"), d->VOWorkersField, Tr(
-    "Worker processes of the sky search: the archives are asked in parallel, up to this number at a time."));
-  layout->addLayout(grid);
-  layout->addStretch(1);
-
-  // buttons
-  QHBoxLayout* buttons = new QHBoxLayout();
-  QPushButton* close = new QPushButton(Tr("Close"), this);
-  close->setObjectName("SettingsCloseButton");
-  close->setProperty("astroRole", "primary");
-  close->setDefault(true);
-  close->setToolTip(Tr("Close the settings (the changes are already applied)."));
-  buttons->addStretch(1);
-  buttons->addWidget(close);
-  layout->addLayout(buttons);
+  d->VOWorkersField->setFixedWidth(150);
+  this->addRow(sky, Tr("Archives asked in parallel"), Tr("Worker processes of the searches."), d->VOWorkersField);
+  this->contentLayout()->addStretch(1);
 
   this->updateFromSettings();
   QObject::connect(d->ThemeButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this, [](int index)
@@ -268,18 +213,18 @@ qSlicerAstroSettingsDialog::qSlicerAstroSettingsDialog(QWidget* parent)
       qSlicerAstroTheme::instance()->setMode(modes[index]);
       }
     });
-  QObject::connect(theme, &qSlicerAstroTheme::themeChanged, this, [this]()
+  QObject::connect(theme, &qSlicerAstroTheme::themeChanged, this, [this]() { this->updateFromSettings(); });
+  QObject::connect(d->MethodButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this, [this](int index)
     {
-    this->updateFromSettings();
-    qSlicerAstroTheme::instance()->applyToDialog(this);
+    this->setVolumeRenderingMethod(index == 1 ? "CPU" : "GPU");
     });
-  QObject::connect(d->CompressedCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsDialog::setSaveCompressed);
+  QObject::connect(d->CompressedCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setSaveCompressed);
   QObject::connect(d->QualityButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this,
-                   &qSlicerAstroSettingsDialog::setVolumeRenderingQuality);
+                   &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
   QObject::connect(d->AutoShowField, &qSlicerAstroValueField::valueChanged, this,
-                   &qSlicerAstroSettingsDialog::setAutoShow3DMaximumMegabytes);
+                   &qSlicerAstroSettingsPage::setAutoShow3DMaximumMegabytes);
   QObject::connect(d->LargeDataField, &qSlicerAstroValueField::valueChanged, this,
-                   &qSlicerAstroSettingsDialog::setLargeDataPercent);
+                   &qSlicerAstroSettingsPage::setLargeDataPercent);
   QObject::connect(d->ScenesEdit, &QLineEdit::editingFinished, this, [this, d]()
     {
     this->setScenesDirectory(d->ScenesEdit->text());
@@ -306,42 +251,46 @@ qSlicerAstroSettingsDialog::qSlicerAstroSettingsDialog(QWidget* parent)
       }
     });
   QObject::connect(d->VOSizeField, &qSlicerAstroValueField::valueChanged, this,
-                   &qSlicerAstroSettingsDialog::setVOMaximumGigabytes);
+                   &qSlicerAstroSettingsPage::setVOMaximumGigabytes);
   QObject::connect(d->VOWorkersField, &qSlicerAstroValueField::valueChanged, this,
-                   &qSlicerAstroSettingsDialog::setVOWorkers);
-  QObject::connect(close, SIGNAL(clicked()), this, SLOT(accept()));
-  theme->applyToDialog(this);
+                   &qSlicerAstroSettingsPage::setVOWorkers);
 }
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSettingsDialog::~qSlicerAstroSettingsDialog() = default;
+qSlicerAstroSettingsPage::~qSlicerAstroSettingsPage() = default;
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSettingsDialog::saveCompressed()
+bool qSlicerAstroSettingsPage::saveCompressed()
 {
   return QSettings().value(SaveCompressedKey, false).toBool();
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroSettingsDialog::volumeRenderingQuality()
+int qSlicerAstroSettingsPage::volumeRenderingQuality()
 {
   return QSettings().value(QualityKey, vtkMRMLViewNode::Normal).toInt();
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSettingsDialog::autoShow3DMaximumMegabytes()
+QString qSlicerAstroSettingsPage::volumeRenderingMethod()
+{
+  return QSettings().value(MethodKey, "GPU").toString() == "CPU" ? QString("CPU") : QString("GPU");
+}
+
+//-----------------------------------------------------------------------------
+double qSlicerAstroSettingsPage::autoShow3DMaximumMegabytes()
 {
   return QSettings().value(AutoShow3DKey, 1024.).toDouble();
 }
 
 //-----------------------------------------------------------------------------
-double qSlicerAstroSettingsDialog::largeDataPercent()
+double qSlicerAstroSettingsPage::largeDataPercent()
 {
   return 100. * QSettings().value(LargeDataKey, 0.25).toDouble();
 }
 
 //-----------------------------------------------------------------------------
-QString qSlicerAstroSettingsDialog::scenesDirectory()
+QString qSlicerAstroSettingsPage::scenesDirectory()
 {
   const QString defaultDirectory = QDir(QDir::homePath()).filePath("SlicerAstro/Scenes");
   const QString directory = QSettings().value(ScenesKey, defaultDirectory).toString();
@@ -349,7 +298,7 @@ QString qSlicerAstroSettingsDialog::scenesDirectory()
 }
 
 //-----------------------------------------------------------------------------
-QString qSlicerAstroSettingsDialog::voDirectory()
+QString qSlicerAstroSettingsPage::voDirectory()
 {
   // default: next to the scenes folder (<home>/SlicerAstro/VO)
   QDir scenes(scenesDirectory());
@@ -359,17 +308,20 @@ QString qSlicerAstroSettingsDialog::voDirectory()
   return directory.isEmpty() ? defaultDirectory : directory;
 }
 
-double qSlicerAstroSettingsDialog::voMaximumGigabytes()
+//-----------------------------------------------------------------------------
+double qSlicerAstroSettingsPage::voMaximumGigabytes()
 {
   return std::max(1., QSettings().value(VOMaximumSizeKey, 20.).toDouble());
 }
 
-int qSlicerAstroSettingsDialog::voWorkers()
+//-----------------------------------------------------------------------------
+int qSlicerAstroSettingsPage::voWorkers()
 {
   return std::max(1, std::min(8, QSettings().value(VOWorkersKey, 3).toInt()));
 }
 
-void qSlicerAstroSettingsDialog::applySettings(vtkSlicerAstroVolumeLogic* logic)
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::applySettings(vtkSlicerAstroVolumeLogic* logic)
 {
   if (!logic)
     {
@@ -382,24 +334,40 @@ void qSlicerAstroSettingsDialog::applySettings(vtkSlicerAstroVolumeLogic* logic)
   logic->SetSaveCompressed(saveCompressed());
   logic->SetDefaultVolumeRenderingQuality(volumeRenderingQuality());
   logic->SetAutoShow3DMaximumMegabytes(autoShow3DMaximumMegabytes());
+  // the renderer of the new renderings (the renderings of the scene: when
+  // the setting changes)
+  logic->SetVolumeRenderingMethod(volumeRenderingMethod().toStdString(), false);
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::showSettings(QWidget* parent)
+qSlicerAstroSettingsPage* qSlicerAstroSettingsPage::showSettings(QWidget* parent)
 {
-  qSlicerApplication* app = qSlicerApplication::application();
-  QWidget* window = parent ? parent : (app ? static_cast<QWidget*>(app->mainWindow()) : nullptr);
-  qSlicerAstroSettingsDialog dialog(window);
-  dialog.exec();
+  QWidget* target = qSlicerAstroPage::targetFor(parent);
+  if (!target)
+    {
+    return nullptr;
+    }
+  // one page per window
+  qSlicerAstroSettingsPage* page = target->findChild<qSlicerAstroSettingsPage*>(
+    "SlicerAstroSettings", Qt::FindDirectChildrenOnly);
+  if (!page)
+    {
+    page = new qSlicerAstroSettingsPage(target);
+    }
+  page->updateFromSettings();
+  page->showIn(target);
+  return page;
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::updateFromSettings()
+void qSlicerAstroSettingsPage::updateFromSettings()
 {
-  Q_D(qSlicerAstroSettingsDialog);
+  Q_D(qSlicerAstroSettingsPage);
   const QString mode = qSlicerAstroTheme::instance()->mode();
   const QSignalBlocker themeBlocker(d->ThemeButton);
   d->ThemeButton->setCurrentIndex(mode == "light" ? 1 : (mode == "system" ? 2 : 0));
+  const QSignalBlocker methodBlocker(d->MethodButton);
+  d->MethodButton->setCurrentIndex(volumeRenderingMethod() == "CPU" ? 1 : 0);
   const QSignalBlocker compressedBlocker(d->CompressedCheckBox);
   d->CompressedCheckBox->setChecked(saveCompressed());
   const QSignalBlocker qualityBlocker(d->QualityButton);
@@ -419,7 +387,7 @@ void qSlicerAstroSettingsDialog::updateFromSettings()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::setSaveCompressed(bool compressed)
+void qSlicerAstroSettingsPage::setSaveCompressed(bool compressed)
 {
   QSettings().setValue(SaveCompressedKey, compressed);
   applySettings();
@@ -427,7 +395,7 @@ void qSlicerAstroSettingsDialog::setSaveCompressed(bool compressed)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::setVolumeRenderingQuality(int quality)
+void qSlicerAstroSettingsPage::setVolumeRenderingQuality(int quality)
 {
   QSettings().setValue(QualityKey, quality);
   applySettings();
@@ -435,20 +403,37 @@ void qSlicerAstroSettingsDialog::setVolumeRenderingQuality(int quality)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::setAutoShow3DMaximumMegabytes(double megabytes)
+void qSlicerAstroSettingsPage::setVolumeRenderingMethod(const QString& method)
+{
+  const QString value = method.toUpper() == "CPU" ? QString("CPU") : QString("GPU");
+  QSettings().setValue(MethodKey, value);
+  // Slicer's own setting of the default method (its Volume rendering
+  // settings) follows
+  QSettings().setValue("VolumeRendering/RenderingMethod", value == "CPU" ?
+                         "vtkMRMLCPURayCastVolumeRenderingDisplayNode" : "vtkMRMLGPURayCastVolumeRenderingDisplayNode");
+  vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  if (logic)
+    {
+    logic->SetVolumeRenderingMethod(value.toStdString(), true);
+    }
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setAutoShow3DMaximumMegabytes(double megabytes)
 {
   QSettings().setValue(AutoShow3DKey, std::max(0., megabytes));
   applySettings();
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::setLargeDataPercent(double percent)
+void qSlicerAstroSettingsPage::setLargeDataPercent(double percent)
 {
   QSettings().setValue(LargeDataKey, std::max(0.01, std::min(1., percent / 100.)));
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSettingsDialog::setScenesDirectory(const QString& directory)
+void qSlicerAstroSettingsPage::setScenesDirectory(const QString& directory)
 {
   if (!directory.trimmed().isEmpty())
     {
@@ -457,7 +442,8 @@ void qSlicerAstroSettingsDialog::setScenesDirectory(const QString& directory)
   this->updateFromSettings();
 }
 
-void qSlicerAstroSettingsDialog::setVODirectory(const QString& directory)
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVODirectory(const QString& directory)
 {
   const QString folder = QDir::fromNativeSeparators(directory.trimmed());
   if (!folder.isEmpty() && folder != voDirectory())
@@ -468,13 +454,15 @@ void qSlicerAstroSettingsDialog::setVODirectory(const QString& directory)
   this->updateFromSettings();
 }
 
-void qSlicerAstroSettingsDialog::setVOMaximumGigabytes(double gigabytes)
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVOMaximumGigabytes(double gigabytes)
 {
   QSettings().setValue(VOMaximumSizeKey, std::max(1., gigabytes));
   emit this->voSettingsChanged();
 }
 
-void qSlicerAstroSettingsDialog::setVOWorkers(double workers)
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVOWorkers(double workers)
 {
   QSettings().setValue(VOWorkersKey, std::max(1, std::min(8, static_cast<int>(workers + 0.5))));
   emit this->voSettingsChanged();

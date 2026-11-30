@@ -96,7 +96,7 @@
 
 // AstroVolume includes
 #include <qSlicerAstroMessageWidget.h>
-#include <qSlicerAstroSettingsDialog.h>
+#include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroValueField.h>
 
@@ -1959,13 +1959,24 @@ void qSlicerAstroVOBrowserPrivate::init()
   QObject::connect(settings, &QPushButton::clicked, q, [this]()
     {
     Q_Q(qSlicerAstroVOBrowser);
-    qSlicerAstroSettingsDialog::showSettings(q);
-    this->Jobs->setMaximumWorkers(qSlicerAstroSettingsDialog::voWorkers());
-    if (QDir(qSlicerAstroSettingsDialog::voDirectory()).absolutePath() != this->SettingsDirectory)
+    // the settings in place of the browser (its window, or the views of the
+    // main window); the sky search follows their changes
+    qSlicerAstroSettingsPage* page = qSlicerAstroSettingsPage::showSettings(q);
+    if (!page)
       {
-      q->openDatabase();
+      return;
       }
-    this->updateStatusBar();
+    QObject::disconnect(page, &qSlicerAstroSettingsPage::voSettingsChanged, q, nullptr);
+    QObject::connect(page, &qSlicerAstroSettingsPage::voSettingsChanged, q, [this]()
+      {
+      Q_Q(qSlicerAstroVOBrowser);
+      this->Jobs->setMaximumWorkers(qSlicerAstroSettingsPage::voWorkers());
+      if (QDir(qSlicerAstroSettingsPage::voDirectory()).absolutePath() != this->SettingsDirectory)
+        {
+        q->openDatabase();
+        }
+      this->updateStatusBar();
+      });
     });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::aboutToClose, q, [this]()
     {
@@ -2785,7 +2796,7 @@ void qSlicerAstroVOBrowserPrivate::updateStatusBar()
                                       SizeText(static_cast<double>(this->Database->filesSize())).isEmpty() ?
                                         QString("0 kB") :
                                         SizeText(static_cast<double>(this->Database->filesSize())),
-                                      SizeText(qSlicerAstroSettingsDialog::voMaximumGigabytes() * 1.e9)));
+                                      SizeText(qSlicerAstroSettingsPage::voMaximumGigabytes() * 1.e9)));
     }
   const int active = this->Jobs->activeForegroundJobs();
   this->JobsButton->setText(active > 0 ? Tr("Jobs (%1)").arg(active) : Tr("Jobs"));
@@ -3730,7 +3741,7 @@ void qSlicerAstroVOBrowserPrivate::downloadFinished(int resultId, int productId,
   // the VO folder within its maximum size (not the data of the scene, not this file)
   QStringList kept = this->keptFiles();
   kept << path;
-  this->Database->trimFiles(static_cast<qint64>(qSlicerAstroSettingsDialog::voMaximumGigabytes() * 1.e9), kept);
+  this->Database->trimFiles(static_cast<qint64>(qSlicerAstroSettingsPage::voMaximumGigabytes() * 1.e9), kept);
   if (import && fileId > 0)
     {
     if (IsFITSName(path))
@@ -3850,10 +3861,10 @@ qSlicerAstroVOJobManager* qSlicerAstroVOBrowser::jobManager() const
 bool qSlicerAstroVOBrowser::openDatabase(const QString& directory)
 {
   Q_D(qSlicerAstroVOBrowser);
-  d->Jobs->setMaximumWorkers(qSlicerAstroSettingsDialog::voWorkers());
+  d->Jobs->setMaximumWorkers(qSlicerAstroSettingsPage::voWorkers());
   if (directory.isEmpty())
     {
-    d->SettingsDirectory = QDir(qSlicerAstroSettingsDialog::voDirectory()).absolutePath();
+    d->SettingsDirectory = QDir(qSlicerAstroSettingsPage::voDirectory()).absolutePath();
     }
   const bool opened = d->Database->open(directory.isEmpty() ? d->SettingsDirectory : directory);
   d->CurrentResult = -1;
@@ -4443,11 +4454,11 @@ void qSlicerAstroVOBrowser::showBrowser()
   Q_D(qSlicerAstroVOBrowser);
   // the VO folder of the settings changed (not a folder opened by a script)
   if (!d->Database->isOpen() ||
-      QDir(qSlicerAstroSettingsDialog::voDirectory()).absolutePath() != d->SettingsDirectory)
+      QDir(qSlicerAstroSettingsPage::voDirectory()).absolutePath() != d->SettingsDirectory)
     {
     this->openDatabase();
     }
-  d->Jobs->setMaximumWorkers(qSlicerAstroSettingsDialog::voWorkers());
+  d->Jobs->setMaximumWorkers(qSlicerAstroSettingsPage::voWorkers());
   if (d->OverlayTarget)
     {
     // a page of another widget: its owner shows it (once)

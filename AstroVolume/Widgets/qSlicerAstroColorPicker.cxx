@@ -12,11 +12,11 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
-#include <QColorDialog>
-#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -48,19 +48,14 @@ public:
 
 //-----------------------------------------------------------------------------
 qSlicerAstroColorPicker::qSlicerAstroColorPicker(QWidget* parent)
-  : QDialog(parent)
+  : QWidget(parent)
   , d_ptr(new qSlicerAstroColorPickerPrivate)
 {
   Q_D(qSlicerAstroColorPicker);
   this->setObjectName("AstroColorPicker");
-  this->setWindowTitle(tr("Colour"));
   QVBoxLayout* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(16, 16, 16, 16);
-  layout->setSpacing(12);
-
-  QLabel* paletteTitle = new QLabel(tr("PALETTE"), this);
-  qSlicerAstroTheme::setLabelRole(paletteTitle, "overline");
-  layout->addWidget(paletteTitle);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(8);
   d->Swatches = new QWidget(this);
   d->SwatchLayout = new QGridLayout(d->Swatches);
   d->SwatchLayout->setContentsMargins(0, 0, 0, 0);
@@ -79,28 +74,14 @@ qSlicerAstroColorPicker::qSlicerAstroColorPicker(QWidget* parent)
   d->Hex->setValidator(new QRegularExpressionValidator(QRegularExpression("#?[0-9A-Fa-f]{0,6}"), d->Hex));
   d->Hex->setMaxLength(7);
   QObject::connect(d->Hex, SIGNAL(editingFinished()), this, SLOT(onHexEdited()));
-  QPushButton* more = new QPushButton(tr("More colours…"), this);
-  more->setObjectName("ColorMore");
-  more->setToolTip(tr("Any colour (hue, saturation, value; red, green, blue)"));
-  QObject::connect(more, SIGNAL(clicked()), this, SLOT(showMoreColors()));
+  d->Hex->setFixedWidth(110);
   hexRow->addWidget(d->Preview);
-  hexRow->addWidget(d->Hex, 1);
-  hexRow->addWidget(more);
+  hexRow->addWidget(d->Hex);
+  hexRow->addStretch(1);
   layout->addLayout(hexRow);
-
-  QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-  for (QAbstractButton* button : buttons->buttons())
-    {
-    // no icons of the Slicer style on the buttons
-    button->setIcon(QIcon());
-    }
-  QObject::connect(buttons, SIGNAL(accepted()), this, SLOT(accept()));
-  QObject::connect(buttons, SIGNAL(rejected()), this, SLOT(reject()));
-  layout->addWidget(buttons);
 
   this->setPalette(qSlicerAstroColorPicker::defaultPalette());
   this->setColor(QColor("#F2B24C"));
-  qSlicerAstroTheme::instance()->applyToDialog(this);
 }
 
 //-----------------------------------------------------------------------------
@@ -157,7 +138,11 @@ void qSlicerAstroColorPicker::setPalette(const QList<QColor>& colors)
     swatch->setIcon(qSlicerAstroColorPicker::swatchIcon(colors[index], 20));
     swatch->setToolTip(colors[index].name().toUpper());
     const QColor color = colors[index];
-    QObject::connect(swatch, &QToolButton::clicked, this, [this, color]() { this->setColor(color); });
+    QObject::connect(swatch, &QToolButton::clicked, this, [this, color]()
+      {
+      this->setColor(color);
+      emit this->colorChanged(color);
+      });
     d->SwatchLayout->addWidget(swatch, index / columns, index % columns);
     d->SwatchButtons << swatch;
     }
@@ -211,54 +196,15 @@ void qSlicerAstroColorPicker::onHexEdited()
   const QColor color(text);
   if (color.isValid() && text.size() == 7)
     {
+    const bool changed = color.rgb() != d->Color.rgb();
     this->setColor(color);
+    if (changed)
+      {
+      emit this->colorChanged(color);
+      }
     }
   else
     {
     d->Hex->setText(d->Color.name().toUpper());
     }
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroColorPicker::showMoreColors()
-{
-  Q_D(qSlicerAstroColorPicker);
-  QColorDialog dialog(d->Color, this);
-  dialog.setOption(QColorDialog::DontUseNativeDialog, true);
-  dialog.setWindowTitle(tr("More colours"));
-  qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
-  theme->applyToDialog(&dialog);
-  // readable labels and buttons without the icons of the Slicer style
-  for (QLabel* label : dialog.findChildren<QLabel*>())
-    {
-    label->setStyleSheet(QString("color: %1; background: transparent;").arg(theme->color("text").name()));
-    }
-  for (QDialogButtonBox* box : dialog.findChildren<QDialogButtonBox*>())
-    {
-    for (QAbstractButton* button : box->buttons())
-      {
-      button->setIcon(QIcon());
-      }
-    }
-  if (dialog.exec() == QDialog::Accepted)
-    {
-    this->setColor(dialog.selectedColor());
-    }
-}
-
-//-----------------------------------------------------------------------------
-QColor qSlicerAstroColorPicker::getColor(const QColor& initial, QWidget* parent, const QString& title, bool* ok)
-{
-  qSlicerAstroColorPicker picker(parent);
-  if (!title.isEmpty())
-    {
-    picker.setWindowTitle(title);
-    }
-  picker.setColor(initial);
-  const bool accepted = picker.exec() == QDialog::Accepted;
-  if (ok)
-    {
-    *ok = accepted;
-    }
-  return accepted ? picker.color() : initial;
 }

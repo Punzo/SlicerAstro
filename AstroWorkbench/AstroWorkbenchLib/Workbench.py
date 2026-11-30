@@ -237,10 +237,8 @@ class HeaderBar(qt.QFrame):
         return line
 
     def showSettings(self):
-        """The settings of SlicerAstro (a dialog of the main window)."""
-        dialog = slicer.qSlicerAstroSettingsDialog(slicer.util.mainWindow())
-        dialog.exec()
-        return dialog
+        """The settings of SlicerAstro: a page in place of the views."""
+        return slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
 
     def toggleTheme(self):
         theme().setMode("light" if theme().dark else "dark")
@@ -577,8 +575,9 @@ class DatasetDrawer(qt.QFrame):
 
     def openPart(self, path=None):
         """Opens a part of a FITS file: the file (asked if not given), then
-        the extension and the pixel and channel ranges; only those voxels are
-        read. Returns the loaded dataset (None: cancelled)."""
+        the extension and the pixel and channel ranges on a page in place of
+        the views; only those voxels are read. Returns the page (None: the
+        file has no image)."""
         settingsKey = "AstroWorkbench/OpenPartDirectory"
         if not path:
             directory = qt.QSettings().value(settingsKey, "") or ""
@@ -588,14 +587,20 @@ class DatasetDrawer(qt.QFrame):
             if not path:
                 return None
             qt.QSettings().setValue(settingsKey, os.path.dirname(path))
-        dialog = slicer.qSlicerAstroSubCubeDialog(slicer.util.mainWindow())
-        if not dialog.setFile(path, 0):
-            slicer.util.errorDisplay(f"{os.path.basename(path)} has no image data that can be loaded.",
-                                     windowTitle="Open part of a FITS file")
+        # the page in place of the views (no dialog); the part is loaded when
+        # it is chosen
+        page = slicer.qSlicerAstroSubCubePage(slicer.util.mainWindow())
+        if not page.setFile(path, 0):
+            self.workbench.statusBar.showMessage(f"{os.path.basename(path)} has no image data that can be loaded.")
+            page.delete()
             return None
-        if not dialog.exec_():
-            return None
-        return dialog.load()
+        def onChosen(choice):
+            if choice:
+                page.load()
+            page.deleteLater()
+        page.connect("chosen(int)", onChosen)
+        page.showIn(slicer.util.mainWindow())
+        return page
 
     def applyFilter(self):
         text = self.filterEdit.text.strip().lower()
@@ -1355,6 +1360,13 @@ class Workbench:
         self.home.setOverlayTarget(mainWindow.centralWidget())
         self.home.connect("dataLoaded()", lambda: self.setHomeVisible(False))
         self.home.connect("scenesRequested()", self.openScenes)
+        # the pages of SlicerAstro (settings, a part of a large file, ...)
+        # in the same place: shown by the Workbench without its panels
+        host = slicer.app.property("SlicerAstroPageHost")
+        if host is not None:
+            host.active = True
+            host.connect("pageShown(qSlicerAstroPage*)", self.onAstroPageShown)
+            host.connect("pageClosed(qSlicerAstroPage*)", self.onAstroPageClosed)
         # the sky browser (AstroVO) in the same place: a page of the rail
         if hasattr(slicer.modules, "astrovo"):
             self.sky = slicer.modules.astrovo.browser()
@@ -1418,7 +1430,12 @@ class Workbench:
         back."""
         if (page == "home" and self.home is None) or (page == "sky" and self.sky is None) or self.page == page:
             return
+        previous = self.page
         self.page = page
+        if previous == "astro" and getattr(self, "astroPage", None) is not None:
+            # another page or the views: the page of SlicerAstro closes
+            astroPage, self.astroPage = self.astroPage, None
+            astroPage.closePage()
         shown = page is not None
         mainWindow = slicer.util.mainWindow()
         self.drawer.visible = not shown
@@ -1450,8 +1467,16 @@ class Workbench:
             # no placement or colour-function drag left active on the views
             self.setInteraction("navigate")
         self.header.setViewToolsEnabled(not shown)
+        if page == "astro":
+            # no entry of the rail for it
+            checked = self.rail.group.checkedButton()
+            if checked is not None:
+                self.rail.group.setExclusive(False)
+                checked.checked = False
+                self.rail.group.setExclusive(True)
+            return
         button = self.rail.buttons[page or "data"]
-        if shown or self.rail.homeButton.checked or self.rail.skyButton.checked:
+        if shown or self.rail.homeButton.checked or self.rail.skyButton.checked or previous == "astro":
             button.checked = True
         if not shown:
             self.drawer.showPage("scenes" if self.rail.buttons["scenes"].checked else "data")
@@ -1459,6 +1484,21 @@ class Workbench:
     def setHomeVisible(self, visible):
         """The home page in place of the views; hidden: the views."""
         self.setPage("home" if visible else None)
+
+    def onAstroPageShown(self, page):
+        """A page of SlicerAstro (e.g. the settings) shown over the views:
+        the panels hidden as for the home page; the page before it comes back
+        when it is closed."""
+        if self.page != "astro":
+            self.pageBeforeAstroPage = self.page or None
+        self.astroPage = page
+        self.setPage("astro")
+        page.raise_()
+
+    def onAstroPageClosed(self, page):
+        if self.page == "astro":
+            self.astroPage = None
+            self.setPage(getattr(self, "pageBeforeAstroPage", None))
 
     def onSkyRequested(self):
         self.setPage("sky")
@@ -1611,6 +1651,15 @@ class Workbench:
             self.home.setParent(None)
             self.home.delete()
             self.home = None
+        host = slicer.app.property("SlicerAstroPageHost")
+        if host is not None:
+            host.active = False
+            host.disconnect("pageShown(qSlicerAstroPage*)", self.onAstroPageShown)
+            host.disconnect("pageClosed(qSlicerAstroPage*)", self.onAstroPageClosed)
+            current = host.currentPage()
+            if current is not None:
+                current.closePage()
+        self.astroPage = None
         if self.sky is not None:
             # a window of its own again
             self.sky.disconnect("showRequested()", self.onSkyRequested)

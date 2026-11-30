@@ -405,11 +405,23 @@ void qSlicerAstroVODatabasePrivate::addServices()
   const QMap<QString, QJsonObject> services = builtins();
   const QJsonObject settings = this->readSettings();
   const QJsonObject edited = settings.value("builtin").toObject();
+  const QJsonArray removedKeys = settings.value("removed").toArray();
+  QStringList removed;
+  for (const QJsonValue& value : removedKeys)
+    {
+    removed << value.toString();
+    }
   this->Database.transaction();
   for (QMap<QString, QJsonObject>::const_iterator it = services.constBegin(); it != services.constEnd(); ++it)
     {
     const QString key = it.key();
     QJsonObject service = it.value();
+    if (removed.contains(key))
+      {
+      // removed by the user (Restore brings it back)
+      this->run("DELETE FROM services WHERE key = ?", {key});
+      continue;
+      }
     const QString defaultUrl = service.value("url").toString();
     const QJsonObject changes = edited.value(key).toObject();
     for (QJsonObject::const_iterator change = changes.constBegin(); change != changes.constEnd(); ++change)
@@ -452,6 +464,21 @@ void qSlicerAstroVODatabasePrivate::addServices()
                 {service.value("name").toString(), service.value("title").toString(), url,
                  service.value("enabled").toBool(true) ? 1 : 0, geometry, service.value("mode").toString("sync"),
                  service.value("note").toString(), account, key});
+      }
+    }
+  // services of an older list of SlicerAstro (e.g. an address that changed):
+  // removed without results, otherwise kept as services the user can remove
+  const QVariantList orphans = this->rows("SELECT id FROM services WHERE builtin = 1 AND (key IS NULL OR key = '')");
+  for (const QVariant& orphan : orphans)
+    {
+    const QVariant id = orphan.toMap().value("id");
+    if (this->value("SELECT COUNT(*) FROM results WHERE service_id = ?", {id}).toInt() == 0)
+      {
+      this->run("DELETE FROM services WHERE id = ?", {id});
+      }
+    else
+      {
+      this->run("UPDATE services SET builtin = 0 WHERE id = ?", {id});
       }
     }
   const QJsonArray added = settings.value("added").toArray();
@@ -875,6 +902,35 @@ bool qSlicerAstroVODatabase::resetService(int id)
 }
 
 //-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::restoreServices()
+{
+  Q_D(qSlicerAstroVODatabase);
+  if (!this->isOpen())
+    {
+    d->LastError = tr("The database is not open");
+    return false;
+    }
+  // the changes and the removals of the services of SlicerAstro forgotten
+  QJsonObject settings = d->readSettings();
+  settings.remove("builtin");
+  settings.remove("removed");
+  d->writeSettings(settings);
+  d->addServices();
+  bool ok = true;
+  const QVariantList rows = d->rows("SELECT id FROM services WHERE key IS NOT NULL AND key != ''");
+  for (const QVariant& row : rows)
+    {
+    const int id = row.toMap().value("id").toInt();
+    if (this->isServiceChanged(id) && !this->resetService(id))
+      {
+      ok = false;
+      }
+    }
+  emit this->servicesChanged();
+  return ok;
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroVODatabase::setSettingsFile(const QString& path)
 {
   Q_D(qSlicerAstroVODatabase);
@@ -920,16 +976,29 @@ void qSlicerAstroVODatabase::resetProducts(int result)
 bool qSlicerAstroVODatabase::removeService(int id)
 {
   Q_D(qSlicerAstroVODatabase);
-  if (d->value("SELECT builtin FROM services WHERE id = ?", {id}).toInt() != 0)
+  const QVariantMap service = this->service(id);
+  if (service.isEmpty())
     {
-    d->LastError = tr("The services of SlicerAstro can be turned off, not removed");
+    d->LastError = tr("The service is not in the database");
     return false;
     }
-  const QVariantMap service = this->service(id);
-  const bool removed = d->run("DELETE FROM services WHERE id = ? AND builtin = 0", {id}) >= 0;
+  const bool removed = d->run("DELETE FROM services WHERE id = ?", {id}) >= 0;
   if (removed)
     {
     d->forgetService(service);
+    const QString key = service.value("key").toString();
+    if (!key.isEmpty())
+      {
+      // a service of SlicerAstro: not added again (Restore brings it back)
+      QJsonObject settings = d->readSettings();
+      QJsonArray keys = settings.value("removed").toArray();
+      if (!keys.contains(key))
+        {
+        keys.append(key);
+        }
+      settings.insert("removed", keys);
+      d->writeSettings(settings);
+      }
     emit this->servicesChanged();
     emit this->searchesChanged();
     }

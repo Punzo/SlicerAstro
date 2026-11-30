@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -24,6 +25,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -41,6 +43,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -65,7 +68,7 @@
 
 // AstroVolume includes
 #include "qSlicerAstroSegmentedButton.h"
-#include "qSlicerAstroSettingsDialog.h"
+#include "qSlicerAstroSettingsPage.h"
 #include "qSlicerAstroTheme.h"
 #include "qSlicerAstroWelcomeWidget.h"
 
@@ -174,6 +177,7 @@ public:
   void arrange();
   void layoutSamples();
   void updateSamples();
+  void updateSampleThumbnail(int index);
   void updateRecent();
   void updateBackground();
   QMenu* recentMenu() const;
@@ -217,6 +221,13 @@ public:
   QList<QLabel*> SampleThumbnails;
   QStringList SampleNames;
   QStringList SampleThumbnailPaths;
+  QList<QPixmap> SamplePixmaps;  ///< thumbnails at the size of the grid
+  /// sample being downloaded and loaded (or that failed), and its progress
+  QString ProgressSample;
+  QString ProgressStage;
+  double ProgressFraction{0.};
+  /// cards double-clicked: the second release does not activate them again
+  QSet<QObject*> DoubleClicked;
   int SampleColumns{0};
   int SampleThumbnailWidth{0};
   QWidget* Footer{nullptr};
@@ -607,17 +618,118 @@ void qSlicerAstroWelcomeWidgetPrivate::layoutSamples()
   this->SampleColumns = columns;
   this->SampleThumbnailWidth = thumbnailWidth;
   ClearLayout(this->SamplesLayout);
+  this->SamplePixmaps.clear();
   for (int index = 0; index < this->SampleCards.size(); index++)
     {
     this->SamplesLayout->addWidget(this->SampleCards[index], index / columns, index % columns);
     this->SampleThumbnails[index]->setMinimumHeight(thumbnailHeight);
-    this->SampleThumbnails[index]->setPixmap(RoundedThumbnail(this->SampleThumbnailPaths[index],
-      thumbnailWidth, thumbnailHeight, 8., q->devicePixelRatioF()));
+    this->SamplePixmaps << RoundedThumbnail(this->SampleThumbnailPaths[index],
+      thumbnailWidth, thumbnailHeight, 8., q->devicePixelRatioF());
+    this->updateSampleThumbnail(index);
     }
   for (int column = 0; column < 6; column++)
     {
     this->SamplesLayout->setColumnStretch(column, column < columns ? 1 : 0);
     }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroWelcomeWidgetPrivate::updateSampleThumbnail(int index)
+{
+  if (index < 0 || index >= this->SamplePixmaps.size() || index >= this->SampleThumbnails.size())
+    {
+    return;
+    }
+  const QPixmap& base = this->SamplePixmaps[index];
+  if (this->ProgressSample != this->SampleNames.value(index) || this->ProgressStage.isEmpty() || base.isNull())
+    {
+    this->SampleThumbnails[index]->setPixmap(base);
+    return;
+    }
+  // the thumbnail dimmed, the stage and a bar at the bottom
+  qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
+  QPixmap pixmap = base.copy();
+  pixmap.setDevicePixelRatio(base.devicePixelRatio());
+  const QRectF rect(QPointF(0., 0.), QSizeF(base.size()) / base.devicePixelRatio());
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+  QColor scrim = theme->color("bg");
+  scrim.setAlpha(170);
+  painter.fillRect(rect, scrim);
+  painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+
+  const bool failed = this->ProgressStage == "failed";
+  const bool download = this->ProgressStage == "download";
+  // two lines (the thumbnails may be narrow): the percent or the state, and
+  // what happens
+  QString title;
+  QString caption;
+  if (failed)
+    {
+    title = Tr("Not loaded");
+    caption = Tr("Click to retry");
+    }
+  else if (download)
+    {
+    title = QString("%1%").arg(static_cast<int>(this->ProgressFraction * 100.));
+    caption = Tr("Downloading");
+    }
+  else
+    {
+    title = Tr("Loading…");
+    }
+  const double margin = std::min(10., rect.width() / 10.);
+  const double barHeight = 5.;
+  const QRectF track(margin, rect.height() - margin - barHeight, rect.width() - 2. * margin, barHeight);
+  const int textWidth = static_cast<int>(rect.width() - 2. * margin);
+  QFont titleFont = this->SampleThumbnails[index]->font();
+  titleFont.setBold(true);
+  if (titleFont.pointSizeF() > 0.)
+    {
+    titleFont.setPointSizeF(titleFont.pointSizeF() * 1.15);
+    }
+  QFont captionFont = this->SampleThumbnails[index]->font();
+  if (captionFont.pointSizeF() > 0.)
+    {
+    captionFont.setPointSizeF(captionFont.pointSizeF() * 0.9);
+    }
+  const QFontMetricsF titleMetrics(titleFont);
+  const QFontMetricsF captionMetrics(captionFont);
+  const double blockHeight = titleMetrics.height() + (caption.isEmpty() ? 0. : captionMetrics.height());
+  // the text centred in the thumbnail above the bar
+  const double bottom = failed ? rect.height() : track.top() - 2.;
+  double top = std::max(0., (bottom - blockHeight) / 2.);
+  painter.setFont(titleFont);
+  painter.setPen(theme->color(failed ? "err" : "text"));
+  painter.drawText(QRectF(margin, top, textWidth, titleMetrics.height()), Qt::AlignCenter,
+                   titleMetrics.elidedText(title, Qt::ElideRight, textWidth));
+  if (!caption.isEmpty())
+    {
+    top += titleMetrics.height();
+    painter.setFont(captionFont);
+    painter.setPen(theme->color("muted"));
+    painter.drawText(QRectF(margin, top, textWidth, captionMetrics.height()), Qt::AlignCenter,
+                     captionMetrics.elidedText(caption, Qt::ElideRight, textWidth));
+    }
+  if (!failed)
+    {
+    QColor trackColor = theme->color("text");
+    trackColor.setAlpha(60);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(trackColor);
+    painter.drawRoundedRect(track, barHeight / 2., barHeight / 2.);
+    const double fraction = std::min(1., std::max(0., this->ProgressFraction));
+    if (fraction > 0.)
+      {
+      QRectF bar = track;
+      bar.setWidth(std::max(barHeight, track.width() * fraction));
+      painter.setBrush(theme->color("accent"));
+      painter.drawRoundedRect(bar, barHeight / 2., barHeight / 2.);
+      }
+    }
+  painter.end();
+  this->SampleThumbnails[index]->setPixmap(pixmap);
 }
 
 //-----------------------------------------------------------------------------
@@ -929,9 +1041,16 @@ bool qSlicerAstroWelcomeWidget::eventFilter(QObject* watched, QEvent* event)
     {
     QWidget* card = qobject_cast<QWidget*>(watched);
     bool activate = false;
+    if (event->type() == QEvent::MouseButtonDblClick)
+      {
+      // the first click activated the card: not the release of the second
+      // one (it would load a sample twice)
+      d->DoubleClicked.insert(watched);
+      return true;
+      }
     if (event->type() == QEvent::MouseButtonRelease)
       {
-      activate = true;
+      activate = !d->DoubleClicked.remove(watched);
       }
     else if (event->type() == QEvent::KeyPress)
       {
@@ -1102,21 +1221,83 @@ void qSlicerAstroWelcomeWidget::showAbout()
 void qSlicerAstroWelcomeWidget::editApplicationSettings()
 {
   // the settings of SlicerAstro
-  qSlicerAstroSettingsDialog::showSettings(this->window());
+  qSlicerAstroSettingsPage::showSettings(this->window());
 }
 
 //-----------------------------------------------------------------------------
 bool qSlicerAstroWelcomeWidget::loadSample(const QString& name)
 {
+  Q_D(qSlicerAstroWelcomeWidget);
+  if (!d->ProgressSample.isEmpty() && d->ProgressStage != "failed")
+    {
+    // one sample at a time
+    return false;
+    }
+  bool loaded = false;
+#ifdef Slicer_USE_PYTHONQT
   QString safeName = name;
   safeName.remove('\'').remove('\\');
-  const bool loaded = RunPython(
-    QString("__import__('AstroSampleData').loadSample('%1') is not None").arg(safeName), true).toBool();
+  qSlicerApplication* app = qSlicerApplication::application();
+  if (app && app->pythonManager())
+    {
+    this->setSampleProgress(name, 0., "load");
+    // the progress: to this widget (bound to the callback, then removed
+    // from the Python namespace)
+    const QString widget = QString("_astroWelcomeWidget%1").arg(reinterpret_cast<quintptr>(this));
+    app->pythonManager()->addObjectToPythonMain(widget, this);
+    loaded = RunPython(QString("__import__('AstroSampleData').loadSample('%1', "
+                               "progress=lambda fraction, stage, widget=%2: "
+                               "widget.setSampleProgress('%1', fraction, stage)) is not None")
+                         .arg(safeName, widget), true).toBool();
+    RunPython(QString("del %1").arg(widget), false);
+    }
+#endif
   if (loaded)
     {
+    this->setSampleProgress(name, 0., QString());
     emit this->dataLoaded();
     }
+  else
+    {
+    // on the thumbnail for a while (no dialog), until the next click
+    this->setSampleProgress(name, 0., "failed");
+    QTimer::singleShot(5000, this, [this, name]() {
+      Q_D(qSlicerAstroWelcomeWidget);
+      if (d->ProgressSample == name && d->ProgressStage == "failed")
+        {
+        this->setSampleProgress(name, 0., QString());
+        }
+      });
+    }
   return loaded;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroWelcomeWidget::setSampleProgress(const QString& name, double fraction, const QString& stage)
+{
+  Q_D(qSlicerAstroWelcomeWidget);
+  const int previous = d->SampleNames.indexOf(d->ProgressSample);
+  d->ProgressSample = stage.isEmpty() ? QString() : name;
+  d->ProgressStage = stage;
+  d->ProgressFraction = fraction;
+  if (previous >= 0)
+    {
+    d->updateSampleThumbnail(previous);
+    }
+  const int index = d->SampleNames.indexOf(name);
+  if (index < 0)
+    {
+    return;
+    }
+  if (index != previous)
+    {
+    d->updateSampleThumbnail(index);
+    }
+  if (stage == "download" || stage == "load")
+    {
+    // the download blocks the event loop: paint the thumbnail now
+    d->SampleThumbnails[index]->repaint();
+    }
 }
 
 //-----------------------------------------------------------------------------

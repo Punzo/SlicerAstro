@@ -510,6 +510,26 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         np.testing.assert_array_equal(segmentMask(otherMask, "Source", other), masks["Source"])
         self.assertEqual(section.segmentCount(), 1)
 
+        # the name, type and colour of a segment: edited inline under the list
+        # (no dialog); Apply writes them, Cancel leaves the segment
+        self.assertTrue(section.editSegment("Source"))
+        segmentEditor = slicer.util.findChild(section, "AstroSegmentEditor")
+        self.assertFalse(segmentEditor.isHidden())
+        self.assertFalse(segmentEditor.isWindow())
+        self.assertEqual(segmentEditor.segmentName(), "Source")
+        segmentEditor.setSegmentName("NGC 4636")
+        segmentEditor.setColor(qt.QColor("#56B4E9"))
+        slicer.util.findChild(segmentEditor, "SegmentApply").click()
+        self.assertTrue(segmentEditor.isHidden())
+        segment = maskNode.GetSegmentation().GetSegment("Source")
+        self.assertEqual(segment.GetName(), "NGC 4636")
+        self.assertEqual(qt.QColor.fromRgbF(*segment.GetColor()).name(), "#56b4e9")
+        self.assertTrue(section.editSegment("Source"))
+        segmentEditor.setSegmentName("Not applied")
+        slicer.util.findChild(segmentEditor, "SegmentCancel").click()
+        self.assertTrue(segmentEditor.isHidden())
+        self.assertEqual(maskNode.GetSegmentation().GetSegment("Source").GetName(), "NGC 4636")
+
         # the Segment Editor of the section edits the mask of the volume
         section.setEditing(True)
         editor = section.segmentEditor()

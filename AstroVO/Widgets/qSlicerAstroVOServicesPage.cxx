@@ -270,6 +270,12 @@ void qSlicerAstroVOServicesPagePrivate::init()
   this->Summary->setObjectName("AstroVOServicesSummary");
   this->Summary->setProperty("astroRole", "note");
   header->addWidget(this->Summary, 1);
+  QPushButton* restore = new QPushButton(qSlicerAstroTheme::instance()->icon("reset", "text"),
+                                         Tr("Restore SlicerAstro's archives"), q);
+  restore->setObjectName("AstroVOServicesRestoreButton");
+  restore->setToolTip(Tr("The archives of SlicerAstro back as SlicerAstro describes them: the removed ones are "
+                         "added again, your changes of them are undone. The archives you added stay."));
+  header->addWidget(restore);
   QPushButton* back = new QPushButton(qSlicerAstroTheme::instance()->icon("chevronLeft", "text"),
                                       Tr("Back to the results"), q);
   back->setObjectName("AstroVOServicesBackButton");
@@ -407,6 +413,16 @@ void qSlicerAstroVOServicesPagePrivate::init()
   layout->addLayout(body, 1);
 
   QObject::connect(back, &QPushButton::clicked, q, &qSlicerAstroVOServicesPage::closeRequested);
+  QObject::connect(restore, &QPushButton::clicked, q, [this]()
+    {
+    if (this->Current < 0)
+      {
+      this->Editor->setVisible(true);
+      }
+    this->confirm("warning", Tr("Restore the archives of SlicerAstro? The removed ones come back and your changes of "
+                                "them are undone; the archives you added stay."),
+                  "restore", Tr("Restore"), Tr("Keep them as they are"));
+    });
   QObject::connect(add, &QPushButton::clicked, q, &qSlicerAstroVOServicesPage::addService);
   QObject::connect(this->List, &QListWidget::currentItemChanged, q, [this](QListWidgetItem* item)
     {
@@ -469,8 +485,13 @@ void qSlicerAstroVOServicesPagePrivate::init()
     });
   QObject::connect(this->RemoveButton, &QPushButton::clicked, q, [this]()
     {
-    this->confirm("warning", Tr("Remove %1 from the archives? Its results and retrieved data stay.")
-                               .arg(this->NameEdit->text()),
+    const bool builtin = this->Database &&
+                         this->Database->service(this->Current).value("builtin").toInt() != 0;
+    this->confirm("warning", builtin ?
+                    Tr("Remove %1 from the archives? Restore SlicerAstro's archives brings it back. The results "
+                       "of its searches go with it; the retrieved data stay.").arg(this->NameEdit->text()) :
+                    Tr("Remove %1 from the archives? The results of its searches go with it; the retrieved data "
+                       "stay.").arg(this->NameEdit->text()),
                   "remove", Tr("Remove"), Tr("Keep it"));
     });
   QObject::connect(this->Message, &qSlicerAstroMessageWidget::actionTriggered, q, [this](const QString& name)
@@ -503,6 +524,16 @@ void qSlicerAstroVOServicesPagePrivate::init()
       q->refresh();
       this->Message->showMessage("success", Tr("%1 is back to the description of SlicerAstro.")
                                               .arg(this->Database->service(this->Current).value("name").toString()));
+      }
+    else if (confirmation == "restore")
+      {
+      if (!this->Database->restoreServices())
+        {
+        this->Message->showMessage("error", this->Database->lastError());
+        return;
+        }
+      q->refresh();
+      this->Message->showMessage("success", Tr("The archives of SlicerAstro are restored."));
       }
     else if (confirmation == "switch")
       {
@@ -648,7 +679,7 @@ void qSlicerAstroVOServicesPagePrivate::updateButtons()
   this->DiscardButton->setEnabled(changed);
   this->ResetButton->setVisible(builtin);
   this->ResetButton->setEnabled(builtin && this->Database && this->Database->isServiceChanged(this->Current));
-  this->RemoveButton->setVisible(this->Current > 0 && !builtin);
+  this->RemoveButton->setVisible(this->Current > 0);
   this->TestButton->setEnabled(!this->UrlEdit->text().trimmed().isEmpty());
 }
 

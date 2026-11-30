@@ -89,8 +89,12 @@ public:
   Q_INVOKABLE void setServiceAccount(int id, const QVariantMap& account);
   /// The products of a result read again (e.g. after a sign in)
   Q_INVOKABLE void resetProducts(int result);
-  /// Remove a service added by the user (not one of the list of SlicerAstro)
+  /// Remove a service: an added one is forgotten, one of the list of
+  /// SlicerAstro is not added again (restoreServices brings it back)
   Q_INVOKABLE bool removeService(int id);
+  /// The services of SlicerAstro back: the removed ones added again, the
+  /// changed ones back to their description (the added services stay)
+  Q_INVOKABLE bool restoreServices();
   /// Change a service (keys: name, title, url, mode, geometry, note,
   /// enabled); false with lastError() if a value is not valid. The changes
   /// are kept in the settings of the application (applied to every VO

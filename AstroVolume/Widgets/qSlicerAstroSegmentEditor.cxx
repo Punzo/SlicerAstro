@@ -12,11 +12,12 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
-#include <QDialogButtonBox>
-#include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -36,99 +37,114 @@
 #include <vtkSegmentation.h>
 
 #include "qSlicerAstroColorPicker.h"
-#include "qSlicerAstroSegmentDialog.h"
+#include "qSlicerAstroSegmentEditor.h"
 #include "qSlicerAstroTheme.h"
 
 namespace
 {
 const int IndexRole = Qt::UserRole + 1;
+
+QLabel* FieldTitle(const QString& text, QWidget* parent)
+{
+  QLabel* label = new QLabel(text, parent);
+  qSlicerAstroTheme::setLabelRole(label, "overline");
+  return label;
+}
 }
 
 //-----------------------------------------------------------------------------
-class qSlicerAstroSegmentDialogPrivate
+class qSlicerAstroSegmentEditorPrivate
 {
 public:
   vtkWeakPointer<vtkMRMLSegmentationNode> SegmentationNode;
   vtkWeakPointer<vtkMRMLColorTableNode> Types;
   QString SegmentID;
   QColor Color;
+  QLabel* Title{nullptr};
   QLineEdit* Name{nullptr};
   QListWidget* TypeList{nullptr};
-  QToolButton* ColorButton{nullptr};
-  QLabel* ColorCode{nullptr};
+  qSlicerAstroColorPicker* ColorPicker{nullptr};
 };
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSegmentDialog::qSlicerAstroSegmentDialog(QWidget* parent)
-  : QDialog(parent)
-  , d_ptr(new qSlicerAstroSegmentDialogPrivate)
+qSlicerAstroSegmentEditor::qSlicerAstroSegmentEditor(QWidget* parent)
+  : QFrame(parent)
+  , d_ptr(new qSlicerAstroSegmentEditorPrivate)
 {
-  Q_D(qSlicerAstroSegmentDialog);
-  this->setObjectName("AstroSegmentDialog");
-  this->setWindowTitle(tr("Segment"));
-  this->setMinimumWidth(340);
+  Q_D(qSlicerAstroSegmentEditor);
+  this->setObjectName("AstroSegmentEditor");
+  this->setProperty("astroRole", "card");
   QVBoxLayout* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(16, 16, 16, 16);
-  layout->setSpacing(10);
+  layout->setContentsMargins(14, 12, 14, 14);
+  layout->setSpacing(8);
 
-  QLabel* nameTitle = new QLabel(tr("NAME"), this);
-  qSlicerAstroTheme::setLabelRole(nameTitle, "overline");
-  layout->addWidget(nameTitle);
+  // title and close
+  QHBoxLayout* header = new QHBoxLayout();
+  d->Title = new QLabel(tr("Segment"), this);
+  qSlicerAstroTheme::setLabelRole(d->Title, "section");
+  header->addWidget(d->Title, 1);
+  QToolButton* close = new QToolButton(this);
+  close->setObjectName("SegmentClose");
+  close->setAutoRaise(true);
+  close->setIcon(qSlicerAstroTheme::instance()->icon("close", "muted"));
+  close->setToolTip(tr("Close without changes"));
+  header->addWidget(close);
+  layout->addLayout(header);
+
+  layout->addWidget(FieldTitle(tr("Name"), this));
   d->Name = new QLineEdit(this);
   d->Name->setObjectName("SegmentName");
   d->Name->setToolTip(tr("Name of the segment (e.g. the name of the source)"));
   layout->addWidget(d->Name);
 
-  QLabel* typeTitle = new QLabel(tr("TYPE"), this);
-  qSlicerAstroTheme::setLabelRole(typeTitle, "overline");
-  layout->addWidget(typeTitle);
+  layout->addWidget(FieldTitle(tr("Type"), this));
   d->TypeList = new QListWidget(this);
   d->TypeList->setObjectName("SegmentType");
   d->TypeList->setToolTip(tr("Astronomical type of the segment (SlicerAstro terminology); its colour becomes the "
                              "colour of the segment"));
   d->TypeList->setIconSize(QSize(14, 14));
-  d->TypeList->setMinimumHeight(240);
+  d->TypeList->setFixedHeight(150);
   d->TypeList->setProperty("astroRole", "segments");
   QObject::connect(d->TypeList, SIGNAL(itemSelectionChanged()), this, SLOT(onTypeChanged()));
-  layout->addWidget(d->TypeList, 1);
+  layout->addWidget(d->TypeList);
 
-  QHBoxLayout* colorRow = new QHBoxLayout();
-  colorRow->setSpacing(8);
-  QLabel* colorTitle = new QLabel(tr("COLOUR"), this);
-  qSlicerAstroTheme::setLabelRole(colorTitle, "overline");
-  d->ColorButton = new QToolButton(this);
-  d->ColorButton->setObjectName("SegmentColor");
-  d->ColorButton->setToolTip(tr("Colour of the segment: click to choose another"));
-  d->ColorButton->setIconSize(QSize(20, 20));
-  d->ColorButton->setFixedSize(32, 30);
-  QObject::connect(d->ColorButton, SIGNAL(clicked()), this, SLOT(chooseColor()));
-  d->ColorCode = new QLabel(this);
-  d->ColorCode->setProperty("astroRole", "monoLabel");
-  colorRow->addWidget(colorTitle);
-  colorRow->addStretch(1);
-  colorRow->addWidget(d->ColorCode);
-  colorRow->addWidget(d->ColorButton);
-  layout->addLayout(colorRow);
+  layout->addWidget(FieldTitle(tr("Colour"), this));
+  d->ColorPicker = new qSlicerAstroColorPicker(this);
+  d->ColorPicker->setObjectName("SegmentColor");
+  QObject::connect(d->ColorPicker, &qSlicerAstroColorPicker::colorChanged, this,
+                   [this](const QColor& color)
+                   {
+                   Q_D(qSlicerAstroSegmentEditor);
+                   d->Color = color;
+                   });
+  layout->addWidget(d->ColorPicker);
 
-  QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-  for (QAbstractButton* button : buttons->buttons())
-    {
-    button->setIcon(QIcon());
-    }
-  QObject::connect(buttons, SIGNAL(accepted()), this, SLOT(accept()));
-  QObject::connect(buttons, SIGNAL(rejected()), this, SLOT(reject()));
-  layout->addWidget(buttons);
+  QHBoxLayout* buttons = new QHBoxLayout();
+  buttons->setSpacing(8);
+  buttons->addStretch(1);
+  QPushButton* cancel = new QPushButton(tr("Cancel"), this);
+  cancel->setObjectName("SegmentCancel");
+  cancel->setProperty("astroRole", "ghost");
+  QPushButton* apply = new QPushButton(tr("Apply"), this);
+  apply->setObjectName("SegmentApply");
+  apply->setProperty("astroRole", "primary");
+  buttons->addWidget(cancel);
+  buttons->addWidget(apply);
+  layout->addLayout(buttons);
+  QObject::connect(close, &QToolButton::clicked, this, &qSlicerAstroSegmentEditor::cancel);
+  QObject::connect(cancel, &QPushButton::clicked, this, &qSlicerAstroSegmentEditor::cancel);
+  QObject::connect(apply, &QPushButton::clicked, this, &qSlicerAstroSegmentEditor::apply);
+  QObject::connect(d->Name, &QLineEdit::returnPressed, this, &qSlicerAstroSegmentEditor::apply);
   this->setColor(QColor("#F2B24C"));
-  qSlicerAstroTheme::instance()->applyToDialog(this);
 }
 
 //-----------------------------------------------------------------------------
-qSlicerAstroSegmentDialog::~qSlicerAstroSegmentDialog() = default;
+qSlicerAstroSegmentEditor::~qSlicerAstroSegmentEditor() = default;
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSegmentDialog::setSegment(vtkMRMLNode* node, const QString& segmentID)
+bool qSlicerAstroSegmentEditor::setSegment(vtkMRMLNode* node, const QString& segmentID)
 {
-  Q_D(qSlicerAstroSegmentDialog);
+  Q_D(qSlicerAstroSegmentEditor);
   vtkMRMLSegmentationNode* segmentationNode = vtkMRMLSegmentationNode::SafeDownCast(node);
   vtkSegment* segment = segmentationNode && segmentationNode->GetSegmentation() ?
     segmentationNode->GetSegmentation()->GetSegment(segmentID.toStdString()) : nullptr;
@@ -189,51 +205,7 @@ bool qSlicerAstroSegmentDialog::setSegment(vtkMRMLNode* node, const QString& seg
     d->TypeList->setCurrentItem(current);
     d->TypeList->scrollToItem(current);
     }
-  this->setColor(segmentColor);
-  return true;
-}
-
-//-----------------------------------------------------------------------------
-QString qSlicerAstroSegmentDialog::name() const
-{
-  Q_D(const qSlicerAstroSegmentDialog);
-  return d->Name->text().trimmed();
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroSegmentDialog::setName(const QString& name)
-{
-  Q_D(qSlicerAstroSegmentDialog);
-  d->Name->setText(name);
-}
-
-//-----------------------------------------------------------------------------
-QColor qSlicerAstroSegmentDialog::color() const
-{
-  Q_D(const qSlicerAstroSegmentDialog);
-  return d->Color;
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroSegmentDialog::setColor(const QColor& color)
-{
-  Q_D(qSlicerAstroSegmentDialog);
-  if (!color.isValid())
-    {
-    return;
-    }
-  d->Color = color;
-  d->ColorButton->setIcon(qSlicerAstroColorPicker::swatchIcon(color, 20));
-  d->ColorCode->setText(color.name().toUpper());
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroSegmentDialog::chooseColor()
-{
-  Q_D(qSlicerAstroSegmentDialog);
-  qSlicerAstroColorPicker picker(this);
-  picker.setWindowTitle(tr("Colour of %1").arg(this->name()));
-  // the palette of the terminology types first
+  // the palette: the colours of the types first
   QList<QColor> palette;
   for (int index = 1; d->Types && index < d->Types->GetNumberOfColors(); index++)
     {
@@ -252,26 +224,64 @@ void qSlicerAstroSegmentDialog::chooseColor()
       palette << color;
       }
     }
-  picker.setPalette(palette);
-  picker.setColor(d->Color);
-  if (picker.exec() == QDialog::Accepted)
-    {
-    this->setColor(picker.color());
-    }
+  d->ColorPicker->setPalette(palette);
+  d->Title->setText(tr("Segment · %1").arg(QString::fromUtf8(segment->GetName())));
+  this->setColor(segmentColor);
+  return true;
 }
 
 //-----------------------------------------------------------------------------
-int qSlicerAstroSegmentDialog::typeIndex() const
+QString qSlicerAstroSegmentEditor::segmentID() const
 {
-  Q_D(const qSlicerAstroSegmentDialog);
+  Q_D(const qSlicerAstroSegmentEditor);
+  return d->SegmentID;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroSegmentEditor::segmentName() const
+{
+  Q_D(const qSlicerAstroSegmentEditor);
+  return d->Name->text().trimmed();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSegmentEditor::setSegmentName(const QString& name)
+{
+  Q_D(qSlicerAstroSegmentEditor);
+  d->Name->setText(name);
+}
+
+//-----------------------------------------------------------------------------
+QColor qSlicerAstroSegmentEditor::color() const
+{
+  Q_D(const qSlicerAstroSegmentEditor);
+  return d->Color;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSegmentEditor::setColor(const QColor& color)
+{
+  Q_D(qSlicerAstroSegmentEditor);
+  if (!color.isValid())
+    {
+    return;
+    }
+  d->Color = color;
+  d->ColorPicker->setColor(color);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroSegmentEditor::typeIndex() const
+{
+  Q_D(const qSlicerAstroSegmentEditor);
   QListWidgetItem* item = d->TypeList->currentItem();
   return item && item->data(IndexRole).isValid() ? item->data(IndexRole).toInt() : -1;
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSegmentDialog::setTypeIndex(int index)
+void qSlicerAstroSegmentEditor::setTypeIndex(int index)
 {
-  Q_D(qSlicerAstroSegmentDialog);
+  Q_D(qSlicerAstroSegmentEditor);
   for (int row = 0; row < d->TypeList->count(); row++)
     {
     QListWidgetItem* item = d->TypeList->item(row);
@@ -284,17 +294,17 @@ void qSlicerAstroSegmentDialog::setTypeIndex(int index)
 }
 
 //-----------------------------------------------------------------------------
-QString qSlicerAstroSegmentDialog::terminology() const
+QString qSlicerAstroSegmentEditor::terminology() const
 {
-  Q_D(const qSlicerAstroSegmentDialog);
+  Q_D(const qSlicerAstroSegmentEditor);
   const int index = this->typeIndex();
   return (d->Types && index > 0) ? QString::fromStdString(d->Types->GetTerminologyAsString(index)) : QString();
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSegmentDialog::onTypeChanged()
+void qSlicerAstroSegmentEditor::onTypeChanged()
 {
-  Q_D(qSlicerAstroSegmentDialog);
+  Q_D(qSlicerAstroSegmentEditor);
   const int index = this->typeIndex();
   if (d->Types && index > 0)
     {
@@ -306,38 +316,44 @@ void qSlicerAstroSegmentDialog::onTypeChanged()
 }
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSegmentDialog::apply()
+bool qSlicerAstroSegmentEditor::apply()
 {
-  Q_D(qSlicerAstroSegmentDialog);
+  Q_D(qSlicerAstroSegmentEditor);
   vtkSegment* segment = d->SegmentationNode && d->SegmentationNode->GetSegmentation() ?
     d->SegmentationNode->GetSegmentation()->GetSegment(d->SegmentID.toStdString()) : nullptr;
   if (!segment)
     {
     return false;
     }
+  {
   MRMLNodeModifyBlocker blocker(d->SegmentationNode);
-  if (!this->name().isEmpty())
+  if (!this->segmentName().isEmpty())
     {
-    segment->SetName(this->name().toUtf8().constData());
+    segment->SetName(this->segmentName().toUtf8().constData());
     segment->SetNameAutoGenerated(false);
     }
-  segment->SetColor(d->Color.redF(), d->Color.greenF(), d->Color.blueF());
-  segment->SetColorAutoGenerated(false);
+  // the type first (only a new one): a change of the terminology gives the
+  // segment the colour of its type
   const QString terminology = this->terminology();
-  if (!terminology.isEmpty())
+  if (!terminology.isEmpty() && terminology.toStdString() != segment->GetTerminology())
     {
     segment->SetTerminology(terminology.toStdString());
     }
+  segment->SetColor(d->Color.redF(), d->Color.greenF(), d->Color.blueF());
+  segment->SetColorAutoGenerated(false);
+  }
+  // the colour chosen once more, after the observers of the modified segment
+  // (they may give it the colour of its type)
+  segment->SetColor(d->Color.redF(), d->Color.greenF(), d->Color.blueF());
+  segment->SetColorAutoGenerated(false);
+  this->setVisible(false);
+  emit this->applied(d->SegmentID);
   return true;
 }
 
 //-----------------------------------------------------------------------------
-bool qSlicerAstroSegmentDialog::editSegment(vtkMRMLNode* segmentationNode, const QString& segmentID, QWidget* parent)
+void qSlicerAstroSegmentEditor::cancel()
 {
-  qSlicerAstroSegmentDialog dialog(parent);
-  if (!dialog.setSegment(segmentationNode, segmentID))
-    {
-    return false;
-    }
-  return dialog.exec() == QDialog::Accepted && dialog.apply();
+  this->setVisible(false);
+  emit this->cancelled();
 }

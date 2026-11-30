@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -231,6 +232,14 @@ public:
   /// VolumeRenderingQuality: Adaptive, Normal, Maximum), also of new 3D views
   void SetDefaultVolumeRenderingQuality(int quality);
   int GetDefaultVolumeRenderingQuality() const { return this->DefaultVolumeRenderingQuality; }
+
+  /// The renderer of the volume renderings: "GPU" (ray casting on the
+  /// graphics card, the default) or "CPU". It is the method of the new
+  /// renderings and, with changeExisting, the renderings of the scene are
+  /// made again with it (their properties kept).
+  void SetVolumeRenderingMethod(const std::string& method, bool changeExisting = true);
+  /// "GPU" or "CPU": the method of the new renderings
+  std::string GetVolumeRenderingMethod();
   vtkBooleanMacro(AutoShowActiveVolume, bool);
 
   /// Show or hide a cube in the 3D views (prepared by PrepareVolumeRendering

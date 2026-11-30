@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -87,7 +88,7 @@
 #include <qSlicerAstroVolumeLayoutSliceViewFactory.h>
 #include <qSlicerAstroVolumeModule.h>
 #include "qSlicerAstroMouseMoveCompressor.h"
-#include <qSlicerAstroSettingsDialog.h>
+#include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroBackgroundRunner.h>
 #include <qSlicerAstroVolumeModuleWidget.h>
@@ -630,7 +631,10 @@ void qSlicerAstroVolumeModule::setup()
   logic->SetVolumeRenderingLogic(vtkSlicerVolumeRenderingLogic::SafeDownCast(d->volumeRendering->logic()));
   // the settings of SlicerAstro (Settings of the Welcome page and of the
   // AstroWorkbench)
-  qSlicerAstroSettingsDialog::applySettings(logic);
+  qSlicerAstroSettingsPage::applySettings(logic);
+  // the owner of the pages of SlicerAstro (Python: the property
+  // SlicerAstroPageHost of the application)
+  qSlicerAstroPageHost::instance();
 
   qSlicerAbstractModuleWidget*  volumeRenderingWidget =
       dynamic_cast<qSlicerAbstractModuleWidget*>
