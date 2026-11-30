@@ -239,6 +239,8 @@ class Archive:
                 if path == "/alma/datalink":
                     return self.send(200, "application/x-votable+xml;content=datalink",
                                      archive.almaDatalink(parameters.get("ID", "")))
+                if path == "/alma/files/pkg_001_of_001.tar":
+                    return self.send(200, "application/x-tar", archive.almaPackage())
                 if path == "/alma/soda" or (path.startswith("/alma/files/") and ".fits" in path):
                     return self.send(200, "application/octet-stream", archive.cube)
                 if path == "/mocserver":
@@ -310,6 +312,25 @@ class Archive:
     ALMA_FILES = ("member.uid___A001_X1_X2.J1229p0203_bp.spw16.cube.I.pbcor.fits",
                   "member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pb.fits.gz",
                   "member.uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor.fits")
+
+    def almaPackage(self):
+        """The tar package of the observation: its files (the cube of the
+        result and others)."""
+        import io
+        import tarfile
+        output = io.BytesIO()
+        with tarfile.open(fileobj=output, mode="w") as archive:
+            for name in self.ALMA_FILES:
+                if name.endswith(".fits.gz"):
+                    continue
+                info = tarfile.TarInfo(f"2015.1.X/science_goal/member.uid___A001_X1_X2/product/{name}")
+                info.size = len(self.cube)
+                archive.addfile(info, io.BytesIO(self.cube))
+            # an entry out of the package folder is not extracted
+            info = tarfile.TarInfo("../outside.fits")
+            info.size = len(self.cube)
+            archive.addfile(info, io.BytesIO(self.cube))
+        return output.getvalue()
 
     def almaDatalink(self, identifier):
         base = self.url
@@ -938,6 +959,21 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
         self.assertEqual(len(volumes), 1)
         self.assertEqual(volumes[0].GetName(), "uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor-cutout")
+        # the package (tar): unpacked, its files retrieved, the cube of the
+        # result imported (not the calibrator), nothing out of its folder
+        package = [product for product in database.products(ids[0])
+                   if (product["access_url"] or "").endswith("pkg_001_of_001.tar")][0]
+        browser.downloadProduct(package["id"], True)
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        names = [os.path.basename(file["absolute_path"]) for file in database.files(ids[0])]
+        self.assertIn("pkg_001_of_001.tar", names)
+        self.assertIn("member.uid___A001_X1_X2.J1229p0203_bp.spw16.cube.I.pbcor.fits", names)
+        self.assertNotIn("outside.fits", names)
+        self.assertFalse(os.path.exists(os.path.join(self.directory, "VO", "data", "ALMA", "outside.fits")))
+        volumes = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
+        self.assertEqual(sorted(volume.GetName() for volume in volumes),
+                         ["uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor",
+                          "uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor-cutout"])
         browser.close()
 
     def test_Archives(self):
@@ -1097,6 +1133,18 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(set(products), {"#this", "#thumbnail", "#cutout"})
         cutoutFrame = slicer.util.findChild(browser, "AstroVOCutoutFrame")
         self.assertTrue(cutoutFrame.visible)
+        # the cutout service is the Cutout card (folded), not a product
+        self.assertEqual(slicer.util.findChild(browser, "AstroVOProductsList").count, 2)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVOCutoutBody").visible)
+        slicer.util.findChild(browser, "AstroVOCutoutToggle").click()
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOCutoutBody").visible)
+        # the chip of an archive hides and shows its results
+        chip = slicer.util.findChild(browser, "AstroVOServiceChip_Fixture")
+        self.assertTrue(chip.checkable)
+        chip.click()
+        self.assertEqual(len(browser.resultIds()), 0)
+        slicer.util.findChild(browser, "AstroVOServiceChip_Fixture").click()
+        self.assertEqual(len(browser.resultIds()), 3)
 
         browser.downloadProduct(products["#this"]["id"], True)
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())

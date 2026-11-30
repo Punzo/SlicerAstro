@@ -132,6 +132,10 @@ public:
     QPointer<QNetworkReply> Reply;
     QFile* File{nullptr};
     qint64 Offset{0};
+    /// time since the request, until the first data (connecting)
+    QElapsedTimer Started;
+    bool Receiving{false};
+    QString Host;
   };
   struct Worker
   {
@@ -167,6 +171,7 @@ public:
 
   qSlicerAstroVODatabase* Database{nullptr};
   QHash<int, Job*> Jobs;
+  QPointer<QTimer> ConnectingTimer;
   QList<int> Rows;
   QList<int> Queue;
   QList<Worker*> Workers;
@@ -533,10 +538,42 @@ void qSlicerAstroVOJobManagerPrivate::startDownload(Job* job)
     {
     request.setRawHeader("Range", "bytes=" + QByteArray::number(job->Offset) + "-");
     }
+  // a server that sends nothing for a minute: the download fails (it can be
+  // tried again, it goes on from where it stopped)
+  request.setTransferTimeout(60000);
   job->State = "running";
   job->Attempts++;
-  job->Message = qSlicerAstroVOJobManager::tr("Connecting");
+  job->Host = job->Url.host();
+  job->Receiving = false;
+  job->Started.start();
+  job->Message = qSlicerAstroVOJobManager::tr("Connecting to %1").arg(job->Host);
   this->changed(job);
+  if (!this->ConnectingTimer)
+    {
+    // "Connecting to <host> · 12 s" while a server has not answered yet
+    this->ConnectingTimer = new QTimer(q);
+    this->ConnectingTimer->setInterval(1000);
+    QObject::connect(this->ConnectingTimer, &QTimer::timeout, q, [this]()
+      {
+      bool waiting = false;
+      for (Job* other : this->Jobs)
+        {
+        if (other && other->Kind == "download" && other->State == "running" && !other->Receiving &&
+            other->Started.isValid())
+          {
+          waiting = true;
+          other->Message = qSlicerAstroVOJobManager::tr("Connecting to %1 · %2 s")
+                             .arg(other->Host).arg(other->Started.elapsed() / 1000);
+          this->changed(other);
+          }
+        }
+      if (!waiting)
+        {
+        this->ConnectingTimer->stop();
+        }
+      });
+    }
+  this->ConnectingTimer->start();
   emit q->jobStarted(job->Id);
   job->File = new QFile(part);
   QNetworkReply* reply = this->Network->get(request);
@@ -558,6 +595,14 @@ void qSlicerAstroVOJobManagerPrivate::startDownload(Job* job)
       return;
       }
     const qint64 done = job->Offset + received;
+    if (received > 0)
+      {
+      job->Receiving = true;
+      }
+    else
+      {
+      return;
+      }
     if (total > 0)
       {
       job->Progress = static_cast<int>(100. * static_cast<double>(done) / static_cast<double>(job->Offset + total));
@@ -591,7 +636,13 @@ void qSlicerAstroVOJobManagerPrivate::writeDownload(Job* job)
   const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   if (status >= 300 && status < 400)
     {
-    return; // redirected: the data come with the next answer
+    // redirected: the data come with the next answer
+    const QUrl target = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+    if (target.isValid() && !target.host().isEmpty())
+      {
+      job->Host = target.host();
+      }
+    return;
     }
   if (status >= 400)
     {
