@@ -101,6 +101,7 @@
 
 // AstroVolume includes
 #include <qSlicerAstroMessageWidget.h>
+#include <qSlicerAstroRowMenuButton.h>
 #include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroValueField.h>
@@ -1814,6 +1815,8 @@ void qSlicerAstroVOBrowserPrivate::init()
   StyleItemView(this->SearchesView);
   this->SearchesView->setItemDelegate(new SearchDelegate(this->SearchesView));
   this->SearchesView->setContextMenuPolicy(Qt::CustomContextMenu);
+  // the menu of a search (right-click) also from a button on the row
+  qSlicerAstroRowMenuButton::attach(this->SearchesView);
   historyLayout->addWidget(this->SearchesView, 1);
   history->setMinimumWidth(170);
 

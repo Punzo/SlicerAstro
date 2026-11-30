@@ -32,6 +32,7 @@
 #include <qMRMLSegmentsModel.h>
 #include <qMRMLSegmentsTableView.h>
 
+#include "qSlicerAstroRowMenuButton.h"
 #include "qSlicerAstroSegmentEditor.h"
 #include "qSlicerAstroSegmentsTableStyler.h"
 #include "qSlicerAstroTheme.h"
@@ -56,6 +57,8 @@ qSlicerAstroSegmentsTableStyler::qSlicerAstroSegmentsTableStyler(qMRMLSegmentsTa
   tableView->setShowGrid(false);
   tableView->setFrameShape(QFrame::NoFrame);
   tableView->verticalHeader()->setDefaultSectionSize(30);
+  // the menu of a segment (right-click) also from a button on the row
+  qSlicerAstroRowMenuButton::attach(tableView);
   QAbstractItemModel* model = tableView->model();
   for (const char* modelSignal : { SIGNAL(rowsInserted(QModelIndex,int,int)), SIGNAL(modelReset()),
                                    SIGNAL(layoutChanged()),

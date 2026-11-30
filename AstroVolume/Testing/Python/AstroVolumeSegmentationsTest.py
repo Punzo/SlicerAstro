@@ -1,6 +1,7 @@
 import os
 
 import qt
+import time
 
 import slicer
 import vtk
@@ -509,6 +510,30 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(section.copySegments(other.GetID(), False))
         np.testing.assert_array_equal(segmentMask(otherMask, "Source", other), masks["Source"])
         self.assertEqual(section.segmentCount(), 1)
+
+        # the menu of a segment (right-click) also from the button of its row
+        # (shown on the row under the mouse); the row is selected first
+        tableView = table.tableWidget()
+        rowButton = slicer.util.findChild(tableView, "AstroRowMenuButton")
+        table.setSelectedSegmentIDs([])
+        rowButton.showOnRow(tableView.model().index(0, 0))
+        self.assertFalse(rowButton.isHidden())
+        menus = []
+
+        def closeMenu():
+            menu = qt.QApplication.activePopupWidget()
+            menus.append([action.text for action in menu.actions()] if menu else [])
+            if menu:
+                menu.close()
+
+        qt.QTimer.singleShot(100, closeMenu)
+        rowButton.openMenu()
+        end = time.time() + 5.
+        while not menus and time.time() < end:
+            slicer.app.processEvents()
+            time.sleep(0.02)
+        self.assertEqual(list(section.selectedSegmentIDs()), ["Source"])
+        self.assertIn("Jump slices", menus[0])
 
         # the name, type and colour of a segment: edited inline under the list
         # (no dialog); Apply writes them, Cancel leaves the segment

@@ -1212,4 +1212,21 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(len(subtitles), 4)
         self.assertFalse([subtitle for subtitle in subtitles if "searching" in subtitle], subtitles)
         self.assertIn("300 results", subtitles[1])
+        # the menu of a search (right-click) also from the button of its row
+        searchesView = slicer.util.findChild(browser, "AstroVOSearchesView")
+        rowButton = slicer.util.findChild(searchesView, "AstroRowMenuButton")
+        rowButton.showOnRow(history.index(1, 0))
+        self.assertFalse(rowButton.isHidden())
+        menus = []
+
+        def closeMenu():
+            menu = qt.QApplication.activePopupWidget()
+            menus.append([action.text for action in menu.actions()] if menu else [])
+            if menu:
+                menu.close()
+
+        qt.QTimer.singleShot(100, closeMenu)
+        rowButton.openMenu()
+        self.assertEqual(len(menus), 1)
+        self.assertTrue([text for text in menus[0] if text], menus)
         browser.close()
