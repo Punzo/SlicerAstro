@@ -420,7 +420,9 @@ def obscoreQuery(search, geometry, maximumRows):
     if search["product_type"]:
         if not re.fullmatch(r"[a-z\-]+", search["product_type"]):
             raise WorkerError(f"Unknown product type {search['product_type']}", "input")
-        conditions.append(f"dataproduct_type = '{search['product_type']}'")
+        # (some archives write it in capitals, e.g. JVO: CUBE)
+        conditions.append(f"(dataproduct_type = '{search['product_type']}' OR "
+                          f"dataproduct_type = '{search['product_type'].upper()}')")
     if search["em_min"] is not None and search["em_max"] is not None:
         conditions.append("em_min <= %.10g AND em_max >= %.10g" % (search["em_max"], search["em_min"]))
     return f"SELECT TOP {int(maximumRows) + 1} * FROM ivoa.obscore WHERE " + " AND ".join(conditions)
@@ -515,6 +517,9 @@ def queryDone(database, search, service, rows, truncated, started):
 
 
 def insertResult(database, search, service, values):
+    # (the type in lower case: some archives write it in capitals, e.g. JVO)
+    if isinstance(values.get("dataproduct_type"), str):
+        values = dict(values, dataproduct_type=values["dataproduct_type"].lower())
     columns = list(values.keys())
     cursor = database.execute(
         f"INSERT INTO results (search_id, service_id, {', '.join(columns)}) "
@@ -840,7 +845,8 @@ def actionThumbnail(context, result=None, size=256, timeout=30, **parameters):
         raise WorkerError("The result is not in the database.", "input")
     serviceRow = database.execute("SELECT mode FROM services WHERE id = ?", (row["service_id"],)).fetchone()
     folder = context.folder("thumbnails")
-    if serviceRow is not None and serviceRow["mode"] == "hips":
+    surveyImage = row["access_format"] == SURVEY_IMAGE_FORMAT
+    if serviceRow is not None and serviceRow["mode"] == "hips" and not surveyImage:
         content = surveyThumbnail(context, row, timeout)
         if content and imageExtension(content):
             return saveThumbnail(database, folder, result, content, imageExtension(content), "survey")
@@ -865,8 +871,10 @@ def actionThumbnail(context, result=None, size=256, timeout=30, **parameters):
             return saveThumbnail(database, folder, result, content, extension, "preview")
     if row["s_ra"] is not None and row["s_dec"] is not None:
         fov = max(min((row["s_fov"] or 0.) * 1.2, 10.), 2. / 60.)
+        # (a survey image: the survey itself)
+        survey = row["obs_id"] if surveyImage else "CDS/P/DSS2/color"
         query = urllib.parse.urlencode({
-            "hips": "CDS/P/DSS2/color", "width": size, "height": size, "fov": fov, "projection": "TAN",
+            "hips": survey, "width": size, "height": size, "fov": fov, "projection": "TAN",
             "coordsys": "icrs", "ra": row["s_ra"], "dec": row["s_dec"], "format": "jpg"})
         try:
             service = os.environ.get("SLICERASTRO_VO_HIPS2FITS_URL", HIPS2FITS_URL)
@@ -1115,15 +1123,19 @@ def surveyCoverage(context, record, timeout, session=None):
 
 def querySurveys(context, searchRow, serviceRow, maximumRows, timeout, started):
     """The survey cubes (HiPS3D) of the MocServer that have data in the disc
-    and the spectral range of a search: one result each, with a cutout as
-    its product."""
+    and the spectral range of a search (searches of cubes), and the survey
+    images (2D HiPS) that cover it (searches of images): one result each,
+    with a cutout as its product."""
     import concurrent.futures
     import threading
     surveys = surveysModule()
     database = context.database
     search, service = searchRow["id"], serviceRow["id"]
     matches = []
+    images = []
     try:
+        if searchRow["product_type"] in (None, "", "image"):
+            images = surveyImageRecords(context, serviceRow["url"], searchRow, timeout)
         records = []
         if searchRow["product_type"] in (None, "", "cube"):
             response = context.session.get(serviceRow["url"], params={
@@ -1164,8 +1176,9 @@ def querySurveys(context, searchRow, serviceRow, maximumRows, timeout, started):
         return number(record.get("s_pixel_scale")) or number(record.get("hips_pixel_scale")) or 1.
 
     matches.sort(key=lambda record: (pixelScale(record), record.get("obs_title") or record["ID"]))
-    truncated = len(matches) > maximumRows
+    truncated = len(matches) + len(images) > maximumRows
     matches = matches[:maximumRows]
+    images = images[:max(0, maximumRows - len(matches))]
     database.execute("DELETE FROM results WHERE search_id = ? AND service_id = ?", (search, service))
     for record in matches:
         # no resolution (the HiPS gives the pixel of the data, not the beam)
@@ -1193,7 +1206,146 @@ def querySurveys(context, searchRow, serviceRow, maximumRows, timeout, started):
             "VALUES (?, '#cutout', ?, 'application/fits', NULL, 'hips3d', ?)",
             (result, "A cube cut out of the survey (its HiPS3D tiles)",
              json.dumps({"standardID": "hips3d", "accessURL": values["access_url"]})))
-    return queryDone(database, search, service, len(matches), truncated, started)
+    for record in images:
+        insertSurveyImage(database, searchRow, service, record)
+    return queryDone(database, search, service, len(matches) + len(images), truncated, started)
+
+
+# --------------------------------------------------------------------------
+# survey images of the CDS (HiPS, as Aladin shows them): the MocServer lists
+# those that cover the search disc, hips2fits cuts a FITS image of them
+
+# the classic survey images (those of the image servers of DS9 and Aladin),
+# in this order; only HiPS of FITS tiles (the colour ones are pictures)
+SURVEY_IMAGES = (
+    "CDS/P/DSS2/red", "CDS/P/DSS2/blue", "CDS/P/DSS2/NIR",
+    "CDS/P/SDSS9/u", "CDS/P/SDSS9/g", "CDS/P/SDSS9/r", "CDS/P/SDSS9/i", "CDS/P/SDSS9/z",
+    "CDS/P/PanSTARRS/DR1/g", "CDS/P/PanSTARRS/DR1/r", "CDS/P/PanSTARRS/DR1/i", "CDS/P/PanSTARRS/DR1/z",
+    "CDS/P/PanSTARRS/DR1/y",
+    "CDS/P/DESI-Legacy-Surveys/DR10/g", "CDS/P/DESI-Legacy-Surveys/DR10/r", "CDS/P/DESI-Legacy-Surveys/DR10/i",
+    "CDS/P/DESI-Legacy-Surveys/DR10/z",
+    "CDS/P/Skymapper/DR4/g", "CDS/P/Skymapper/DR4/i",
+    "CDS/P/GALEXGR6_7/FUV", "CDS/P/GALEXGR6_7/NUV",
+    "CDS/P/2MASS/J", "CDS/P/2MASS/H", "CDS/P/2MASS/K",
+    "CDS/P/allWISE/W1", "CDS/P/allWISE/W2", "CDS/P/allWISE/W3", "CDS/P/allWISE/W4",
+    "CDS/P/NVSS", "NRAO/P/VLASS-Quicklook-MedianStack", "CDS/P/SUMSS", "Leiden/P/TGSSADR", "CDS/P/VLSSr",
+    "CDS/P/HI4PI/NHI",
+    "CDS/P/RASS",
+)
+
+
+def surveyImagesExpression():
+    return "(" + "||".join(f"ID={identifier}" for identifier in SURVEY_IMAGES) + ")&&hips_tile_format=*fits*"
+
+
+SURVEY_IMAGE_FORMAT = "application/x-hips"
+
+
+def surveyImageRecords(context, url, searchRow, timeout):
+    """The survey images (2D HiPS) that cover the disc of a search (and its
+    spectral range), in the order of SURVEY_IMAGES."""
+    response = context.session.get(url, params={
+        "RA": searchRow["ra"], "DEC": searchRow["dec"], "SR": max(searchRow["radius"] or 0., 1. / 3600.),
+        "intersect": "overlaps", "expr": surveyImagesExpression(), "get": "record", "fmt": "json"},
+        timeout=(CONNECT_TIMEOUT, timeout))
+    if response.status_code >= 400:
+        raise httpError(response.status_code)
+    records = [record for record in response.json() if isinstance(record, dict) and record.get("ID")]
+    if searchRow["em_min"] is not None and searchRow["em_max"] is not None:
+        def overlaps(record):
+            low, high = number(record.get("em_min")), number(record.get("em_max"))
+            return low is None or high is None or (low <= searchRow["em_max"] and high >= searchRow["em_min"])
+        records = [record for record in records if overlaps(record)]
+    order = {identifier: index for index, identifier in enumerate(SURVEY_IMAGES)}
+    records.sort(key=lambda record: order.get(record["ID"], len(order)))
+    return records
+
+
+def insertSurveyImage(database, searchRow, service, record):
+    """A survey image as a result, with a cutout (hips2fits) as its product."""
+    scale = surveyPixelScale(record)
+    values = {column: None for column in OBSCORE_COLUMNS}
+    values.update({
+        "obs_publisher_did": record.get("creator_did") or f"ivo://{record['ID']}",
+        "obs_id": record["ID"],
+        "obs_collection": record.get("obs_title") or record["ID"],
+        "dataproduct_type": "image",
+        "s_ra": searchRow["ra"],
+        "s_dec": searchRow["dec"],
+        "s_fov": 2. * (searchRow["radius"] or 0.1),
+        "s_resolution": scale * 3600. if scale else None,
+        "em_min": number(record.get("em_min")),
+        "em_max": number(record.get("em_max")),
+        "t_min": number(record.get("t_min")),
+        "t_max": number(record.get("t_max")),
+        "access_url": HIPS2FITS_URL,
+        "access_format": SURVEY_IMAGE_FORMAT,
+        "columns": json.dumps(record, default=str),
+        "products_status": "done",
+    })
+    result = insertResult(database, searchRow["id"], service, values)
+    database.execute(
+        "INSERT INTO products (result_id, semantics, description, content_type, access_url, service_def, service) "
+        "VALUES (?, '#cutout', ?, 'application/fits', NULL, 'hips2fits', ?)",
+        (result, "An image cut out of the survey (hips2fits of the CDS)",
+         json.dumps({"standardID": "hips2fits", "accessURL": HIPS2FITS_URL})))
+
+
+def surveyPixelScale(record):
+    """The pixel of a survey (deg): its pixel scale, or that of its deepest
+    tiles when finer (some HiPS declare a wrong scale)."""
+    scales = []
+    declared = number(record.get("hips_pixel_scale"))
+    if declared:
+        scales.append(declared)
+    order, width = number(record.get("hips_order")), number(record.get("hips_tile_width"))
+    if order is not None and width:
+        pixels = 12. * 4. ** (order + math.log2(width))
+        scales.append(math.degrees(math.sqrt(4. * math.pi / pixels)))
+    return min(scales) if scales else None
+
+
+def surveyImageCutout(context, row, circle, path, timeout, maximumPixels=2048):
+    """A FITS image of a survey (2D HiPS) around a position, cut by hips2fits
+    (TAN projection, the pixel of the survey, at most maximumPixels a side)."""
+    try:
+        record = json.loads(row["columns"] or "{}")
+    except ValueError:
+        record = {}
+    search = context.database.execute("SELECT * FROM searches WHERE id = ?", (row["search_id"],)).fetchone()
+    if circle:
+        ra, dec, radius = (float(value) for value in circle)
+    else:
+        ra, dec, radius = search["ra"], search["dec"], search["radius"] or 0.1
+    fov = 2. * max(radius, 1. / 3600.)
+    scale = surveyPixelScale(record) or fov / 512.
+    pixels = int(min(maximumPixels, max(64, math.ceil(fov / scale))))
+    query = {"hips": row["obs_id"], "ra": ra, "dec": dec, "fov": fov, "width": pixels, "height": pixels,
+             "projection": "TAN", "coordsys": "icrs", "format": "fits"}
+    service = os.environ.get("SLICERASTRO_VO_HIPS2FITS_URL", HIPS2FITS_URL)
+    send(id=context.requestId, event="progress", progress=10,
+         message=f"Cutting {pixels} x {pixels} pixels of {row['obs_collection']}")
+    try:
+        response = context.session.get(service, params=query, timeout=(CONNECT_TIMEOUT, timeout), stream=True)
+        if response.status_code >= 400:
+            raise httpError(response.status_code)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        temporary = path + ".part"
+        with open(temporary, "wb") as output:
+            for chunk in response.iter_content(1 << 20):
+                output.write(chunk)
+    except WorkerError:
+        raise
+    except Exception as error:
+        raise friendlyError(error, timeout)
+    with open(temporary, "rb") as file:
+        if not file.read(9).startswith(b"SIMPLE"):
+            os.remove(temporary)
+            raise WorkerError(f"The survey {row['obs_collection']} gave no FITS image there.", "not-found")
+    os.replace(temporary, path)
+    cutout = {"CIRCLE": "%.8f %.8f %.8f" % (ra, dec, radius), "HIPS": row["obs_id"], "PIXELS": pixels}
+    return {"path": path, "url": f"{service}?{urllib.parse.urlencode(query)}", "size": os.path.getsize(path),
+            "cutout": cutout, "pixels": pixels}
 
 
 def surveyResult(database, result):
@@ -1240,6 +1392,9 @@ def actionSurveyCutout(context, result=None, circle=None, band=None, path=None, 
     surveys = surveysModule()
     if not path:
         raise WorkerError("No file for the cutout.", "input")
+    imageRow = context.database.execute("SELECT * FROM results WHERE id = ?", (result,)).fetchone()
+    if imageRow is not None and imageRow["access_format"] == SURVEY_IMAGE_FORMAT:
+        return surveyImageCutout(context, imageRow, circle, path, timeout)
     row, record, search = surveyResult(context.database, result)
     if circle:
         ra, dec, radius = (float(value) for value in circle)

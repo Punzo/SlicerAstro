@@ -447,7 +447,8 @@ void qSlicerAstroVODatabasePrivate::addServices()
     if (existing.isValid())
       {
       // the description follows SlicerAstro and the user's changes; enabled
-      // stays the user's choice
+      // is the user's choice (in the settings), else the default of
+      // SlicerAstro (e.g. an archive switched off in a new version)
       this->run("UPDATE services SET name = ?, title = ?, url = ?, builtin = 1, geometry = ?, mode = ?, note = ?, "
                 "account = ?, key = ? WHERE id = ?",
                 {service.value("name").toString(), service.value("title").toString(), url, geometry,
@@ -455,6 +456,11 @@ void qSlicerAstroVODatabasePrivate::addServices()
       if (changes.contains("enabled"))
         {
         this->run("UPDATE services SET enabled = ? WHERE id = ?", {changes.value("enabled").toBool() ? 1 : 0, existing});
+        }
+      else if (this->settingsAvailable())
+        {
+        this->run("UPDATE services SET enabled = ? WHERE id = ?", {service.value("enabled").toBool(true) ? 1 : 0,
+                                                                     existing});
         }
       }
     else

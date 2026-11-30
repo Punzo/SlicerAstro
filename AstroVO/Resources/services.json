@@ -42,6 +42,33 @@
     "note": "ESO telescopes, e.g. the MUSE integral-field cubes."
   },
   {
+    "name": "Nobeyama",
+    "title": "Nobeyama 45 m telescope (Japanese Virtual Observatory)",
+    "url": "http://jvo.nao.ac.jp/skynode/do/tap/nobeyama",
+    "enabled": true,
+    "geometry": "contains",
+    "mode": "sync",
+    "note": "CO cubes and moment maps of the Nobeyama 45 m telescope: COMING (nearby galaxies), FUGIN (Galactic plane) and more, as FITS files."
+  },
+  {
+    "name": "JVO ALMA",
+    "title": "ALMA FITS archive (Japanese Virtual Observatory)",
+    "url": "http://jvo.nao.ac.jp/skynode/do/tap/alma",
+    "enabled": true,
+    "geometry": "contains",
+    "mode": "sync",
+    "note": "The ALMA pipeline cubes and images one by one, as FITS files (without the tar packages of the ALMA archive)."
+  },
+  {
+    "name": "ESA JWST",
+    "title": "European JWST Archive (ESAC)",
+    "url": "https://jwst.esac.esa.int/server/tap",
+    "enabled": false,
+    "geometry": "contains",
+    "mode": "sync",
+    "note": "JWST data, e.g. the NIRSpec and MIRI integral-field cubes; delivered as zip packages (also at CADC and MAST)."
+  },
+  {
     "name": "MAST",
     "title": "Mikulski Archive for Space Telescopes (CAOM)",
     "url": "https://mast.stsci.edu/vo-tap/api/v0.1/caom",
@@ -63,17 +90,17 @@
     "name": "ASTRON",
     "title": "ASTRON VO (Apertif, LOFAR)",
     "url": "https://vo.astron.nl/__system__/tap/run/tap",
-    "enabled": true,
+    "enabled": false,
     "geometry": "intersects",
     "mode": "sync",
-    "note": "Apertif (WSRT) HI spectral cubes of the imaging surveys, LOFAR surveys."
+    "note": "Apertif (WSRT) HI spectral cubes of the imaging surveys, LOFAR surveys. Off by default: the service often does not answer (its entry in the VO Registry dates from 2021)."
   },
   {
     "name": "CDS",
-    "title": "CDS survey cubes (HiPS3D)",
+    "title": "CDS surveys (HiPS3D cubes, HiPS images)",
     "url": "https://alasky.cds.unistra.fr/MocServer/query",
     "enabled": true,
     "mode": "hips",
-    "note": "Survey cubes of the CDS: HI4PI, GALFA-HI, CGPS, WALLABY, MUSE, MaNGA, PHANGS-ALMA and more; cutouts made of their tiles, without an account."
+    "note": "Survey cubes of the CDS (HI4PI, GALFA-HI, CGPS, WALLABY, MUSE, MaNGA, PHANGS-ALMA and more; cutouts made of their tiles) and the survey images Aladin shows (DSS2, SDSS, Pan-STARRS, DESI Legacy, SkyMapper, GALEX, 2MASS, WISE, NVSS, VLASS, SUMSS, TGSS, VLSSr, HI4PI, ROSAT; FITS images cut by hips2fits); without an account."
   }
 ]

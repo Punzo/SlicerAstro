@@ -111,6 +111,29 @@ def surveyRecords(base):
     return [hi, south, optical]
 
 
+def surveyImageRecords():
+    """The survey images (2D HiPS) of the MocServer covering a position."""
+    return [{"ID": "CDS/P/DSS2/red", "obs_title": "DSS2 Red (F+R)", "dataproduct_type": "image",
+             "hips_tile_format": "jpeg fits", "hips_pixel_scale": "2.236E-4", "hips_order": "9",
+             "hips_tile_width": "512", "em_min": "5.9E-7", "em_max": "7.1E-7", "creator_did": "ivo://CDS/P/DSS2/red"}]
+
+
+def surveyImage(parameters):
+    """The FITS image hips2fits cuts (a small TAN image around the position)."""
+    import io
+    from astropy.io import fits
+    size = 32
+    header = fits.Header()
+    header.update({"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": float(parameters["ra"]),
+                   "CRVAL2": float(parameters["dec"]), "CRPIX1": size / 2., "CRPIX2": size / 2.,
+                   "CDELT1": -float(parameters["fov"]) / size, "CDELT2": float(parameters["fov"]) / size,
+                   "BUNIT": "counts"})
+    data = np.arange(size * size, dtype=np.float32).reshape(size, size)
+    output = io.BytesIO()
+    fits.PrimaryHDU(data, header).writeto(output)
+    return output.getvalue()
+
+
 def spaceFrequencyMoc(frequencyRanges, spaceRanges):
     """A space-frequency MOC (FITS, ranges): the frequency values with the
     sign bit, each followed by the space ranges (order 29)."""
@@ -244,7 +267,11 @@ class Archive:
                 if path == "/alma/soda" or (path.startswith("/alma/files/") and ".fits" in path):
                     return self.send(200, "application/octet-stream", archive.cube)
                 if path == "/mocserver":
-                    return self.send(200, "application/json", json.dumps(surveyRecords(base)).encode("utf-8"))
+                    # (with a position: the survey images that cover it)
+                    records = surveyImageRecords() if "RA" in parameters else surveyRecords(base)
+                    return self.send(200, "application/json", json.dumps(records).encode("utf-8"))
+                if path == "/hips2fits" and parameters.get("format") == "fits":
+                    return self.send(200, "application/fits", surveyImage(parameters))
                 if path.startswith("/hips3d/") and path.endswith("/Moc.fits"):
                     from AstroVOLib import surveys
                     low = surveys.frequencyHash(1.4174e9, 20) << 31
@@ -849,6 +876,38 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(answer["kind"], "survey")
         with open(os.path.join(os.path.dirname(path), "thumbnails", answer["thumbnail"]), "rb") as file:
             self.assertTrue(file.read(8).startswith(b"\x89PNG"))
+
+        # survey images (2D HiPS, e.g. DSS2): those covering the position, in
+        # searches of images; a FITS image cut by hips2fits at the pixel of
+        # the survey; the picture of the survey itself
+        context.database.execute(
+            "INSERT INTO searches (created, target, ra, dec, radius, product_type, status) "
+            "VALUES ('now', 'NGC 4636', 190.7077, 2.6878, 0.2, 'image', 'running')")
+        context.database.commit()
+        self.assertEqual(worker.actionQuery(context, search=2, service=1)["rows"], 1)
+        image = context.database.execute("SELECT * FROM results WHERE search_id = 2").fetchone()
+        self.assertEqual((image["obs_id"], image["dataproduct_type"], image["access_format"]),
+                         ("CDS/P/DSS2/red", "image", "application/x-hips"))
+        self.assertAlmostEqual(image["s_resolution"], 2.236e-4 * 3600., 1)
+        product = context.database.execute("SELECT * FROM products WHERE result_id = ?", (image["id"],)).fetchone()
+        self.assertEqual((product["semantics"], product["service_def"]), ("#cutout", "hips2fits"))
+        imagePath = os.path.join(self.directory, "worker", "data", "DSS2-cutout.fits")
+        answer = worker.actionSurveyCutout(context, result=image["id"], circle=[190.7077, 2.6878, 0.1],
+                                           path=imagePath)
+        with fits.open(imagePath) as hdus:
+            self.assertEqual(hdus[0].header["NAXIS"], 2)
+            self.assertEqual(hdus[0].header["CTYPE1"], "RA---TAN")
+        cut = [parameters for route, parameters in self.archive.requests
+               if route == "/hips2fits" and parameters.get("format") == "fits"][-1]
+        self.assertEqual(cut["hips"], "CDS/P/DSS2/red")
+        self.assertEqual(int(cut["width"]), round(0.2 / 2.236e-4 + 0.5))
+        self.assertEqual(answer["cutout"]["HIPS"], "CDS/P/DSS2/red")
+        answer = worker.actionThumbnail(context, result=image["id"])
+        self.assertEqual(answer["kind"], "sky")
+        self.assertEqual([parameters for route, parameters in self.archive.requests
+                          if route == "/hips2fits"][-1]["hips"], "CDS/P/DSS2/red")
+        # (a search of cubes: no survey images)
+        self.assertNotIn("RA", [parameters for route, parameters in self.archive.requests if route == "/mocserver"][0])
         context.database.close()
 
         # in the browser: a search, the cutout card, the cutout in the scene
@@ -1089,6 +1148,16 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             connection.close()
             self.assertTrue(database.open(os.path.join(self.directory, "VO3")), database.lastError())
             self.assertEqual([service["name"] for service in database.services()].count("ASTRON"), 1)
+            # an archive SlicerAstro switched off (ASTRON): off in a folder made
+            # when it was on, the user not having chosen
+            path = database.databasePath()
+            database.close()
+            connection = sqlite3.connect(path)
+            connection.execute("UPDATE services SET enabled = 1 WHERE key = 'ASTRON'")
+            connection.commit()
+            connection.close()
+            self.assertTrue(database.open(os.path.join(self.directory, "VO3")), database.lastError())
+            self.assertEqual({service["name"]: service for service in database.services()}["ASTRON"]["enabled"], 0)
             browser.openDatabase(os.path.join(self.directory, "VO2"))
             services = {service["name"]: service for service in database.services()}
 
@@ -1225,6 +1294,37 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(thumbnail.GetAttribute("SlicerAstro.VO.Service"), "Fixture")
         self.assertEqual(slicer.app.applicationLogic().GetSelectionNode().GetActiveVolumeID(), thumbnail.GetID())
         self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 3)
+
+        # the retrieved files are rows of the products: the data with a green
+        # check (the bar imports it), the cutout a row of its own; a product
+        # not retrieved: Download
+        fileRole = qt.Qt.UserRole + 9
+        productsList = slicer.util.findChild(browser, "AstroVOProductsList")
+        rows = {productsList.item(row).data(qt.Qt.UserRole): row for row in range(productsList.count)}
+        dataRow = rows[products["#this"]["id"]]
+        self.assertGreater(productsList.item(dataRow).data(fileRole), 0)
+        productsList.setCurrentRow(dataRow)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVOImportButton").visible)
+        self.assertTrue(slicer.util.findChild(browser, "AstroVORemoveFileButton").visible)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVODownloadButton").visible)
+        self.assertEqual([productsList.item(row).text() for row in range(productsList.count)
+                          if productsList.item(row).data(qt.Qt.UserRole) == -1], ["Cutout"])
+        # (the subtitle: the name of the file, not "download ...")
+        self.assertNotIn("download", productsList.item(dataRow).data(qt.Qt.UserRole + 2).lower())
+
+        # a job chosen in the list: its result chosen (list and cards)
+        other = [identifier for identifier in browser.resultIds() if identifier != result][0]
+        browser.selectResult(other)
+        self.assertEqual(browser.currentResult(), other)
+        jobsView = slicer.util.findChild(browser, "AstroVOJobsView")
+        model = jobsView.model()
+        downloads = [row for row in range(model.rowCount())
+                     if browser.resultOfJob(model.index(row, 0).data(qt.Qt.UserRole + 1)) == result]
+        self.assertTrue(downloads)
+        jobsView.setCurrentIndex(model.index(downloads[-1], 0))
+        self.assertEqual(browser.currentResult(), result)
+        cards = slicer.util.findChild(browser, "AstroVOResultsCards")
+        self.assertEqual(cards.selectionModel().currentIndex.row(), list(browser.resultIds()).index(result))
 
         # a search with nothing found; the history
         empty = browser.search("190.7077 2.6878", 10., "image")

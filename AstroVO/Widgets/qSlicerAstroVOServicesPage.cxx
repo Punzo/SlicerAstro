@@ -73,7 +73,7 @@ const int IdRole = Qt::UserRole + 1;
 const char* const Modes[][2] = {
   {"sync", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "TAP, ObsCore (synchronous queries)")},
   {"async", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "TAP, ObsCore (asynchronous queries, UWS)")},
-  {"hips", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Survey cubes (MocServer of the CDS, HiPS3D)")}};
+  {"hips", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Surveys (MocServer of the CDS: cubes HiPS3D, images HiPS)")}};
 /// The queries on the sky (geometry of the services table)
 const char* const Geometries[][2] = {
   {"", QT_TRANSLATE_NOOP("qSlicerAstroVOServicesPage", "Automatic (INTERSECTS, else CONTAINS)")},

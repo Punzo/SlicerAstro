@@ -476,6 +476,9 @@ const int TitleRole = Qt::UserRole + 5;
 const int FormatRole = Qt::UserRole + 6;
 const int SizeRole = Qt::UserRole + 7;
 const int MutedRole = Qt::UserRole + 8;
+/// a row of the products: the retrieved file (its id; products not
+/// retrieved: none)
+const int FileRole = Qt::UserRole + 9;
 
 //-----------------------------------------------------------------------------
 /// The searches, newest first: a few rows, read at once (no query left open)
@@ -1353,6 +1356,13 @@ public:
       painter->drawText(QRectF(right - width, entry.top(), width, entry.height()), Qt::AlignRight | Qt::AlignVCenter, size);
       right -= width + 8.;
       }
+    if (index.data(FileRole).toInt() > 0)
+      {
+      // retrieved (in the VO folder): a green check
+      const QRectF mark(right - 16., entry.center().y() - 8., 16., 16.);
+      qSlicerAstroTheme::instance()->icon("check", "ok").paint(painter, mark.toRect());
+      right -= 16. + 8.;
+      }
     const QString format = index.data(FormatRole).toString();
     if (!format.isEmpty())
       {
@@ -1678,6 +1688,10 @@ public:
   void downloadFinished(int resultId, int productId, const QVariantMap& download, const QString& cutout, bool import);
   QStringList keptFiles() const;
   int selectedProduct() const;
+  /// the retrieved file of the row chosen (-1: a product not retrieved)
+  int selectedFile() const;
+  /// the rows of the products and of the retrieved files
+  void fillProducts();
   QVariantMap sodaService(int result) const;
   /// The result is of an archive that stages its files with an account (CASDA)
   bool isStaged(const QVariantMap& result) const;
@@ -1783,8 +1797,6 @@ public:
   qSlicerAstroValueField* CutoutMaximumField{nullptr};
   QString CutoutSpectralUnit;
   QPushButton* CutoutButton{nullptr};
-  QListWidget* FilesList{nullptr};
-  QLabel* FilesHeader{nullptr};
   QPushButton* ImportButton{nullptr};
   QPushButton* FolderButton{nullptr};
   QPushButton* RemoveFileButton{nullptr};
@@ -1793,6 +1805,17 @@ public:
   // jobs
   QWidget* JobsPanel{nullptr};
   QListView* JobsView{nullptr};
+  /// the result of each job (downloads, cutouts, products, unpacking): a
+  /// job chosen in the list shows its result
+  QHash<int, int> JobResults;
+  int track(int job, int result)
+  {
+    if (job > 0 && result > 0)
+      {
+      this->JobResults.insert(job, result);
+      }
+    return job;
+  }
   QLabel* JobsSummary{nullptr};
   /// animates the spinners of the running jobs
   QTimer* JobsAnimation{nullptr};
@@ -2531,19 +2554,38 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->ProductsTable->setItemDelegate(new EntryDelegate(this->ProductsTable));
   this->ProductsTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   layout->addWidget(this->ProductsTable);
+  // one bar for the row chosen: Download (and import) a product; Import,
+  // show its folder or remove a retrieved file (green check on its row)
   QHBoxLayout* productButtons = new QHBoxLayout();
+  productButtons->setSpacing(6);
   this->DownloadButton = new QPushButton(qSlicerAstroTheme::instance()->icon("download", "on-accent"),
                                          Tr("Download"), this->Details);
   this->DownloadButton->setObjectName("AstroVODownloadButton");
   this->DownloadButton->setProperty("astroRole", "primary");
   this->DownloadButton->setToolTip(Tr("Download the product chosen into the VO folder."));
-  productButtons->addWidget(this->DownloadButton);
-  productButtons->addStretch(1);
-  layout->addLayout(productButtons);
-  this->ImportCheckBox = new QCheckBox(Tr("Import into the scene when downloaded"), this->Details);
+  this->ImportCheckBox = new QCheckBox(Tr("and import"), this->Details);
   this->ImportCheckBox->setObjectName("AstroVOImportCheckBox");
+  this->ImportCheckBox->setToolTip(Tr("Import into the scene when downloaded"));
   this->ImportCheckBox->setChecked(QSettings().value(ImportKey, true).toBool());
-  layout->addWidget(this->ImportCheckBox);
+  this->ImportButton = new QPushButton(qSlicerAstroTheme::instance()->icon("fileData", "on-accent"),
+                                       Tr("Import into the scene"), this->Details);
+  this->ImportButton->setObjectName("AstroVOImportButton");
+  this->ImportButton->setProperty("astroRole", "primary");
+  this->ImportButton->setToolTip(Tr("Import the retrieved file into the scene (double click on its row)"));
+  this->FolderButton = new QPushButton(qSlicerAstroTheme::instance()->icon("folder", "text"), QString(), this->Details);
+  this->FolderButton->setObjectName("AstroVOFolderButton");
+  this->FolderButton->setToolTip(Tr("Show the folder of the file"));
+  this->RemoveFileButton = new QPushButton(qSlicerAstroTheme::instance()->icon("trash", "text"), QString(),
+                                           this->Details);
+  this->RemoveFileButton->setObjectName("AstroVORemoveFileButton");
+  this->RemoveFileButton->setToolTip(Tr("Remove the file from the VO folder"));
+  productButtons->addWidget(this->DownloadButton);
+  productButtons->addWidget(this->ImportCheckBox);
+  productButtons->addWidget(this->ImportButton);
+  productButtons->addStretch(1);
+  productButtons->addWidget(this->FolderButton);
+  productButtons->addWidget(this->RemoveFileButton);
+  layout->addLayout(productButtons);
 
   // cutout
   this->CutoutFrame = new QFrame(this->Details);
@@ -2559,11 +2601,14 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   cutoutToggle->setAutoRaise(true);
   cutoutToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   cutoutToggle->setText(Tr("Cut out a part"));
+  cutoutToggle->setToolTip(Tr("Download only a part of the data (a circle on the sky, a spectral range): much "
+                              "smaller than the whole data"));
   cutoutToggle->setIcon(qSlicerAstroTheme::instance()->icon("chevronRight", "text"));
   cutoutToggle->setStyleSheet("QToolButton { font-weight: 600; border: none; padding: 2px 0; }");
   cutoutLayout->addWidget(cutoutToggle);
   this->CutoutNote = Note(QString(), this->CutoutFrame);
   this->CutoutNote->setObjectName("AstroVOCutoutNote");
+  this->CutoutNote->setVisible(false);
   cutoutLayout->addWidget(this->CutoutNote);
   QWidget* cutoutBody = new QWidget(this->CutoutFrame);
   cutoutBody->setObjectName("AstroVOCutoutBody");
@@ -2573,9 +2618,11 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   cutout->setHorizontalSpacing(8);
   cutout->setVerticalSpacing(4);
   cutoutLayout->addWidget(cutoutBody);
-  QObject::connect(cutoutToggle, &QToolButton::toggled, cutoutBody, [cutoutBody, cutoutToggle](bool open)
+  QObject::connect(cutoutToggle, &QToolButton::toggled, cutoutBody, [this, cutoutBody, cutoutToggle](bool open)
     {
+    // (folded: only its title)
     cutoutBody->setVisible(open);
+    this->CutoutNote->setVisible(open);
     cutoutToggle->setIcon(qSlicerAstroTheme::instance()->icon(open ? "chevronDown" : "chevronRight", "text"));
     });
   this->CutoutRAField = new qSlicerAstroValueField(this->CutoutFrame);
@@ -2614,30 +2661,6 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   cutout->addWidget(this->CutoutButton, 6, 0, 1, 2);
   layout->addWidget(this->CutoutFrame);
 
-  // retrieved files
-  this->FilesHeader = Overline(Tr("Retrieved"), this->Details);
-  layout->addWidget(this->FilesHeader);
-  this->FilesList = new QListWidget(this->Details);
-  this->FilesList->setObjectName("AstroVOFilesList");
-  StyleItemView(this->FilesList);
-  this->FilesList->setItemDelegate(new EntryDelegate(this->FilesList));
-  this->FilesList->setFixedHeight(60);
-  layout->addWidget(this->FilesList);
-  QHBoxLayout* fileButtons = new QHBoxLayout();
-  this->ImportButton = new QPushButton(qSlicerAstroTheme::instance()->icon("fileData", "text"),
-                                       Tr("Import into the scene"), this->Details);
-  this->ImportButton->setObjectName("AstroVOImportButton");
-  this->FolderButton = new QPushButton(qSlicerAstroTheme::instance()->icon("folder", "text"), QString(), this->Details);
-  this->FolderButton->setObjectName("AstroVOFolderButton");
-  this->FolderButton->setToolTip(Tr("Show the folder of the file"));
-  this->RemoveFileButton = new QPushButton(qSlicerAstroTheme::instance()->icon("trash", "text"), QString(),
-                                           this->Details);
-  this->RemoveFileButton->setObjectName("AstroVORemoveFileButton");
-  this->RemoveFileButton->setToolTip(Tr("Remove the file from the VO folder"));
-  fileButtons->addWidget(this->ImportButton, 1);
-  fileButtons->addWidget(this->FolderButton);
-  fileButtons->addWidget(this->RemoveFileButton);
-  layout->addLayout(fileButtons);
   layout->addStretch(1);
 
   QObject::connect(this->ProductsTable, &QListWidget::itemSelectionChanged, q, [this]()
@@ -2769,43 +2792,37 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
     this->CutoutMinimumField->setEnabled(checked);
     this->CutoutMaximumField->setEnabled(checked);
     });
-  QObject::connect(this->FilesList, &QListWidget::itemSelectionChanged, q, [this]()
-    {
-    const bool selected = this->FilesList->currentItem() != nullptr;
-    this->ImportButton->setEnabled(selected);
-    this->FolderButton->setEnabled(selected);
-    this->RemoveFileButton->setEnabled(selected);
-    });
-  QObject::connect(this->FilesList, &QListWidget::itemDoubleClicked, this->ImportButton, &QPushButton::click);
-  // a product: double click downloads it (or opens its page)
+  // a row: double click imports a retrieved file, downloads a product (or
+  // opens its page)
   QObject::connect(this->ProductsTable, &QListWidget::itemDoubleClicked, q, [this]()
     {
-    if (this->DownloadButton->isEnabled())
+    QPushButton* button = this->selectedFile() > 0 ? this->ImportButton : this->DownloadButton;
+    if (button->isEnabled())
       {
-      this->DownloadButton->click();
+      button->click();
       }
     });
   QObject::connect(this->ImportButton, &QPushButton::clicked, q, [this]()
     {
     Q_Q(qSlicerAstroVOBrowser);
-    if (this->FilesList->currentItem())
+    if (this->selectedFile() > 0)
       {
-      q->importFile(this->FilesList->currentItem()->data(Qt::UserRole).toInt());
+      q->importFile(this->selectedFile());
       }
     });
   QObject::connect(this->FolderButton, &QPushButton::clicked, q, [this]()
     {
-    if (this->FilesList->currentItem())
+    if (this->selectedFile() > 0)
       {
-      const QVariantMap file = this->Database->file(this->FilesList->currentItem()->data(Qt::UserRole).toInt());
+      const QVariantMap file = this->Database->file(this->selectedFile());
       QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(file.value("absolute_path").toString()).absolutePath()));
       }
     });
   QObject::connect(this->RemoveFileButton, &QPushButton::clicked, q, [this]()
     {
-    if (this->FilesList->currentItem())
+    if (this->selectedFile() > 0)
       {
-      this->Database->removeFile(this->FilesList->currentItem()->data(Qt::UserRole).toInt());
+      this->Database->removeFile(this->selectedFile());
       }
     });
   return this->Details;
@@ -2857,13 +2874,24 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
       }
     else
       {
-      this->Jobs->retry(id);
+      this->track(this->Jobs->retry(id), this->JobResults.value(id, -1));
       }
     };
   this->JobsView->setItemDelegate(delegate);
   this->JobsView->setFixedHeight(4 * 54 + 6);
   layout->addWidget(this->JobsView);
   QObject::connect(this->Jobs, &QAbstractItemModel::rowsInserted, this->JobsView, &QListView::scrollToBottom);
+  // a job chosen: its result shown (in its search), in the list and the cards
+  QObject::connect(this->JobsView->selectionModel(), &QItemSelectionModel::currentChanged, q,
+                   [this](const QModelIndex& current)
+    {
+    Q_Q(qSlicerAstroVOBrowser);
+    const int result = this->JobResults.value(current.data(qSlicerAstroVOJobManager::IdRole).toInt(), -1);
+    if (result > 0 && result != this->CurrentResult)
+      {
+      q->showResult(result);
+      }
+    });
   // the spinners turn while jobs run and the panel is shown
   this->JobsAnimation = new QTimer(q);
   this->JobsAnimation->setInterval(50);
@@ -2887,7 +2915,8 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
     const QModelIndexList rows = this->JobsView->selectionModel()->selectedIndexes();
     for (const QModelIndex& index : rows)
       {
-      this->Jobs->retry(index.data(qSlicerAstroVOJobManager::IdRole).toInt());
+      const int id = index.data(qSlicerAstroVOJobManager::IdRole).toInt();
+      this->track(this->Jobs->retry(id), this->JobResults.value(id, -1));
       }
     });
   QObject::connect(clear, &QPushButton::clicked, this->Jobs, &qSlicerAstroVOJobManager::clearFinished);
@@ -3601,11 +3630,53 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     {
     this->DetailsMessage->showMessage("warning", result.value("products_message").toString());
     }
+  this->fillProducts();
+  const QVariantList products = this->Database->products(this->CurrentResult);
+  if (products.isEmpty() && !(status == "failed" && this->isStaged(result) &&
+                              this->accountParameters(result.value("service_id").toInt()).isEmpty()))
+    {
+    this->DetailsMessage->showMessage(status == "failed" ? "warning" : "info",
+                                      status == "failed" ? result.value("products_message").toString() :
+                                                           (status.isEmpty() ? Tr("Reading the products…") :
+                                                                               Tr("The archive lists no products.")));
+    }
+  this->updateProducts();
+  this->updateCutout();
+  Q_UNUSED(q);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::fillProducts()
+{
   QListWidget* list = this->ProductsTable;
   const QSignalBlocker blocker(list);
   const int previous = this->selectedProduct();
+  const int previousFile = this->selectedFile();
   list->clear();
-  const QVariantList products = this->Database->products(this->CurrentResult);
+  // the retrieved files: the whole data of a product (a green check on its
+  // row), the others (cutouts, files of packages) as rows of their own
+  QHash<int, QVariantMap> productFiles;
+  QList<QVariantMap> otherFiles;
+  const QVariantList files = this->CurrentResult >= 0 ? this->Database->files(this->CurrentResult) : QVariantList();
+  for (const QVariant& value : files)
+    {
+    const QVariantMap file = value.toMap();
+    const int product = file.value("product_id").toInt();
+    if (file.value("cutout").isNull() && product > 0 && !productFiles.contains(product))
+      {
+      productFiles.insert(product, file);
+      }
+    else
+      {
+      const QString path = file.value("absolute_path").toString();
+      if (!file.value("cutout").isNull() || IsFITSName(path) || IsImageName(path) || IsPackageName(path))
+        {
+        otherFiles << file;
+        }
+      }
+    }
+  const QVariantList products = this->CurrentResult >= 0 ? this->Database->products(this->CurrentResult) :
+                                                           QVariantList();
   int preferred = -1;
   for (const QVariant& value : products)
     {
@@ -3620,8 +3691,12 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     const bool page = product.value("content_type").toString().toLower().startsWith("text/html");
     item->setText(page ? Tr("Web page") : SemanticsText(semantics));
     item->setData(Qt::UserRole, product.value("id"));
+    // the line under the title: the description of the archive, or the
+    // name of the file when it only repeats it ("download cadc:...")
     const QString description = product.value("description").toString();
-    item->setData(SubtitleRole, description.isEmpty() ? semantics : description);
+    const QString file = ProductName(product.value("access_url").toString());
+    const bool plain = description.isEmpty() || description.startsWith("download ", Qt::CaseInsensitive);
+    item->setData(SubtitleRole, plain ? (file.isEmpty() ? semantics : file) : description);
     item->setData(FormatRole, FormatText(product.value("content_type").toString()));
     item->setData(SizeRole, SizeText(static_cast<double>(product.value("content_length").toLongLong())));
     const QString icon = semantics == "#this" ? "fileData" : semantics == "#preview" || semantics == "#thumbnail" ?
@@ -3637,17 +3712,52 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
       tip += "\n" + product.value("error_message").toString();
       item->setData(MutedRole, true);
       }
-    item->setToolTip(tip);
     const int id = product.value("id").toInt();
-    if (id == previous)
+    if (productFiles.contains(id))
+      {
+      const QVariantMap retrieved = productFiles.value(id);
+      item->setData(FileRole, retrieved.value("id"));
+      tip += "\n" + Tr("Retrieved: %1").arg(QDir::toNativeSeparators(retrieved.value("absolute_path").toString()));
+      }
+    item->setToolTip(tip);
+    if (previousFile <= 0 && id == previous)
       {
       preferred = list->count() - 1;
       }
-    else if (preferred < 0 && semantics == "#this" &&
+    else if (preferred < 0 && previous < 0 && previousFile <= 0 && semantics == "#this" &&
              (IsFITSType(product.value("content_type").toString()) ||
               IsFITSName(ProductName(product.value("access_url").toString()))))
       {
       preferred = list->count() - 1;
+      }
+    }
+  for (const QVariantMap& file : otherFiles)
+    {
+    const QString path = file.value("absolute_path").toString();
+    const bool cutout = !file.value("cutout").isNull();
+    QListWidgetItem* item = new QListWidgetItem(
+      qSlicerAstroTheme::instance()->icon(cutout ? "crop" : IsPackageName(path) ? "archive" : "fileData", "accent"),
+      cutout ? Tr("Cutout") : Tr("Retrieved file"), list);
+    item->setData(Qt::UserRole, -1);
+    item->setData(FileRole, file.value("id"));
+    item->setData(SubtitleRole, QFileInfo(path).fileName());
+    item->setData(FormatRole, IsFITSName(path) ? QString("FITS") : QFileInfo(path).suffix());
+    item->setData(SizeRole, SizeText(file.value("size").toDouble()));
+    item->setToolTip(QDir::toNativeSeparators(path));
+    if (file.value("id").toInt() == previousFile)
+      {
+      preferred = list->count() - 1;
+      }
+    }
+  if (preferred < 0 && previousFile > 0)
+    {
+    // (the retrieved file chosen: now the row of its product)
+    for (int row = 0; row < list->count(); ++row)
+      {
+      if (list->item(row)->data(FileRole).toInt() == previousFile)
+        {
+        preferred = row;
+        }
       }
     }
   if (preferred < 0 && list->count() > 0)
@@ -3660,18 +3770,14 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     }
   list->setFixedHeight(std::max(1, std::min(list->count(), 5)) * 52 + 4);
   list->setVisible(list->count() > 0);
-  if (products.isEmpty() && !(status == "failed" && this->isStaged(result) &&
-                              this->accountParameters(result.value("service_id").toInt()).isEmpty()))
-    {
-    this->DetailsMessage->showMessage(status == "failed" ? "warning" : "info",
-                                      status == "failed" ? result.value("products_message").toString() :
-                                                           (status.isEmpty() ? Tr("Reading the products…") :
-                                                                               Tr("The archive lists no products.")));
-    }
-  this->updateProducts();
-  this->updateCutout();
-  this->updateFiles();
-  Q_UNUSED(q);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowserPrivate::selectedFile() const
+{
+  const QListWidgetItem* item = this->ProductsTable->currentItem();
+  const int file = item ? item->data(FileRole).toInt() : 0;
+  return file > 0 ? file : -1;
 }
 
 //-----------------------------------------------------------------------------
@@ -3685,6 +3791,19 @@ int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 void qSlicerAstroVOBrowserPrivate::updateProducts()
 {
   const QVariantMap result = this->Database->result(this->CurrentResult);
+  // a retrieved file: Import, its folder, remove; otherwise Download
+  const bool retrieved = this->selectedFile() > 0;
+  this->ImportButton->setVisible(retrieved);
+  this->FolderButton->setVisible(retrieved);
+  this->RemoveFileButton->setVisible(retrieved);
+  this->DownloadButton->setVisible(!retrieved);
+  this->ImportCheckBox->setVisible(!retrieved);
+  if (retrieved)
+    {
+    const QString path = this->Database->file(this->selectedFile()).value("absolute_path").toString();
+    this->ImportButton->setEnabled(IsFITSName(path) || IsImageName(path) || IsPackageName(path));
+    return;
+    }
   if (this->isSurvey(result))
     {
     this->DownloadButton->setEnabled(false);
@@ -3705,6 +3824,7 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
   const bool page = product.value("content_type").toString().toLower().startsWith("text/html");
   this->DownloadButton->setText(page ? Tr("Open in the web browser") : Tr("Download"));
   this->DownloadButton->setIcon(qSlicerAstroTheme::instance()->icon(page ? "link" : "download", "on-accent"));
+  this->ImportCheckBox->setVisible(!page);
   if (page)
     {
     // a page of the archive about the data (e.g. Subaru at CADC: the data
@@ -3777,8 +3897,12 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
     {
     return;
     }
+  // (a survey image: no spectral range)
+  const bool surveyImage = survey && result.value("access_format").toString() == "application/x-hips";
   const QString file = chosen.isEmpty() || survey ? QString() : ProductName(chosen.value("access_url").toString());
   this->CutoutNote->setText(
+    surveyImage ? Tr("An image of the survey is cut for the region (a circle around a position), at the pixel of the "
+                     "survey (at most 2048 pixels a side), by the hips2fits service of the CDS.") :
     survey ? Tr("The survey is cut for the region: only the part in a circle around a position (and in a spectral "
                 "range) is downloaded.") :
     file.isEmpty() ? Tr("The archive cuts the data on its server (its cutout service, IVOA SODA): only the part in "
@@ -3795,7 +3919,10 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
     {
     // the cutout service of the archive (POS, BAND)
     circle.insert("name", "CIRCLE");
-    band.insert("name", "BAND");
+    if (!surveyImage)
+      {
+      band.insert("name", "BAND");
+      }
     }
   const QVariantList parameters = service.value("parameters").toList();
   if (!service.isEmpty() && parameters.isEmpty())
@@ -3901,48 +4028,10 @@ void qSlicerAstroVOBrowserPrivate::updateCutout()
 //-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::updateFiles()
 {
-  const int previous = this->FilesList->currentItem() ? this->FilesList->currentItem()->data(Qt::UserRole).toInt() : -1;
-  this->FilesList->clear();
-  const QVariantList files = this->Database->files(this->CurrentResult);
-  for (const QVariant& value : files)
-    {
-    const QVariantMap file = value.toMap();
-    const QString path = file.value("absolute_path").toString();
-    const bool fits = IsFITSName(path);
-    QListWidgetItem* item = new QListWidgetItem(
-      qSlicerAstroTheme::instance()->icon(file.value("cutout").isNull() ? (fits ? "fileData" : "file") : "crop",
-                                          "accent"),
-      QFileInfo(path).fileName(), this->FilesList);
-    item->setData(Qt::UserRole, file.value("id"));
-    const QDateTime created = QDateTime::fromString(file.value("created").toString(), Qt::ISODate);
-    item->setData(SubtitleRole, QString("%1 · %2").arg(
-      file.value("cutout").isNull() ? Tr("whole data") : Tr("cutout"),
-      created.isValid() ? QLocale().toString(created.toLocalTime(), QLocale::ShortFormat) : QString()));
-    item->setData(FormatRole, fits ? QString("FITS") : QFileInfo(path).suffix());
-    item->setData(SizeRole, SizeText(file.value("size").toDouble()));
-    item->setToolTip(QDir::toNativeSeparators(path));
-    if (file.value("id").toInt() == previous)
-      {
-      this->FilesList->setCurrentItem(item);
-      }
-    }
-  if (!this->FilesList->currentItem() && this->FilesList->count() > 0)
-    {
-    this->FilesList->setCurrentRow(0);
-    }
-  const bool selected = this->FilesList->currentItem() != nullptr;
-  this->ImportButton->setEnabled(selected);
-  this->FolderButton->setEnabled(selected);
-  this->RemoveFileButton->setEnabled(selected);
-  this->FilesList->setFixedHeight(std::max(1, std::min(this->FilesList->count(), 4)) * 52 + 4);
-  this->FilesList->setVisible(this->CurrentResult >= 0 && this->FilesList->count() > 0);
-  this->ImportButton->setVisible(this->FilesList->isVisibleTo(this->Details));
-  this->FolderButton->setVisible(this->FilesList->isVisibleTo(this->Details));
-  this->RemoveFileButton->setVisible(this->FilesList->isVisibleTo(this->Details));
-  if (this->FilesHeader)
-    {
-    this->FilesHeader->setVisible(this->FilesList->isVisibleTo(this->Details));
-    }
+  // the retrieved files are rows of the products (a green check)
+  this->fillProducts();
+  this->updateProducts();
+  this->updateCutout();
 }
 
 //-----------------------------------------------------------------------------
@@ -3962,6 +4051,7 @@ bool qSlicerAstroVOBrowserPrivate::isSurvey(const QVariantMap& result) const
     {
     return false;
     }
+  // survey cubes (HiPS3D) and survey images (HiPS): cutouts of the region
   return this->Database->service(result.value("service_id").toInt()).value("mode").toString() == "hips";
 }
 
@@ -4033,14 +4123,14 @@ void qSlicerAstroVOBrowserPrivate::requestProducts(int result)
   const QVariantMap row = this->Database->result(result);
   const QString name = row.value("obs_collection").toString().isEmpty() ? row.value("service").toString() :
                                                                            row.value("obs_collection").toString();
-  this->Jobs->submit(
+  this->track(this->Jobs->submit(
     "datalink", Tr("Products of %1").arg(name), parameters,
     [this, result](const QVariantMap&) { this->Database->notifyProductsChanged(result); },
     [this, result](const QString&, const QString&)
     {
       this->ProductsRequested.remove(result);
       this->Database->notifyProductsChanged(result);
-    });
+    }), result);
 }
 
 //-----------------------------------------------------------------------------
@@ -4399,6 +4489,45 @@ void qSlicerAstroVOBrowser::selectResult(int id)
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowser::showResult(int id)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  const QVariantMap result = d->Database->result(id);
+  if (result.isEmpty())
+    {
+    return;
+    }
+  const int search = result.value("search_id").toInt();
+  if (search > 0 && search != d->CurrentSearch)
+    {
+    this->showSearch(search);
+    }
+  if (d->ResultsTimer->isActive())
+    {
+    d->ResultsTimer->stop();
+    d->refreshResults();
+    }
+  while (d->Results->canFetchMore() && d->Results->rowOfResult(id) < 0)
+    {
+    d->Results->fetchMore();
+    }
+  this->selectResult(id);
+  const int row = d->Results->rowOfResult(id);
+  if (row >= 0)
+    {
+    d->ResultsList->scrollTo(d->Results->index(row, 0));
+    d->ResultsCards->scrollTo(d->Results->index(row, 0));
+    }
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowser::resultOfJob(int jobId) const
+{
+  Q_D(const qSlicerAstroVOBrowser);
+  return d->JobResults.value(jobId, -1);
+}
+
+//-----------------------------------------------------------------------------
 QList<int> qSlicerAstroVOBrowser::resultIds() const
 {
   Q_D(const qSlicerAstroVOBrowser);
@@ -4440,7 +4569,7 @@ int qSlicerAstroVOBrowser::downloadProduct(int productId, bool import)
   const QString folder = QDir(d->Database->dataDirectory()).absoluteFilePath(SafeName(result.value("service").toString()));
   const QString path = UniquePath(QDir(folder).absoluteFilePath(name));
   const QString title = tr("Download %1").arg(QFileInfo(path).fileName());
-  return d->Jobs->download(
+  return d->track(d->Jobs->download(
     url, path, title,
     [d, resultId, productId, import](const QVariantMap& download)
     {
@@ -4452,7 +4581,7 @@ int qSlicerAstroVOBrowser::downloadProduct(int productId, bool import)
         {
         d->DetailsMessage->showMessage("error", message);
         }
-    });
+    }), resultId);
 }
 
 //-----------------------------------------------------------------------------
@@ -4492,7 +4621,7 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
     {
     base = SafeName(name);
     }
-  return d->Jobs->submit(
+  return d->track(d->Jobs->submit(
     "cutout", tr("Cutout of %1").arg(name), parameters,
     [this, d, resultId, productId, import, name, base](const QVariantMap& answer)
     {
@@ -4502,7 +4631,7 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
                                .absoluteFilePath(SafeName(d->Database->result(resultId).value("service").toString()) +
                                                  "/cutouts");
       const QString path = UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits"));
-      d->Jobs->download(
+      d->track(d->Jobs->download(
         QUrl(answer.value("url").toString()), path, tr("Download the cutout of %1").arg(name),
         [d, resultId, productId, import, cutout](const QVariantMap& download)
         {
@@ -4514,7 +4643,7 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
             {
             d->DetailsMessage->showMessage("error", message);
             }
-        });
+        }), resultId);
       Q_UNUSED(this);
     },
     [d, resultId](const QString& message, const QString& kind)
@@ -4523,7 +4652,7 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
         {
         d->DetailsMessage->showMessage("error", message);
         }
-    });
+    }), resultId);
 }
 
 //-----------------------------------------------------------------------------
@@ -4550,7 +4679,7 @@ int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, d
   const bool cutout = parameters.contains("circle") || parameters.contains("band");
   const QString name = result.value("obs_collection").toString().isEmpty() ? result.value("service").toString() :
                                                                                result.value("obs_collection").toString();
-  return d->Jobs->submit(
+  return d->track(d->Jobs->submit(
     "stage", cutout ? tr("Prepare a cutout of %1").arg(name) : tr("Prepare %1").arg(name), parameters,
     [this, d, resultId, import, cutout](const QVariantMap& answer)
     {
@@ -4567,7 +4696,7 @@ int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, d
           {
           name = QString("result-%1.fits").arg(resultId);
           }
-        d->Jobs->download(
+        d->track(d->Jobs->download(
           QUrl(url), UniquePath(QDir(folder).absoluteFilePath(name)), tr("Download %1").arg(name),
           [d, resultId, import, cut](const QVariantMap& download)
           {
@@ -4579,7 +4708,7 @@ int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, d
               {
               d->DetailsMessage->showMessage("error", message);
               }
-          });
+          }), resultId);
         }
       Q_UNUSED(this);
     },
@@ -4589,7 +4718,7 @@ int qSlicerAstroVOBrowser::downloadStaged(int resultId, double ra, double dec, d
         {
         d->DetailsMessage->showMessage(kind == "account" ? "warning" : "error", message);
         }
-    });
+    }), resultId);
 }
 
 //-----------------------------------------------------------------------------
@@ -4620,7 +4749,7 @@ int qSlicerAstroVOBrowser::downloadSurveyCutout(int resultId, double ra, double 
     parameters.insert("band", QVariantList() << std::min(emMinimum, emMaximum) << std::max(emMinimum, emMaximum));
     }
   parameters.insert("path", UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits")));
-  return d->Jobs->submit(
+  return d->track(d->Jobs->submit(
     "survey", tr("Cutout of %1").arg(name), parameters,
     [d, resultId, import](const QVariantMap& answer)
     {
@@ -4634,7 +4763,7 @@ int qSlicerAstroVOBrowser::downloadSurveyCutout(int resultId, double ra, double 
         {
         d->DetailsMessage->showMessage(kind == "input" || kind == "not-found" ? "warning" : "error", message);
         }
-    });
+    }), resultId);
 }
 
 //-----------------------------------------------------------------------------
@@ -4835,7 +4964,7 @@ void qSlicerAstroVOBrowserPrivate::unpackAndImport(int fileId)
   const QString path = file.value("absolute_path").toString();
   QVariantMap parameters;
   parameters.insert("path", path);
-  this->Jobs->submit(
+  this->track(this->Jobs->submit(
     "unpack", Tr("Unpack %1").arg(QFileInfo(path).fileName()), parameters,
     [this, file](const QVariantMap& answer)
     {
@@ -4954,7 +5083,7 @@ void qSlicerAstroVOBrowserPrivate::unpackAndImport(int fileId)
         {
         this->DetailsMessage->showMessage("error", message);
         }
-    });
+    }), file.value("result_id").toInt());
   Q_UNUSED(q);
 }
 

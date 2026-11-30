@@ -80,6 +80,11 @@ public:
   /// The result shown in the details (its products are read if needed)
   Q_INVOKABLE int currentResult() const;
   Q_INVOKABLE void selectResult(int id);
+  /// Show a result: its search, the result chosen in the list (and the
+  /// cards), scrolled to it
+  Q_INVOKABLE void showResult(int id);
+  /// The result of a job (downloads, cutouts, products; -1: none)
+  Q_INVOKABLE int resultOfJob(int jobId) const;
   /// Results of the search shown, in the order shown
   Q_INVOKABLE QList<int> resultIds() const;
 

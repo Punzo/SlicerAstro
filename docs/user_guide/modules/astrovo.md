@@ -23,8 +23,10 @@ panel of the AstroVO module, *Open the sky browser*).
 - **Spectral range**: any, the HI line at a range of velocities (cz, optical
   convention), a range of frequencies or of wavelengths.
 - **Archives**: the services searched. SlicerAstro lists CADC, CASDA, ALMA,
-  ESO, ASTRON and the survey cubes of the CDS (on) and MAST and GAVO (off:
-  slower or less often useful for line data). Any TAP service with an
+  ESO, the Nobeyama 45 m telescope and the ALMA FITS files of the Japanese
+  Virtual Observatory (JVO), and the surveys of the CDS (on); MAST, GAVO,
+  ESA JWST and ASTRON are off (slower, less often useful for line data, or,
+  for ASTRON, a service that often does not answer). Any TAP service with an
   ObsCore table can be added.
 
 The archives are asked in parallel (*Parallel queries* in the settings); the
@@ -50,14 +52,17 @@ A result shows its details and its **products**
 ([DataLink](https://www.ivoa.net/documents/DataLink/)): the data, previews,
 auxiliary files, packages, cutout services.
 
-- **Download**: the product chosen, into the VO folder. Very large data ask
-  first: a cutout is often much smaller.
+- **Download** (*and import*): the product chosen, into the VO folder (and
+  into the scene). Very large data ask first: a cutout is often much
+  smaller. A product already retrieved has a green check: the bar under the
+  list then imports it, shows its folder or removes it (double click
+  imports it).
 - **Cutout**: when the archive has a cutout service
   ([SODA](https://www.ivoa.net/documents/SODA/)), only the part of the data
   in a circle on the sky (and in a spectral range) is downloaded. The card
   is shown when the data are the product chosen (a preview or a thumbnail
   cannot be cut).
-- **Import into the scene when downloaded**: FITS data are loaded as
+- **Import**: FITS data are loaded as
   datasets, pictures (PNG, JPEG, ...) as 2D datasets (the brightness of
   their colours, in pixel coordinates). Their nodes keep the provenance in the attributes
   `SlicerAstro.VO.DID` (publisher identifier), `SlicerAstro.VO.Service`,
@@ -66,8 +71,8 @@ auxiliary files, packages, cutout services.
   A package (tar, zip) is unpacked into the VO folder; a page lists its
   files with the data of the result ticked, and only the files chosen are
   imported.
-- **Retrieved**: the files of the result in the VO folder: import them
-  again, show their folder, remove them.
+- The cutouts and the files of packages retrieved are rows of the list
+  too.
 
 Some archives need an account to download their data (e.g. CASDA, a CSIRO
 OPAL account): their results are found, the download answers that an
@@ -95,11 +100,23 @@ spectral range uses coarser tiles (half the pixels on the sky and on the
 spectral axis at each step) to stay within 2 GB. The surveys do not give the
 unit of their values (e.g. K for the HI surveys).
 
+## Survey images of the CDS
+
+Searches of images also list the classic survey images that Aladin shows
+(2D [HiPS](https://aladin.cds.unistra.fr/hips/)): DSS2, SDSS, Pan-STARRS,
+DESI Legacy Surveys, SkyMapper, GALEX, 2MASS, WISE, NVSS, VLASS, SUMSS,
+TGSS, VLSSr, the HI4PI column density and the ROSAT all-sky survey, those
+that cover the circle searched. **Cutout** downloads a FITS image of the
+region, at the pixel of the survey (at most 2048 pixels a side), cut by the
+[hips2fits](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
+service of the CDS.
+
 ## Jobs
 
 *Jobs* at the bottom shows the queries, products and downloads with their
 progress; they can be cancelled and tried again (a download goes on from
-where it stopped when the archive allows it).
+where it stopped when the archive allows it). A job chosen in the list shows
+its result (in its search).
 
 ## The VO folder
 
