@@ -18,6 +18,7 @@
 
 // Qt includes
 #include <QApplication>
+#include <QTimer>
 #include <QScrollArea>
 #include <QDebug>
 #include <QDir>
@@ -354,6 +355,24 @@ void qSlicerAstroThemePrivate::restyle(QWidget* widget, const qSlicerAstroTheme*
     }
   widget->setAttribute(Qt::WA_StyledBackground, true);
   widget->setProperty("astroPanel", true);
+  if (this->AppliedToApplication)
+    {
+    // the sheet, the palette and the font of the application: none of its
+    // own (a copy would be polished again at each switch of the theme)
+    if (!widget->styleSheet().isEmpty())
+      {
+      widget->setStyleSheet(QString());
+      }
+    if (widget->testAttribute(Qt::WA_SetPalette))
+      {
+      widget->setPalette(QPalette());
+      }
+    if (widget->testAttribute(Qt::WA_SetFont))
+      {
+      widget->setFont(QFont());
+      }
+    return;
+    }
   widget->setPalette(theme->palette());
   widget->setFont(theme->font("body"));
   widget->setStyleSheet(this->styleSheet(theme));
@@ -923,6 +942,17 @@ void qSlicerAstroTheme::applyToApplication()
     }
   d->AppliedToApplication = true;
   d->ApplyingToApplication = true;
+  // the themed panels without their own sheet (before the sheet of the
+  // application: polished once)
+  for (int i = d->Widgets.size() - 1; i >= 0; i--)
+    {
+    if (!d->Widgets[i])
+      {
+      d->Widgets.removeAt(i);
+      continue;
+      }
+    d->restyle(d->Widgets[i], this);
+    }
   QApplication::setPalette(this->palette());
   QApplication::setFont(this->font("body"));
   qApp->setStyleSheet(d->styleSheet(this));
@@ -944,20 +974,46 @@ void qSlicerAstroTheme::setMode(const QString& mode)
     QSettings settings;
     settings.setValue(SettingsKey, mode);
     }
-  for (int i = d->Widgets.size() - 1; i >= 0; i--)
-    {
-    if (!d->Widgets[i])
-      {
-      d->Widgets.removeAt(i);
-      continue;
-      }
-    d->restyle(d->Widgets[i], this);
-    }
+  // (all the widgets are polished again: the wait cursor meanwhile)
+  QApplication::setOverrideCursor(Qt::WaitCursor);
   if (d->AppliedToApplication)
     {
     this->applyToApplication();
     }
+  else
+    {
+    for (int i = d->Widgets.size() - 1; i >= 0; i--)
+      {
+      if (!d->Widgets[i])
+        {
+        d->Widgets.removeAt(i);
+        continue;
+        }
+      d->restyle(d->Widgets[i], this);
+      }
+    }
   emit this->themeChanged();
+  QApplication::restoreOverrideCursor();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroTheme::switchMode(const QString& mode)
+{
+  // the wait cursor is shown before the windows are polished again (the
+  // click that asked for it returns first)
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  QTimer::singleShot(30, this, [this, mode]()
+    {
+    this->setMode(mode);
+    QApplication::restoreOverrideCursor();
+    });
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroTheme::isAppliedToApplication() const
+{
+  Q_D(const qSlicerAstroTheme);
+  return d->AppliedToApplication;
 }
 
 //-----------------------------------------------------------------------------

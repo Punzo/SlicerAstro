@@ -210,7 +210,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     const char* modes[3] = {"dark", "light", "system"};
     if (index >= 0 && index < 3)
       {
-      qSlicerAstroTheme::instance()->setMode(modes[index]);
+      qSlicerAstroTheme::instance()->switchMode(modes[index]);
       }
     });
   QObject::connect(theme, &qSlicerAstroTheme::themeChanged, this, [this]() { this->updateFromSettings(); });

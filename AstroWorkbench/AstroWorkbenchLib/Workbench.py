@@ -246,7 +246,7 @@ class HeaderBar(qt.QFrame):
         return slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
 
     def toggleTheme(self):
-        theme().setMode("light" if theme().dark else "dark")
+        theme().switchMode("light" if theme().dark else "dark")
 
     def updateThemeIcon(self):
         self.themeButton.setIcon(theme().icon("sun" if theme().dark else "moon"))
@@ -1525,9 +1525,17 @@ class Workbench:
         the main window, and the gaps next to the docks of fixed size, which
         show the main window) in the background colour of the Workbench,
         instead of Slicer's light grey."""
+        mainWindow = slicer.util.mainWindow()
+        if theme().isAppliedToApplication():
+            # rules of the sheet of the application (astroWorkbench): the
+            # main window is not polished again at a switch of the theme
+            if not mainWindow.property("astroWorkbench"):
+                mainWindow.setProperty("astroWorkbench", True)
+                mainWindow.setStyleSheet("")
+            return
         bg = theme().color("bg").name()
         hover = theme().color("line-strong").name()
-        slicer.util.mainWindow().setStyleSheet(
+        mainWindow.setStyleSheet(
             f"QMainWindow {{ background: {bg}; }}"
             f"QMainWindow::separator {{ background: {bg}; width: 6px; height: 6px; }}"
             f"QMainWindow::separator:hover {{ background: {hover}; }}")
@@ -1696,6 +1704,7 @@ class Workbench:
             dock.visible = visible
         theme().disconnect("themeChanged()", self.styleMainWindow)
         theme().disconnect("themeChanged()", self.style3DViews)
+        mainWindow.setProperty("astroWorkbench", False)
         mainWindow.setStyleSheet(self.saved.get("styleSheet", ""))
         mainWindow.restoreState(self.saved["state"])
         self.views.remove()

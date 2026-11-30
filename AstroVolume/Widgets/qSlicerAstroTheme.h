@@ -111,6 +111,8 @@ public:
   Q_INVOKABLE void applyTo(QWidget* widget);
   /// The theme for the whole application (SlicerAstroApp)
   Q_INVOKABLE void applyToApplication();
+  /// The theme is the one of the whole application (applyToApplication)
+  Q_INVOKABLE bool isAppliedToApplication() const;
   /// The theme on every menu and dialog shown (e.g. Slicer's view context
   /// menus, file dialogs) while on: set by the Workbench while it is active
   /// (the menus and dialogs get Slicer's look back when it is turned off),
@@ -149,6 +151,9 @@ public:
 
 public slots:
   void setMode(const QString& mode);
+  /// setMode for a control of the interface: the wait cursor is shown
+  /// first, the mode is set right after (the click returns first)
+  void switchMode(const QString& mode);
 
 signals:
   void themeChanged();

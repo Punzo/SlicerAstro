@@ -442,12 +442,13 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
   this->LeftColumnLayout->setContentsMargins(0, 0, 0, 0);
   this->LeftColumnLayout->setSpacing(16);
 
-  QObject::connect(this->ThemeButton, &qSlicerAstroSegmentedButton::currentIndexChanged, q, [q](int index)
+  QObject::connect(this->ThemeButton, &qSlicerAstroSegmentedButton::currentIndexChanged, q, [](int index)
     {
     const char* modes[3] = {"dark", "light", "system"};
     if (index >= 0 && index < 3)
       {
-      q->setThemeMode(modes[index]);
+      // (the wait cursor first: the click returns before the switch)
+      qSlicerAstroTheme::instance()->switchMode(modes[index]);
       }
     });
   QObject::connect(theme, &qSlicerAstroTheme::themeChanged, q, [this, theme]()

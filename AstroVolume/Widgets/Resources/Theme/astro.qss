@@ -464,3 +464,9 @@ QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: 
 /* Scenes (Workbench): logbook entries */
 QFrame[astroRole="sceneEntry"] { background: @raised@; border: 1px solid @line@; border-radius: 10px; }
 QFrame[astroRole="sceneEntry"]:hover { border-color: @line-strong@; }
+
+/* The main window of the Workbench (theme of the whole application): the
+   separators between the views and the panels in the background colour */
+QMainWindow[astroWorkbench="true"] { background: @bg@; }
+QMainWindow[astroWorkbench="true"]::separator { background: @bg@; width: 6px; height: 6px; }
+QMainWindow[astroWorkbench="true"]::separator:hover { background: @line-strong@; }

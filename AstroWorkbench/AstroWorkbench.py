@@ -243,7 +243,17 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         if started:
             theme = slicer.app.property("SlicerAstroTheme")
             self.assertEqual(slicer.app.styleSheet, theme.styleSheet())
+            self.assertTrue(theme.isAppliedToApplication())
+            # the sheet of the application only (a switch of the theme
+            # polishes the widgets once): the rules of the main window of the
+            # Workbench are in it
+            mainWindow = slicer.util.mainWindow()
+            self.assertTrue(mainWindow.property("astroWorkbench"))
+            self.assertEqual(mainWindow.styleSheet, "")
+            self.assertEqual([widget.objectName for widget in mainWindow.findChildren("QWidget")
+                              if widget.property("astroPanel") and widget.styleSheet], [])
             workbench().exit()
+            self.assertFalse(mainWindow.property("astroWorkbench"))
 
     def test_EnterExit(self):
         """The chrome of Slicer is hidden and restored."""
