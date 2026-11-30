@@ -22,6 +22,7 @@
 #include <QIcon>
 
 // Slicer includes
+#include <qSlicerApplication.h>
 #include <qSlicerCoreApplication.h>
 
 // AstroVolume includes
@@ -29,6 +30,7 @@
 
 #include "qSlicerAstroVOBrowser.h"
 #include "qSlicerAstroVOModule.h"
+#include "qSlicerAstroVOSamp.h"
 #include "qSlicerAstroVOModuleWidget.h"
 
 //-----------------------------------------------------------------------------
@@ -47,14 +49,17 @@ QString qSlicerAstroVOModule::helpText() const
             "CASDA, ALMA, ESO and more) around an object or a position, with filters on the type of data and on the "
             "spectral range (e.g. the HI line at a range of velocities). The products of the results (DataLink) are "
             "downloaded, whole or as cutouts (SODA), into the VO folder and imported into the scene with their "
-            "provenance. The searches and the retrieved data are kept in the VO folder (settings of SlicerAstro).");
+            "provenance. The searches and the retrieved data are kept in the VO folder (settings of SlicerAstro). "
+            "SAMP connects SlicerAstro with TOPCAT, Aladin, DS9, CARTA and the other applications of the Virtual "
+            "Observatory: they send cubes, images, tables of sources and positions to the scene, and the scene "
+            "sends its data, tables, points and the crosshair position to them.");
 }
 
 //-----------------------------------------------------------------------------
 QString qSlicerAstroVOModule::acknowledgementText() const
 {
   return tr("The protocols of the International Virtual Observatory Alliance (IVOA) are spoken with pyvo and "
-            "astropy. Pictures of the sky at the positions of the results: hips2fits of the CDS (Strasbourg) with "
+            "astropy (also SAMP, pyvo.samp). Pictures of the sky at the positions of the results: hips2fits of the CDS (Strasbourg) with "
             "the DSS2 colour survey; names resolved by Sesame (CDS) and NED.");
 }
 
@@ -106,12 +111,32 @@ void qSlicerAstroVOModule::setup()
 {
   this->Superclass::setup();
   qSlicerAstroVOBrowser::setPythonPath(this->pythonPath());
+  // SAMP: connected when a hub runs (TOPCAT, Aladin...), with the window of
+  // the application only
+  qSlicerApplication* app = qSlicerApplication::application();
+  if (app)
+    {
+    QObject::connect(app, &qSlicerApplication::startupCompleted, this, []()
+      {
+      qSlicerApplication* application = qSlicerApplication::application();
+      if (application && application->mainWindow())
+        {
+        qSlicerAstroVOSamp::instance();
+        }
+      });
+    }
 }
 
 //-----------------------------------------------------------------------------
 qSlicerAstroVOBrowser* qSlicerAstroVOModule::browser() const
 {
   return qSlicerAstroVOBrowser::instance();
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroVOSamp* qSlicerAstroVOModule::samp() const
+{
+  return qSlicerAstroVOSamp::instance();
 }
 
 //-----------------------------------------------------------------------------

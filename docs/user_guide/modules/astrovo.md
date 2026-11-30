@@ -114,6 +114,41 @@ region, at the pixel of the survey (at most 2048 pixels a side), cut by the
 [hips2fits](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
 service of the CDS.
 
+## SAMP: TOPCAT, Aladin, DS9 and the other applications
+
+[SAMP](https://www.ivoa.net/documents/SAMP/) connects SlicerAstro with
+TOPCAT, Aladin, DS9, CARTA, Vaex and the other applications of the Virtual
+Observatory, through a hub. The *SAMP* button of the sky browser (and the
+panel of the AstroVO module) shows the connection, the applications
+connected, sending and the messages exchanged.
+
+- *Connect*: SlicerAstro connects to the hub that runs (TOPCAT and Aladin
+  start one), or starts one if none runs. A hub started by SlicerAstro stops
+  when SlicerAstro disconnects or quits. With *Connect when a hub starts*
+  (on by default) SlicerAstro connects by itself when a hub runs, also when
+  it starts.
+- Received: cubes and images (`image.load.fits`) are loaded as data; tables
+  of sources (`table.load.votable`, `table.load.fits`, e.g. from TOPCAT) are
+  placed on the active data as a catalogue (the Sources of the data: table
+  and points), from their sky positions (degrees or sexagesimal, any column
+  names VizieR or TAP services give) and their velocities, frequencies or
+  redshifts; rows without a position, or not on the sky of the data, are
+  left out. A position (`coord.pointAt.sky`) moves the views and the
+  crosshair there.
+- Sent: data cubes and images (their FITS file, or a FITS file written for
+  the other applications if they changed), tables and point lists (their
+  sky positions on the active data, ICRS, and their velocities or
+  frequencies) with *Send*; a product or retrieved file of the sky browser
+  with *Send via SAMP*; the results of a search as a table (the button next
+  to the list and cards views); the position of the crosshair (Shift + mouse
+  move in the views) with *Share the crosshair position*.
+- Selections: selecting sources of a table that came or went by SAMP selects
+  their rows in the other application (`table.highlight.row`,
+  `table.select.rowList`), and the other way round.
+
+The files received from a web address and those written for the other
+applications are kept in the folder `SAMP` of the VO folder.
+
 ## Jobs
 
 *Jobs* at the bottom shows the queries, products and downloads with their
@@ -145,3 +180,17 @@ The protocol work (pyvo, astropy) runs in worker processes (`PythonSlicer -m
 AstroVOLib.worker`), not in the Python of 3D Slicer. SlicerAstroApp includes
 pyvo and astropy; the SlicerAstro extension offers to install them on the
 first search.
+
+SAMP from Python:
+
+```python
+samp = slicer.modules.astrovo.samp()
+samp.connectToHub()  # starts a hub if none runs
+samp.waitForState("connected")
+print([client["name"] for client in samp.clients()])
+samp.sendNode(slicer.util.getNode("NGC2403"))  # to all the applications that take it
+samp.pointAt(114.2142, 65.6026)
+```
+
+The SAMP client (pyvo.samp) is a process too (`PythonSlicer -m
+AstroVOLib.samp`), running while SlicerAstro is connected.

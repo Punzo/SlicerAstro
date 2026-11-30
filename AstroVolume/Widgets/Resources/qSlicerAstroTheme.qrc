@@ -109,6 +109,7 @@
         <file alias="Icons/run.svg">Icons/Astro/run.svg</file>
         <file alias="Icons/search.svg">Icons/Astro/search.svg</file>
         <file alias="Icons/settings.svg">Icons/Astro/settings.svg</file>
+        <file alias="Icons/share.svg">Icons/Astro/share.svg</file>
         <file alias="Icons/smoothing.svg">Icons/Astro/smoothing.svg</file>
         <file alias="Icons/reverse.svg">Icons/Astro/reverse.svg</file>
         <file alias="Icons/invert.svg">Icons/Astro/invert.svg</file>

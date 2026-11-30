@@ -8,6 +8,7 @@ set(${KIT}_INCLUDE_DIRECTORIES
   ${qSlicerAstroVolumeModuleWidgets_INCLUDE_DIRS}
   ${vtkSlicerAstroVolumeModuleLogic_INCLUDE_DIRS}
   ${vtkSlicerAstroVolumeModuleMRML_INCLUDE_DIRS}
+  ${WCSLIB_INCLUDE_DIR}
   )
 
 set(${KIT}_SRCS
@@ -17,6 +18,10 @@ set(${KIT}_SRCS
   qSlicerAstroVODatabase.h
   qSlicerAstroVOJobManager.cxx
   qSlicerAstroVOJobManager.h
+  qSlicerAstroVOSamp.cxx
+  qSlicerAstroVOSamp.h
+  qSlicerAstroVOSampPanel.cxx
+  qSlicerAstroVOSampPanel.h
   qSlicerAstroVOServicesPage.cxx
   qSlicerAstroVOServicesPage.h
   )
@@ -25,6 +30,8 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroVOBrowser.h
   qSlicerAstroVODatabase.h
   qSlicerAstroVOJobManager.h
+  qSlicerAstroVOSamp.h
+  qSlicerAstroVOSampPanel.h
   qSlicerAstroVOServicesPage.h
   )
 
@@ -42,6 +49,7 @@ endif()
 set(${KIT}_TARGET_LIBRARIES
   ${_astro_vo_qt}
   qSlicerAstroVolumeModuleWidgets
+  vtkAstroCoordinates
   )
 
 #-----------------------------------------------------------------------------

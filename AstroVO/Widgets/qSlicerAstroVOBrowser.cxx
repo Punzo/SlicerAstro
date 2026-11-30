@@ -110,6 +110,8 @@
 #include "qSlicerAstroVOBrowser.h"
 #include "qSlicerAstroVODatabase.h"
 #include "qSlicerAstroVOJobManager.h"
+#include "qSlicerAstroVOSamp.h"
+#include "qSlicerAstroVOSampPanel.h"
 #include "qSlicerAstroVOServicesPage.h"
 
 namespace
@@ -1677,6 +1679,10 @@ public:
   void updateSearchStatus();
   void updateDetails();
   void updateProducts();
+  /// SAMP: the button of the search bar, sending the data chosen and the results
+  void updateSamp();
+  QVariantMap sampItem() const;
+  void sendResults();
   void updateFiles();
   void updateCutout();
   void updateStatusBar();
@@ -1730,6 +1736,10 @@ public:
   QPushButton* SearchButton{nullptr};
   QPushButton* StopButton{nullptr};
   QToolButton* ServicesButton{nullptr};
+  QToolButton* SampButton{nullptr};
+  QFrame* SampCard{nullptr};
+  QToolButton* SendResultsButton{nullptr};
+  QPushButton* SendSampButton{nullptr};
   /// the results (searches, results, details) or the archives
   QStackedWidget* MainStack{nullptr};
   qSlicerAstroVOServicesPage* ServicesPage{nullptr};
@@ -1873,6 +1883,17 @@ void qSlicerAstroVOBrowserPrivate::init()
   layout->setContentsMargins(16, 14, 16, 10);
   layout->setSpacing(10);
   layout->addWidget(this->createSearchBar());
+  // SAMP (the button of the search bar shows it)
+  this->SampCard = new QFrame(q);
+  this->SampCard->setObjectName("AstroVOSampCard");
+  this->SampCard->setProperty("astroRole", "card");
+  QVBoxLayout* sampLayout = new QVBoxLayout(this->SampCard);
+  sampLayout->setContentsMargins(14, 10, 14, 12);
+  qSlicerAstroVOSampPanel* sampPanel = new qSlicerAstroVOSampPanel(this->SampCard);
+  sampPanel->setOrientation(Qt::Horizontal);
+  sampLayout->addWidget(sampPanel);
+  this->SampCard->setVisible(false);
+  layout->addWidget(this->SampCard);
 
   QSplitter* splitter = new QSplitter(Qt::Horizontal, q);
   splitter->setObjectName("AstroVOSplitter");
@@ -1915,6 +1936,13 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->CardsButton->setIcon(qSlicerAstroTheme::instance()->icon("grid", "text"));
   this->CardsButton->setToolTip(Tr("Results as cards with their pictures"));
   this->CardsButton->setCheckable(true);
+  this->SendResultsButton = new QToolButton(results);
+  this->SendResultsButton->setObjectName("AstroVOSendResultsButton");
+  this->SendResultsButton->setIcon(qSlicerAstroTheme::instance()->icon("share", "text"));
+  this->SendResultsButton->setToolTip(Tr("Send the results as a table to the applications connected by SAMP "
+                                         "(e.g. TOPCAT)"));
+  this->SendResultsButton->setVisible(false);
+  resultsHeader->addWidget(this->SendResultsButton);
   resultsHeader->addWidget(this->ListButton);
   resultsHeader->addWidget(this->CardsButton);
   resultsLayout->addLayout(resultsHeader);
@@ -2176,6 +2204,32 @@ void qSlicerAstroVOBrowserPrivate::init()
     this->ResultsHeaderWidget->update();
     this->updateDetails();
     });
+  // SAMP
+  qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
+  QObject::connect(this->SampButton, &QToolButton::toggled, this->SampCard, &QWidget::setVisible);
+  QObject::connect(samp, &qSlicerAstroVOSamp::stateChanged, q, [this]() { this->updateSamp(); });
+  QObject::connect(samp, &qSlicerAstroVOSamp::clientsChanged, q, [this]() { this->updateSamp(); });
+  QObject::connect(this->SendResultsButton, &QToolButton::clicked, q, [this]() { this->sendResults(); });
+  QObject::connect(this->SendSampButton, &QPushButton::clicked, q, [this]()
+    {
+    const QVariantMap item = this->sampItem();
+    if (item.isEmpty())
+      {
+      return;
+      }
+    qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
+    if (samp->sendUrl(item.value("mtype").toString(), item.value("url").toString(),
+                      item.value("name").toString()) < 0)
+      {
+      this->DetailsMessage->showMessage("error", samp->lastError());
+      }
+    else
+      {
+      this->DetailsMessage->showMessage("info", Tr("%1 sent to the applications (SAMP).")
+                                                  .arg(item.value("name").toString()));
+      }
+    });
+  this->updateSamp();
   this->JobsPanel->setVisible(false);
   q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "list").toString());
   qSlicerAstroTheme::instance()->applyTo(q);
@@ -2217,6 +2271,13 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   this->ServicesButton->setToolTip(Tr("The archives searched: choose them, see how they answer, test, edit and "
                                       "add them"));
   this->ServicesButton->setCheckable(true);
+  this->SampButton = new QToolButton(bar);
+  this->SampButton->setObjectName("AstroVOSampButton");
+  this->SampButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  this->SampButton->setCheckable(true);
+  this->SampButton->setToolTip(Tr("SAMP: TOPCAT, Aladin, DS9 and the other applications of the Virtual "
+                                  "Observatory (connection, sending data, messages)"));
+  titleRow->addWidget(this->SampButton);
   titleRow->addWidget(this->ServicesButton);
   layout->addLayout(titleRow);
 
@@ -2582,6 +2643,11 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   productButtons->addWidget(this->DownloadButton);
   productButtons->addWidget(this->ImportCheckBox);
   productButtons->addWidget(this->ImportButton);
+  this->SendSampButton = new QPushButton(qSlicerAstroTheme::instance()->icon("share", "text"), Tr("Send via SAMP"),
+                                         this->Details);
+  this->SendSampButton->setObjectName("AstroVOSendSampButton");
+  this->SendSampButton->setVisible(false);
+  productButtons->addWidget(this->SendSampButton);
   productButtons->addStretch(1);
   productButtons->addWidget(this->FolderButton);
   productButtons->addWidget(this->RemoveFileButton);
@@ -3104,6 +3170,8 @@ void qSlicerAstroVOBrowserPrivate::refreshResults()
       this->ResultsList->setCurrentIndex(this->Results->index(row, 0));
       }
     }
+  this->SendResultsButton->setEnabled(
+    this->Results->rowCount() > 0 && !qSlicerAstroVOSamp::instance()->clientsAccepting("table.load.votable").isEmpty());
   this->updateSearchStatus();
 }
 
@@ -3790,6 +3858,14 @@ int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 //-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::updateProducts()
 {
+  const QVariantMap sampItem = this->sampItem();
+  this->SendSampButton->setVisible(qSlicerAstroVOSamp::instance()->isConnected() && !sampItem.isEmpty());
+  this->SendSampButton->setEnabled(
+    !qSlicerAstroVOSamp::instance()->clientsAccepting(sampItem.value("mtype").toString()).isEmpty());
+  this->SendSampButton->setToolTip(this->SendSampButton->isEnabled() ?
+                                     Tr("Send it to the applications connected by SAMP (%1)")
+                                       .arg(sampItem.value("mtype").toString()) :
+                                     Tr("No application connected by SAMP takes it"));
   const QVariantMap result = this->Database->result(this->CurrentResult);
   // a retrieved file: Import, its folder, remove; otherwise Download
   const bool retrieved = this->selectedFile() > 0;
@@ -3845,6 +3921,135 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
                                                               Tr("A service of the archive (see Cutout).");
     }
   this->DownloadButton->setToolTip(tip);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::updateSamp()
+{
+  qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
+  const bool connected = samp->isConnected();
+  const int clients = samp->clients().size();
+  this->SampButton->setText(connected ? Tr("SAMP · %1").arg(clients) : Tr("SAMP"));
+  this->SampButton->setIcon(qSlicerAstroTheme::instance()->icon("share", connected ? "ok" : "text"));
+  this->SendResultsButton->setVisible(connected);
+  this->SendResultsButton->setEnabled(!samp->clientsAccepting("table.load.votable").isEmpty() &&
+                                      this->Results->rowCount() > 0);
+  this->updateProducts();
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVOBrowserPrivate::sampItem() const
+{
+  // a retrieved file, else the product chosen: its URL and how to send it
+  QVariantMap item;
+  QString url, name, contentType;
+  if (this->selectedFile() > 0)
+    {
+    const QString path = this->Database->file(this->selectedFile()).value("absolute_path").toString();
+    if (path.isEmpty() || !QFileInfo::exists(path))
+      {
+      return item;
+      }
+    url = QUrl::fromLocalFile(path).toString();
+    name = QFileInfo(path).fileName();
+    }
+  else
+    {
+    const QVariantMap product = this->Database->product(this->selectedProduct());
+    if (product.isEmpty() || !product.value("service_def").toString().isEmpty() ||
+        !product.value("error_message").toString().isEmpty())
+      {
+      return item;
+      }
+    url = product.value("access_url").toString();
+    name = ProductName(url);
+    contentType = product.value("content_type").toString().toLower();
+    }
+  if (url.isEmpty())
+    {
+    return item;
+    }
+  const QString lower = name.toLower();
+  const QString type = this->Database->result(this->CurrentResult).value("dataproduct_type").toString().toLower();
+  QString mtype;
+  if (contentType.contains("votable") || lower.endsWith(".vot") || lower.endsWith(".votable") ||
+      lower.endsWith(".xml"))
+    {
+    mtype = "table.load.votable";
+    }
+  else if (IsFITSType(contentType) || IsFITSName(name))
+    {
+    mtype = type == "spectrum" ? "spectrum.load.ssa-generic" : "image.load.fits";
+    }
+  if (mtype.isEmpty())
+    {
+    return item;
+    }
+  item["mtype"] = mtype;
+  item["url"] = url;
+  item["name"] = name;
+  return item;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::sendResults()
+{
+  // the results of the search shown, with the main ObsCore columns
+  Q_Q(qSlicerAstroVOBrowser);
+  struct Column
+  {
+    const char* Name;
+    const char* Unit;
+    const char* Ucd;
+  };
+  const Column columns[] = {
+    {"obs_publisher_did", "", "meta.ref.ivoid"},
+    {"obs_collection", "", "meta.id"},
+    {"facility_name", "", "meta.id;instr.tel"},
+    {"instrument_name", "", "meta.id;instr"},
+    {"target_name", "", "meta.id;src"},
+    {"dataproduct_type", "", "meta.code.class"},
+    {"s_ra", "deg", "pos.eq.ra;meta.main"},
+    {"s_dec", "deg", "pos.eq.dec;meta.main"},
+    {"s_fov", "deg", "phys.angSize;instr.fov"},
+    {"s_resolution", "arcsec", "pos.angResolution"},
+    {"em_min", "m", "em.wl;stat.min"},
+    {"em_max", "m", "em.wl;stat.max"},
+    {"t_min", "d", "time.start;obs.exposure"},
+    {"t_max", "d", "time.end;obs.exposure"},
+    {"t_exptime", "s", "time.duration;obs.exposure"},
+    {"access_url", "", "meta.ref.url"},
+    {"access_format", "", "meta.code.mime"},
+    {"access_estsize", "kbyte", "phys.size;meta.file"},
+    {"service", "", "meta.id"},
+  };
+  QList<QVariantList> values(sizeof(columns) / sizeof(columns[0]));
+  const QList<int> ids = q->resultIds();
+  for (int id : ids)
+    {
+    const QVariantMap result = this->Database->result(id);
+    for (size_t column = 0; column < sizeof(columns) / sizeof(columns[0]); ++column)
+      {
+      const QVariant value = result.value(columns[column].Name);
+      values[column] << (value.isNull() ? QVariant() : value);
+      }
+    }
+  QVariantList table;
+  for (size_t column = 0; column < sizeof(columns) / sizeof(columns[0]); ++column)
+    {
+    QVariantMap entry;
+    entry["name"] = columns[column].Name;
+    entry["unit"] = columns[column].Unit;
+    entry["ucd"] = columns[column].Ucd;
+    entry["values"] = values[column];
+    table << entry;
+    }
+  const QString name = this->SearchTitle->text().isEmpty() ? Tr("Sky search") : this->SearchTitle->text();
+  qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
+  if (samp->sendColumns(name, table, QString(), QString("slicerastro:search-%1").arg(this->CurrentSearch)) < 0)
+    {
+    this->SearchMessage->showMessage("error", samp->lastError());
+    }
 }
 
 //-----------------------------------------------------------------------------

@@ -121,6 +121,8 @@ public:
   /// folder of the AstroVOLib package
   Q_INVOKABLE void setPythonExecutable(const QString& path);
   Q_INVOKABLE QString pythonExecutable() const;
+  /// PythonSlicer of the application (also for the SAMP client)
+  Q_INVOKABLE static QString defaultPythonExecutable();
   Q_INVOKABLE void setPythonPath(const QString& folder);
   Q_INVOKABLE QString pythonPath() const;
   /// Python packages the workers miss (pyvo, astropy: the extension

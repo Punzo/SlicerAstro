@@ -18,6 +18,7 @@
 
 // Qt includes
 #include <QDir>
+#include <QFrame>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -29,6 +30,7 @@
 
 #include "qSlicerAstroVOBrowser.h"
 #include "qSlicerAstroVOModuleWidget.h"
+#include "qSlicerAstroVOSampPanel.h"
 
 //-----------------------------------------------------------------------------
 qSlicerAstroVOModuleWidget::qSlicerAstroVOModuleWidget(QWidget* parent)
@@ -66,6 +68,14 @@ void qSlicerAstroVOModuleWidget::setup()
   this->FolderLabel->setProperty("astroRole", "label");
   this->FolderLabel->setWordWrap(true);
   layout->addWidget(this->FolderLabel);
+  // SAMP: the other applications of the Virtual Observatory
+  QFrame* sampCard = new QFrame(this);
+  sampCard->setObjectName("AstroVOSampCard");
+  sampCard->setProperty("astroRole", "card");
+  QVBoxLayout* sampLayout = new QVBoxLayout(sampCard);
+  sampLayout->setContentsMargins(12, 10, 12, 12);
+  sampLayout->addWidget(new qSlicerAstroVOSampPanel(sampCard));
+  layout->addWidget(sampCard);
   layout->addStretch(1);
   QObject::connect(open, &QPushButton::clicked, this, []() { qSlicerAstroVOBrowser::instance()->showBrowser(); });
   qSlicerAstroTheme::instance()->applyTo(this);

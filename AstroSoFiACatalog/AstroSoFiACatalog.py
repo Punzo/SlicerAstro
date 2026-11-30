@@ -136,8 +136,20 @@ class AstroSoFiACatalogFileReader:
             "SoFiA catalogue (*_cat.ascii)",
         ]
 
+    # other catalogues of sources (sky positions) the logic reads: loaded as
+    # catalogues when asked (Sources section, SAMP), not chosen by default for
+    # any table
+    OTHER_CATALOGUES = (".vot", ".votable", ".xml", ".csv", ".txt", ".cat", ".tsv")
+
     def canLoadFile(self, filePath):
-        return AstroSoFiACatalogLogic.isSoFiACatalog(filePath)
+        return self.canLoadFileConfidence(filePath) > 0.0
+
+    def canLoadFileConfidence(self, filePath):
+        if AstroSoFiACatalogLogic.isSoFiACatalog(filePath):
+            return 0.6
+        if filePath.lower().endswith(self.OTHER_CATALOGUES) and os.path.isfile(filePath):
+            return 0.1
+        return 0.0
 
     def load(self, properties):
         try:

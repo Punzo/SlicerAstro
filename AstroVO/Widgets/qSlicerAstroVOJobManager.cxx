@@ -1204,6 +1204,12 @@ QString qSlicerAstroVOJobManager::pythonExecutable() const
     {
     return d->PythonExecutable;
     }
+  return qSlicerAstroVOJobManager::defaultPythonExecutable();
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVOJobManager::defaultPythonExecutable()
+{
   // on the PATH of the application (as sys.executable of Slicer)
   QString executable = QStandardPaths::findExecutable("PythonSlicer");
   if (executable.isEmpty())

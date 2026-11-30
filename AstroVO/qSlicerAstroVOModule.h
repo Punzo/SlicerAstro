@@ -25,11 +25,13 @@
 #include "qSlicerAstroVOModuleExport.h"
 
 class qSlicerAstroVOBrowser;
+class qSlicerAstroVOSamp;
 
 /// \ingroup SlicerAstro_QtModules_AstroVO
 /// Sky search (Virtual Observatory): the module opens the sky browser
 /// (qSlicerAstroVOBrowser), a window of its own. From Python:
-/// slicer.modules.astrovo.showBrowser() or .browser().
+/// slicer.modules.astrovo.showBrowser() or .browser(); SAMP with the other
+/// applications of the Virtual Observatory: .samp().
 class Q_SLICERASTRO_QTMODULES_ASTROVO_EXPORT qSlicerAstroVOModule : public qSlicerLoadableModule
 {
   Q_OBJECT
@@ -52,6 +54,8 @@ public:
 
   /// The sky browser (created on first use)
   Q_INVOKABLE qSlicerAstroVOBrowser* browser() const;
+  /// The SAMP client (TOPCAT, Aladin, DS9...: connection, messages)
+  Q_INVOKABLE qSlicerAstroVOSamp* samp() const;
   /// Folder of the AstroVOLib package (the worker processes)
   Q_INVOKABLE QString pythonPath() const;
 

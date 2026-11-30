@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 import qt
 import slicer
+import vtk
 from slicer.ScriptedLoadableModule import (
     ScriptedLoadableModule,
     ScriptedLoadableModuleLogic,
@@ -30,7 +31,9 @@ class AstroVOTest(ScriptedLoadableModule):
 Sky search (Virtual Observatory) against a local server that plays the
 archives (TAP with an ObsCore table, DataLink, SODA cutouts, files): the
 worker functions, the database, the jobs (worker processes, downloads,
-cancel) and the sky browser from the search to the data in the scene.
+cancel) and the sky browser from the search to the data in the scene;
+SAMP with another application (a SAMP client in another process) through
+the hub of SlicerAstro.
 """
         self.parent.hidden = True
 
@@ -420,6 +423,50 @@ class Archive:
         self.server.server_close()
 
 
+# another application of the Virtual Observatory (a process): it writes the
+# messages it receives (one JSON per line) and sends those asked on its input
+SAMP_PEER = r"""
+import json, sys, time
+try:
+    from pyvo import samp
+except ImportError:
+    from astropy import samp
+samp.conf.use_internet = False
+received = open(sys.argv[1], "a", buffering=1)
+client = samp.SAMPIntegratedClient(name="Peer", addr="127.0.0.1")
+client.connect()
+
+def receive(privateKey, sender, msgId, mtype, params, extra):
+    received.write(json.dumps({"mtype": mtype, "params": params, "sender": sender}) + "\n")
+    if msgId:
+        client.reply(msgId, {"samp.status": "samp.ok", "samp.result": {}})
+
+def response(privateKey, responder, tag, answer):
+    received.write(json.dumps({"response": tag, "status": answer.get("samp.status")}) + "\n")
+
+for mtype in ("image.load.fits", "table.load.votable", "coord.pointAt.sky", "table.highlight.row",
+              "table.select.rowList", "samp.hub.event.shutdown"):
+    client.bind_receive_message(mtype, receive)
+print("ready", client.get_public_id(), flush=True)
+for line in sys.stdin:
+    request = json.loads(line)
+    if request.get("quit"):
+        break
+    target = [identifier for identifier in client.get_registered_clients()
+              if client.get_metadata(identifier).get("samp.name") == "SlicerAstro"][0]
+    message = {"samp.mtype": request["mtype"], "samp.params": request["params"]}
+    if request.get("call"):
+        client.bind_receive_response(request["call"], response)
+        client.call(target, request["call"], message)
+    else:
+        client.notify(target, message)
+try:
+    client.disconnect()
+except Exception:
+    pass
+"""
+
+
 class AstroVOTestTest(ScriptedLoadableModuleTest):
     def setUp(self):
         slicer.mrmlScene.Clear(0)
@@ -442,7 +489,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
-                     self.test_Packages, self.test_Archives, self.test_Browser):
+                     self.test_Packages, self.test_Archives, self.test_Browser, self.test_Samp):
             self.setUp()
             try:
                 test()
@@ -1383,3 +1430,191 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(len(menus), 1)
         self.assertTrue([text for text in menus[0] if text], menus)
         browser.close()
+
+    def test_Samp(self):
+        """SAMP through the hub of SlicerAstro (its own lock file) with another
+        application: a cube, a table of sources (one without a position, one
+        on the other side of the sky), a position and a selection received; the cube, a point list, a selection and a position sent;
+        the hub stopped at the end."""
+        import subprocess
+
+        from AstroVOLib import samp as sampLib
+
+        lockFile = os.path.join(self.directory, "samp-hub")
+        sampClient = slicer.modules.astrovo.samp()
+        sampClient.setHubLockFile(lockFile)
+        sampClient.setDirectory(os.path.join(self.directory, "SAMP"))
+        self.assertEqual(sampClient.state(), "disconnected")
+        self.assertFalse(sampClient.autoConnect())
+
+        def until(condition, timeout=30.):
+            start = time.time()
+            while time.time() - start < timeout:
+                slicer.app.processEvents()
+                if condition():
+                    return True
+                time.sleep(0.02)
+            return False
+
+        # SlicerAstro starts the hub
+        sampClient.connectToHub(True)
+        self.assertTrue(until(lambda: sampClient.state() == "connected"), sampClient.lastError() + "\n" +
+                        sampClient.processLog())
+        self.assertTrue(sampClient.ownsHub())
+        self.assertTrue(os.path.isfile(lockFile))
+
+        # another application joins
+        receivedPath = os.path.join(self.directory, "peer-received.jsonl")
+        peerScript = os.path.join(self.directory, "peer.py")
+        with open(peerScript, "w") as script:
+            script.write(SAMP_PEER)
+        environment = dict(os.environ, SAMP_HUB="std-lockurl:" + sampLib.fileUrl(lockFile))
+        peer = subprocess.Popen([shutil.which("PythonSlicer") or "PythonSlicer", peerScript, receivedPath],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment)
+
+        def peerSends(mtype, params, call=None):
+            request = {"mtype": mtype, "params": params}
+            if call:
+                request["call"] = call
+            peer.stdin.write(json.dumps(request) + "\n")
+            peer.stdin.flush()
+
+        def peerReceived():
+            if not os.path.exists(receivedPath):
+                return []
+            with open(receivedPath) as lines:
+                return [json.loads(line) for line in lines if line.strip()]
+
+        try:
+            self.assertTrue(peer.stdout.readline().startswith("ready"))
+            self.assertTrue(until(lambda: [c for c in sampClient.clients() if c["name"] == "Peer"]))
+            peerInfo = [c for c in sampClient.clients() if c["name"] == "Peer"][0]
+            self.assertIn("image.load.fits", peerInfo["accepts"])
+            self.assertIn("table.load.votable", peerInfo["accepts"])
+            self.assertEqual(len(sampClient.clientsAccepting("coord.pointAt.sky")), 1)
+
+            # a cube (call: the peer is told it was loaded)
+            cubePath = os.path.join(self.directory, "cube.fits")
+            peerSends("image.load.fits", {"url": sampLib.fileUrl(cubePath), "name": "Peer cube"}, call="cube")
+            self.assertTrue(until(lambda: len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")) == 1),
+                            sampClient.processLog())
+            volume = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")[0]
+            self.assertEqual(volume.GetName(), "Peer cube")
+            self.assertEqual(volume.GetAttribute("SlicerAstro.SAMP.SenderName"), "Peer")
+            self.assertTrue(until(lambda: {"response": "cube", "status": "samp.ok"} in peerReceived()))
+
+            # a table of sources (sexagesimal positions, one without): placed on the cube
+            sources = os.path.join(self.directory, "sources.vot")
+            with open(sources, "wb") as table:
+                table.write(votable([("name", "char"), ("RAJ2000", "char"), ("DEJ2000", "char")],
+                                    [("A", "12 42 49.85", "+02 41 16.1"), ("B", "", ""),
+                                     ("C", "12 42 49.80", "+02 41 20.0"),
+                                     # on the other side of the sky (no pixel in the projection)
+                                     ("D", "00 42 49.80", "-02 41 20.0")]))
+            peerSends("table.load.votable", {"url": sampLib.fileUrl(sources), "table-id": "peer-1",
+                                             "name": "sources"}, call="table")
+            self.assertTrue(until(lambda: {"response": "table", "status": "samp.ok"} in peerReceived()),
+                            str(sampClient.activity()))
+            tables = [node for node in slicer.util.getNodesByClass("vtkMRMLTableNode")
+                      if node.GetAttribute("SlicerAstro.SAMP.TableId") == "peer-1"]
+            self.assertEqual(len(tables), 1)
+            table = tables[0]
+            self.assertEqual(table.GetAttribute("SlicerAstro.SAMP.Rows"), "0,2")
+            self.assertTrue([entry for entry in sampClient.activity() if "1 not on its sky" in entry["text"]],
+                            str(sampClient.activity()))
+            points = slicer.mrmlScene.GetNodeByID(table.GetAttribute("SlicerAstro.SoFiASources"))
+            self.assertEqual(points.GetNumberOfControlPoints(), 2)
+            self.assertEqual(points.GetNthControlPointLabel(1), "C")
+            # the source A at its sky position: the reference pixel (4, 5)
+            ijk = [0., 0., 0., 1.]
+            rasToIJK = vtk.vtkMatrix4x4()
+            volume.GetRASToIJKMatrix(rasToIJK)
+            position = list(points.GetNthControlPointPositionWorld(0)) + [1.]
+            ijk = rasToIJK.MultiplyPoint(position)
+            self.assertAlmostEqual(ijk[0], 4., delta=0.3)
+            self.assertAlmostEqual(ijk[1], 5., delta=0.3)
+
+            # the peer highlights its row 2: the point of the source C
+            peerSends("table.highlight.row", {"table-id": "peer-1", "url": sampLib.fileUrl(sources), "row": "2"})
+            self.assertTrue(until(lambda: points.GetNthControlPointSelected(1) and
+                                  not points.GetNthControlPointSelected(0)))
+
+            # a position: the crosshair goes there
+            crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
+            peerSends("coord.pointAt.sky", {"ra": "190.7077", "dec": "2.6878"})
+
+            def crosshairAtReference():
+                ras = list(crosshair.GetCrosshairRAS()) + [1.]
+                ijk = rasToIJK.MultiplyPoint(ras)
+                return abs(ijk[0] - 4.) < 0.3 and abs(ijk[1] - 5.) < 0.3
+
+            self.assertTrue(until(crosshairAtReference), str(sampClient.activity()))
+
+            # SlicerAstro sends the cube: its file (unchanged)
+            request = sampClient.sendVolume(volume, "")
+            self.assertGreater(request, 0, sampClient.lastError())
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "image.load.fits"]))
+            message = [m for m in peerReceived() if m.get("mtype") == "image.load.fits"][0]
+            self.assertEqual(sampLib.localPath(message["params"]["url"]), cubePath)
+            self.assertTrue(until(lambda: sampClient.request(request).get("state") == "done"))
+
+            # a point list: its sky positions as a VOTable
+            pointList = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsFiducialNode", "Marks")
+            ijkToRAS = vtk.vtkMatrix4x4()
+            volume.GetIJKToRASMatrix(ijkToRAS)
+            pointList.AddControlPoint(ijkToRAS.MultiplyPoint([4., 5., 2., 1.])[:3], "centre")
+            pointList.AddControlPoint(ijkToRAS.MultiplyPoint([6., 5., 2., 1.])[:3], "east")
+            self.assertGreater(sampClient.sendPoints(pointList, peerInfo["id"]), 0, sampClient.lastError())
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.load.votable"]))
+            message = [m for m in peerReceived() if m.get("mtype") == "table.load.votable"][0]
+            self.assertEqual(message["params"]["table-id"], "slicerastro:" + pointList.GetID())
+            sent = sampLib.readTable(sampLib.localPath(message["params"]["url"]), "table.load.votable")
+            self.assertEqual(list(sent["label"]), ["centre", "east"])
+            # (the cube is FK5 J2000: ICRS within a few milliarcseconds)
+            self.assertAlmostEqual(sent["ra"][0], 190.7077, delta=1e-5)
+            self.assertAlmostEqual(sent["dec"][0], 2.6878, delta=1e-5)
+            self.assertLess(sent["ra"][1], sent["ra"][0])
+            self.assertIn("v_rad", sent.colnames)
+            self.assertAlmostEqual(sent["v_rad"][0], 11., delta=0.01)
+
+            # selecting a point in SlicerAstro highlights its row in the peer
+            pointList.SetNthControlPointSelected(0, False)
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"]))
+            message = [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"][0]
+            self.assertEqual(message["params"]["row"], "1")
+            self.assertEqual(message["params"]["table-id"], "slicerastro:" + pointList.GetID())
+
+            # the selection of the sources of the peer goes back to it (rows of its
+            # table; C, highlighted by the peer, is not sent back)
+            vtkRows = vtk.vtkIntArray()
+            vtkRows.InsertNextValue(0)
+            slicer.vtkSlicerAstroVolumeLogic.SetSelectedSources(table, vtkRows)
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row" and
+                                           m["params"]["table-id"] == "peer-1"]))
+            message = [m for m in peerReceived() if m.get("mtype") == "table.highlight.row" and
+                       m["params"]["table-id"] == "peer-1"][0]
+            self.assertEqual(message["params"]["row"], "0")
+
+            # a position for the other applications
+            self.assertGreater(sampClient.pointAt(190.7, 2.69), 0)
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "coord.pointAt.sky"]))
+
+            # the panel follows
+            panel = slicer.qSlicerAstroVOSampPanel()
+            self.assertIn("Peer", [label.text for label in slicer.util.findChildren(panel, className="QLabel")])
+            panel.setNodeToSend(volume.GetID())
+            self.assertGreater(panel.send(), 0)
+            panel.delete()
+        finally:
+            # SlicerAstro disconnects: its hub stops (the peer is told), the lock file goes
+            sampClient.disconnectFromHub()
+            self.assertEqual(sampClient.state(), "disconnected")
+            self.assertFalse(os.path.exists(lockFile))
+            try:
+                peer.stdin.write(json.dumps({"quit": True}) + "\n")
+                peer.stdin.flush()
+                peer.wait(10)
+            except Exception:
+                peer.kill()
+        self.assertTrue([m for m in peerReceived() if m.get("mtype") == "samp.hub.event.shutdown"])
+
