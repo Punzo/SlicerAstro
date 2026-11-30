@@ -11,13 +11,13 @@ if(${SUPERBUILD_TOPLEVEL_PROJECT}_USE_SYSTEM_${proj})
 endif()
 
 # Sanity checks
-foreach(varname IN ITEMS BZIP2_INCLUDE_DIR BZIP2_LIBRARY)
+foreach(varname IN ITEMS BZIP2_INCLUDE_DIR BZIP2_LIBRARIES)
   if(DEFINED ${varname} AND NOT EXISTS ${${varname}})
     message(FATAL_ERROR "${varname} [${${varname}}] variable is defined but corresponds to nonexistent file or directory")
   endif()
 endforeach()
 
-if((NOT DEFINED BZIP2_INCLUDE_DIR OR NOT DEFINED BZIP2_LIBRARY)
+if((NOT DEFINED BZIP2_INCLUDE_DIR OR NOT DEFINED BZIP2_LIBRARIES)
    AND NOT ${SUPERBUILD_TOPLEVEL_PROJECT}_USE_SYSTEM_${proj})
 
   set(_version "1.0.8")
@@ -52,9 +52,9 @@ if((NOT DEFINED BZIP2_INCLUDE_DIR OR NOT DEFINED BZIP2_LIBRARY)
 
   set(BZIP2_INCLUDE_DIR ${EP_INSTALL_DIR}/include)
   if(WIN32)
-    set(BZIP2_LIBRARY ${EP_INSTALL_DIR}/lib/bz2.lib)
+    set(BZIP2_LIBRARIES ${EP_INSTALL_DIR}/lib/bz2.lib)
   else()
-    set(BZIP2_LIBRARY ${EP_INSTALL_DIR}/lib/libbz2.a)
+    set(BZIP2_LIBRARIES ${EP_INSTALL_DIR}/lib/libbz2.a)
   endif()
 
 else()
@@ -64,12 +64,14 @@ endif()
 set(${proj}_DIR ${CMAKE_BINARY_DIR}/${proj}-build)
 mark_as_superbuild(VARS ${proj}_DIR:PATH)
 
-# (the static library: linked into cfitsio and vtkFits, nothing to package)
+# (the static library: linked into cfitsio and vtkFits, nothing to package;
+# the names of the variables are the ones of the bzip2 project of 3D Slicer,
+# used instead of this one when SlicerAstro is bundled in an application)
 mark_as_superbuild(
   VARS
     BZIP2_INCLUDE_DIR:PATH
-    BZIP2_LIBRARY:FILEPATH
+    BZIP2_LIBRARIES:FILEPATH
   )
 
 ExternalProject_Message(${proj} "BZIP2_INCLUDE_DIR:${BZIP2_INCLUDE_DIR}")
-ExternalProject_Message(${proj} "BZIP2_LIBRARY:${BZIP2_LIBRARY}")
+ExternalProject_Message(${proj} "BZIP2_LIBRARIES:${BZIP2_LIBRARIES}")

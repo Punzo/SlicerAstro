@@ -94,8 +94,9 @@ slicerastro_find_thirdparty_library(FFTW3 fftw3)
 slicerastro_find_thirdparty_library(ERFA erfa)
 slicerastro_find_thirdparty_library(BBAROLO bbarolo)
 # bzip2: a static library (linked into cfitsio and vtkFits, not packaged)
-if(NOT EXISTS "${BZIP2_LIBRARY}" OR NOT EXISTS "${BZIP2_INCLUDE_DIR}/bzlib.h")
-  message(FATAL_ERROR "bzip2 not found: BZIP2_LIBRARY [${BZIP2_LIBRARY}], BZIP2_INCLUDE_DIR [${BZIP2_INCLUDE_DIR}]")
+# (the bzip2 project of the superbuild, or the one of 3D Slicer when bundled)
+if(NOT BZIP2_LIBRARIES OR NOT EXISTS "${BZIP2_INCLUDE_DIR}/bzlib.h")
+  message(FATAL_ERROR "bzip2 not found: BZIP2_LIBRARIES [${BZIP2_LIBRARIES}], BZIP2_INCLUDE_DIR [${BZIP2_INCLUDE_DIR}]")
 endif()
 
 #-----------------------------------------------------------------------------
