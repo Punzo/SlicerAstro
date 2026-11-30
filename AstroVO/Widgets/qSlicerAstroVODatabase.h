@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 #ifndef __qSlicerAstroVODatabase_h
@@ -89,6 +91,24 @@ public:
   Q_INVOKABLE void resetProducts(int result);
   /// Remove a service added by the user (not one of the list of SlicerAstro)
   Q_INVOKABLE bool removeService(int id);
+  /// Change a service (keys: name, title, url, mode, geometry, note,
+  /// enabled); false with lastError() if a value is not valid. The changes
+  /// are kept in the settings of the application (applied to every VO
+  /// folder): of a service of SlicerAstro what differs from its defaults, a
+  /// service added as a whole.
+  Q_INVOKABLE bool updateService(int id, const QVariantMap& fields);
+  /// The description of a service of SlicerAstro (services.json); empty for
+  /// a service added
+  Q_INVOKABLE QVariantMap serviceDefaults(int id) const;
+  /// A service of SlicerAstro changed by the user
+  Q_INVOKABLE bool isServiceChanged(int id) const;
+  /// A service of SlicerAstro back to its description (its changes removed
+  /// from the settings)
+  Q_INVOKABLE bool resetService(int id);
+  /// The settings of the services in an INI file (tests); empty: the
+  /// settings of the application, not used in testing mode
+  Q_INVOKABLE void setSettingsFile(const QString& path);
+  Q_INVOKABLE QString settingsFile() const;
 
   /// A new search (keys: target, ra, dec, radius, product_type, em_min,
   /// em_max, spectral); its id, -1 on error

@@ -29,6 +29,8 @@ Actions:
   (CASDA, with an account);
 - survey {result, circle, band, path}: a cutout of a survey cube of the CDS
   (HiPS3D) built from its tiles -> a FITS file;
+- check {service, url, mode}: whether a service answers (an ObsCore query
+  of one row, the list of a MocServer) -> its status;
 - ping: {} (tests).
 
 A service with mode "hips" is the MocServer of the CDS: its "query" lists
@@ -53,7 +55,7 @@ import warnings
 # the error output)
 PROTOCOL = sys.stdout
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 USER_AGENT = "SlicerAstro-VO"
 HI_REST_WAVELENGTH = 0.21106114054160  # m
 SPEED_OF_LIGHT = 299792.458  # km/s
@@ -116,11 +118,11 @@ def createDatabase(path, services=None):
     database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     for service in services or []:
         database.execute(
-            "INSERT OR IGNORE INTO services (name, title, url, enabled, builtin, geometry, mode, note, account) "
-            "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO services (name, title, url, enabled, builtin, geometry, mode, note, account, key) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
             (service["name"], service.get("title"), service["url"], int(service.get("enabled", True)),
              service.get("geometry"), service.get("mode", "sync"), service.get("note"),
-             json.dumps(service["account"]) if service.get("account") else None))
+             json.dumps(service["account"]) if service.get("account") else None, service["name"]))
     database.commit()
     return database
 
@@ -314,6 +316,65 @@ def httpError(status):
 
 def actionPing(context, **parameters):
     return {"pid": os.getpid()}
+
+
+def actionCheck(context, service=None, url=None, mode=None, timeout=30, **parameters):
+    """Whether a service answers: a TAP service its ObsCore table (a query
+    of one row), a MocServer its list of survey cubes. url and mode: values
+    not saved yet (else those of the service). The outcome is the status of
+    the service (when its saved address is checked)."""
+    row = None
+    if service is not None:
+        row = context.database.execute("SELECT * FROM services WHERE id = ?", (service,)).fetchone()
+        if row is None:
+            raise WorkerError("The service is not in the database.", "input")
+    url = (url or (row["url"] if row is not None else "") or "").strip().rstrip("/")
+    mode = mode or (row["mode"] if row is not None else "sync")
+    if not url.startswith(("http://", "https://")):
+        raise WorkerError("The address of a service starts with http:// or https://", "input")
+    saved = row is not None and row["url"].rstrip("/") == url
+
+    def status(state, message):
+        if saved:
+            context.database.execute("UPDATE services SET status = ?, status_message = ?, checked = ? WHERE id = ?",
+                                     (state, message, now(), service))
+            context.database.commit()
+
+    started = time.monotonic()
+    context.session.timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
+    send(id=context.requestId, event="progress", progress=10, message=f"Asking {url}")
+    try:
+        if mode == "hips":
+            response = context.session.get(url, params={"expr": SURVEY_EXPRESSION, "get": "id", "fmt": "json"})
+            if response.status_code >= 400:
+                raise httpError(response.status_code)
+            try:
+                identifiers = response.json()
+            except ValueError:
+                identifiers = None
+            if not isinstance(identifiers, list):
+                raise WorkerError("The service is not a MocServer (no list of collections).", "service")
+            message = f"{len(identifiers)} survey cubes (HiPS3D)"
+        else:
+            import pyvo
+            tap = pyvo.dal.TAPService(url, session=context.session)
+            if mode == "async":
+                table = tap.run_async("SELECT TOP 1 * FROM ivoa.obscore", timeout=timeout)
+            else:
+                table = tap.run_sync("SELECT TOP 1 * FROM ivoa.obscore")
+            names = {name.lower() for name in table.fieldnames}
+            missing = [name for name in ("s_ra", "s_dec", "dataproduct_type", "access_url") if name not in names]
+            message = f"ObsCore table ({len(names)} columns)"
+            if missing:
+                message += ", without " + ", ".join(missing)
+    except Exception as error:
+        failure = friendlyError(error, timeout)
+        status("error", str(failure))
+        raise failure
+    seconds = time.monotonic() - started
+    message += f": answered in {seconds:.1f} s"
+    status("ok", message)
+    return {"ok": True, "seconds": seconds, "message": message}
 
 
 def actionResolve(context, target="", timeout=30, **parameters):
@@ -1297,6 +1358,7 @@ ACTIONS = {
     "logout": actionLogout,
     "stage": actionStage,
     "ping": actionPing,
+    "check": actionCheck,
     "resolve": actionResolve,
     "query": actionQuery,
     "datalink": actionDatalink,

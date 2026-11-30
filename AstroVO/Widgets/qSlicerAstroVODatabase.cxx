@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
@@ -24,15 +26,19 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
 
 #include "qSlicerAstroVODatabase.h"
 
+// Slicer includes
+#include <qSlicerCoreApplication.h>
+
 namespace
 {
-const int SchemaVersion = 2;
+const int SchemaVersion = 3;
 
 QString Now()
 {
@@ -69,6 +75,23 @@ public:
   QString ConnectionName;
   QString Directory;
   QString LastError;
+  /// the settings of the services (edits of the services of SlicerAstro,
+  /// services added): an INI file (tests), or the settings of the
+  /// application (not in testing mode)
+  QString SettingsFile;
+
+  /// The services of SlicerAstro (services.json) by key (their name)
+  static QMap<QString, QJsonObject> builtins();
+  /// The fields of a service a user can change
+  static QStringList editableFields();
+  bool settingsAvailable() const;
+  QJsonObject readSettings() const;
+  void writeSettings(const QJsonObject& settings) const;
+  /// Write a service (its row) to the settings: the fields of a service of
+  /// SlicerAstro that differ from its defaults, a service added as a whole
+  /// (previousUrl: its address before the change)
+  void persistService(int id, const QString& previousUrl = QString());
+  void forgetService(const QVariantMap& service);
 
   bool exec(QSqlQuery& query)
   {
@@ -153,6 +176,171 @@ public:
 };
 
 //-----------------------------------------------------------------------------
+QMap<QString, QJsonObject> qSlicerAstroVODatabasePrivate::builtins()
+{
+  QMap<QString, QJsonObject> services;
+  QFile file(":/AstroVO/services.json");
+  if (file.open(QIODevice::ReadOnly))
+    {
+    const QJsonArray array = QJsonDocument::fromJson(file.readAll()).array();
+    for (const QJsonValue& value : array)
+      {
+      const QJsonObject service = value.toObject();
+      if (!service.value("name").toString().isEmpty())
+        {
+        services.insert(service.value("name").toString(), service);
+        }
+      }
+    }
+  return services;
+}
+
+//-----------------------------------------------------------------------------
+QStringList qSlicerAstroVODatabasePrivate::editableFields()
+{
+  return {"name", "title", "url", "mode", "geometry", "note", "enabled"};
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabasePrivate::settingsAvailable() const
+{
+  return !this->SettingsFile.isEmpty() ||
+         !qSlicerCoreApplication::testAttribute(qSlicerCoreApplication::AA_EnableTesting);
+}
+
+//-----------------------------------------------------------------------------
+QJsonObject qSlicerAstroVODatabasePrivate::readSettings() const
+{
+  if (!this->settingsAvailable())
+    {
+    return QJsonObject();
+    }
+  QScopedPointer<QSettings> settings(this->SettingsFile.isEmpty() ? new QSettings() :
+                                     new QSettings(this->SettingsFile, QSettings::IniFormat));
+  return QJsonDocument::fromJson(settings->value("SlicerAstro/VOServices").toString().toUtf8()).object();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabasePrivate::writeSettings(const QJsonObject& values) const
+{
+  if (!this->settingsAvailable())
+    {
+    return;
+    }
+  QScopedPointer<QSettings> settings(this->SettingsFile.isEmpty() ? new QSettings() :
+                                     new QSettings(this->SettingsFile, QSettings::IniFormat));
+  settings->setValue("SlicerAstro/VOServices", QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact)));
+  settings->sync();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabasePrivate::persistService(int id, const QString& previousUrl)
+{
+  const QVariantList found = this->rows("SELECT * FROM services WHERE id = ?", {id});
+  if (found.isEmpty())
+    {
+    return;
+    }
+  const QVariantMap row = found.first().toMap();
+  QJsonObject settings = this->readSettings();
+  const QString key = row.value("key").toString();
+  if (!key.isEmpty())
+    {
+    // a service of SlicerAstro: what differs from its defaults
+    const QJsonObject defaults = builtins().value(key);
+    QJsonObject changes;
+    for (const QString& field : editableFields())
+      {
+      if (field == "enabled")
+        {
+        const bool enabled = row.value("enabled").toInt() != 0;
+        if (enabled != defaults.value("enabled").toBool(true))
+          {
+          changes.insert(field, enabled);
+          }
+        continue;
+        }
+      const QString value = row.value(field).toString();
+      const QString fallback = field == "mode" ? QString("sync") : QString();
+      if (value != defaults.value(field).toString(fallback))
+        {
+        changes.insert(field, value);
+        }
+      }
+    QJsonObject edited = settings.value("builtin").toObject();
+    if (changes.isEmpty())
+      {
+      edited.remove(key);
+      }
+    else
+      {
+      edited.insert(key, changes);
+      }
+    settings.insert("builtin", edited);
+    }
+  else
+    {
+    // a service added: the whole of it, in place of its previous version
+    QJsonArray added = settings.value("added").toArray();
+    const QString url = previousUrl.isEmpty() ? row.value("url").toString() : previousUrl;
+    QJsonObject service;
+    for (const QString& field : editableFields())
+      {
+      if (field == "enabled")
+        {
+        service.insert(field, row.value("enabled").toInt() != 0);
+        }
+      else
+        {
+        service.insert(field, row.value(field).toString());
+        }
+      }
+    bool replaced = false;
+    for (int index = 0; index < added.size(); ++index)
+      {
+      if (added.at(index).toObject().value("url").toString() == url)
+        {
+        added.replace(index, service);
+        replaced = true;
+        break;
+        }
+      }
+    if (!replaced)
+      {
+      added.append(service);
+      }
+    settings.insert("added", added);
+    }
+  this->writeSettings(settings);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabasePrivate::forgetService(const QVariantMap& service)
+{
+  QJsonObject settings = this->readSettings();
+  const QString key = service.value("key").toString();
+  if (!key.isEmpty())
+    {
+    QJsonObject edited = settings.value("builtin").toObject();
+    edited.remove(key);
+    settings.insert("builtin", edited);
+    }
+  else
+    {
+    QJsonArray added = settings.value("added").toArray();
+    for (int index = added.size() - 1; index >= 0; --index)
+      {
+      if (added.at(index).toObject().value("url").toString() == service.value("url").toString())
+        {
+        added.removeAt(index);
+        }
+      }
+    settings.insert("added", added);
+    }
+  this->writeSettings(settings);
+}
+
+//-----------------------------------------------------------------------------
 bool qSlicerAstroVODatabasePrivate::createSchema()
 {
   QFile file(":/AstroVO/schema.sql");
@@ -188,35 +376,86 @@ bool qSlicerAstroVODatabasePrivate::createSchema()
 //-----------------------------------------------------------------------------
 bool qSlicerAstroVODatabasePrivate::migrate(int version)
 {
+  this->Database.transaction();
+  QSqlQuery query(this->Database);
   // version 1 -> 2: accounts of the services, authenticated tokens of the products
-  if (version == 1)
+  if (version < 2 && (!query.exec("ALTER TABLE services ADD COLUMN account TEXT") ||
+                      !query.exec("ALTER TABLE products ADD COLUMN token TEXT")))
     {
-    this->Database.transaction();
-    QSqlQuery query(this->Database);
-    if (!query.exec("ALTER TABLE services ADD COLUMN account TEXT") ||
-        !query.exec("ALTER TABLE products ADD COLUMN token TEXT"))
-      {
-      this->LastError = query.lastError().text();
-      this->Database.rollback();
-      return false;
-      }
-    query.exec(QString("PRAGMA user_version = %1").arg(SchemaVersion));
-    return this->Database.commit();
+    this->LastError = query.lastError().text();
+    this->Database.rollback();
+    return false;
     }
-  return this->createSchema();
+  // version 2 -> 3: the key of the services of SlicerAstro (set by addServices)
+  if (version < 3 && !query.exec("ALTER TABLE services ADD COLUMN key TEXT"))
+    {
+    this->LastError = query.lastError().text();
+    this->Database.rollback();
+    return false;
+    }
+  query.exec(QString("PRAGMA user_version = %1").arg(SchemaVersion));
+  return this->Database.commit();
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroVODatabasePrivate::addServices()
 {
-  QFile file(":/AstroVO/services.json");
-  if (!file.open(QIODevice::ReadOnly))
-    {
-    return;
-    }
-  const QJsonArray services = QJsonDocument::fromJson(file.readAll()).array();
+  // the services of SlicerAstro with the user's changes (settings), then the
+  // services the user added (settings)
+  const QMap<QString, QJsonObject> services = builtins();
+  const QJsonObject settings = this->readSettings();
+  const QJsonObject edited = settings.value("builtin").toObject();
   this->Database.transaction();
-  for (const QJsonValue& value : services)
+  for (QMap<QString, QJsonObject>::const_iterator it = services.constBegin(); it != services.constEnd(); ++it)
+    {
+    const QString key = it.key();
+    QJsonObject service = it.value();
+    const QString defaultUrl = service.value("url").toString();
+    const QJsonObject changes = edited.value(key).toObject();
+    for (QJsonObject::const_iterator change = changes.constBegin(); change != changes.constEnd(); ++change)
+      {
+      service.insert(change.key(), change.value());
+      }
+    const QString url = service.value("url").toString();
+    if (url.isEmpty())
+      {
+      continue;
+      }
+    const QString geometryText = service.value("geometry").toString();
+    const QVariant geometry = geometryText.isEmpty() ? QVariant() : QVariant(geometryText);
+    const QVariant account = service.contains("account") ?
+      QVariant(QString::fromUtf8(QJsonDocument(service.value("account").toObject()).toJson(QJsonDocument::Compact))) :
+      QVariant();
+    // the row: by its key, or by its address (databases before the keys)
+    QVariant existing = this->value("SELECT id FROM services WHERE key = ?", {key});
+    if (!existing.isValid())
+      {
+      existing = this->value("SELECT id FROM services WHERE url = ? OR url = ?", {url, defaultUrl});
+      }
+    if (existing.isValid())
+      {
+      // the description follows SlicerAstro and the user's changes; enabled
+      // stays the user's choice
+      this->run("UPDATE services SET name = ?, title = ?, url = ?, builtin = 1, geometry = ?, mode = ?, note = ?, "
+                "account = ?, key = ? WHERE id = ?",
+                {service.value("name").toString(), service.value("title").toString(), url, geometry,
+                 service.value("mode").toString("sync"), service.value("note").toString(), account, key, existing});
+      if (changes.contains("enabled"))
+        {
+        this->run("UPDATE services SET enabled = ? WHERE id = ?", {changes.value("enabled").toBool() ? 1 : 0, existing});
+        }
+      }
+    else
+      {
+      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note, account, key) "
+                "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                {service.value("name").toString(), service.value("title").toString(), url,
+                 service.value("enabled").toBool(true) ? 1 : 0, geometry, service.value("mode").toString("sync"),
+                 service.value("note").toString(), account, key});
+      }
+    }
+  const QJsonArray added = settings.value("added").toArray();
+  for (const QJsonValue& value : added)
     {
     const QJsonObject service = value.toObject();
     const QString url = service.value("url").toString();
@@ -224,26 +463,24 @@ void qSlicerAstroVODatabasePrivate::addServices()
       {
       continue;
       }
-    const QVariant geometry = service.contains("geometry") ? QVariant(service.value("geometry").toString()) : QVariant();
-    const QVariant account = service.contains("account") ?
-      QVariant(QString::fromUtf8(QJsonDocument(service.value("account").toObject()).toJson(QJsonDocument::Compact))) :
-      QVariant();
+    const QString geometryText = service.value("geometry").toString();
+    const QVariant geometry = geometryText.isEmpty() ? QVariant() : QVariant(geometryText);
     const QVariant existing = this->value("SELECT id FROM services WHERE url = ?", {url});
     if (existing.isValid())
       {
-      // the description follows SlicerAstro; enabled stays the user's choice
-      this->run("UPDATE services SET name = ?, title = ?, builtin = 1, geometry = ?, mode = ?, note = ?, account = ? "
-                "WHERE id = ?",
+      this->run("UPDATE services SET name = ?, title = ?, geometry = ?, mode = ?, note = ?, enabled = ? "
+                "WHERE id = ? AND builtin = 0",
                 {service.value("name").toString(), service.value("title").toString(), geometry,
-                 service.value("mode").toString("sync"), service.value("note").toString(), account, existing});
+                 service.value("mode").toString("sync"), service.value("note").toString(),
+                 service.value("enabled").toBool(true) ? 1 : 0, existing});
       }
     else
       {
-      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note, account) "
-                "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+      this->run("INSERT INTO services (name, title, url, enabled, builtin, geometry, mode, note) "
+                "VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
                 {service.value("name").toString(), service.value("title").toString(), url,
                  service.value("enabled").toBool(true) ? 1 : 0, geometry, service.value("mode").toString("sync"),
-                 service.value("note").toString(), account});
+                 service.value("note").toString()});
       }
     }
   this->Database.commit();
@@ -448,6 +685,7 @@ void qSlicerAstroVODatabase::setServiceEnabled(int id, bool enabled)
   Q_D(qSlicerAstroVODatabase);
   if (d->run("UPDATE services SET enabled = ? WHERE id = ?", {enabled ? 1 : 0, id}) >= 0)
     {
+    d->persistService(id);
     emit this->servicesChanged();
     }
 }
@@ -484,9 +722,170 @@ int qSlicerAstroVODatabase::addService(const QString& name, const QString& url, 
                            {shortName, title.isEmpty() ? QVariant(shortName) : QVariant(title), address, mode});
   if (id > 0)
     {
+    d->persistService(static_cast<int>(id));
     emit this->servicesChanged();
     }
   return static_cast<int>(id > 0 ? id : -1);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::updateService(int id, const QVariantMap& fields)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const QVariantMap service = this->service(id);
+  if (service.isEmpty())
+    {
+    d->LastError = tr("The service is not in the database");
+    return false;
+    }
+  QVariantMap values = service;
+  for (const QString& field : d->editableFields())
+    {
+    if (fields.contains(field))
+      {
+      values.insert(field, fields.value(field));
+      }
+    }
+  QString url = values.value("url").toString().trimmed();
+  while (url.endsWith('/'))
+    {
+    url.chop(1);
+    }
+  const QString name = values.value("name").toString().trimmed();
+  const QString mode = values.value("mode").toString();
+  const QString geometry = values.value("geometry").toString();
+  if (name.isEmpty())
+    {
+    d->LastError = tr("A service needs a name");
+    return false;
+    }
+  if (!(url.startsWith("http://") || url.startsWith("https://")) || QUrl(url).host().isEmpty())
+    {
+    d->LastError = tr("The address of a service starts with http:// or https://");
+    return false;
+    }
+  if (mode != "sync" && mode != "async" && mode != "hips")
+    {
+    d->LastError = tr("Unknown kind of service: %1").arg(mode);
+    return false;
+    }
+  if (!geometry.isEmpty() && geometry != "intersects" && geometry != "contains")
+    {
+    d->LastError = tr("Unknown query on the sky: %1").arg(geometry);
+    return false;
+    }
+  const QVariant other = d->value("SELECT id FROM services WHERE url = ? AND id != ?", {url, id});
+  if (other.isValid())
+    {
+    d->LastError = tr("Another service has this address");
+    return false;
+    }
+  const QVariant enabled = values.value("enabled").toBool() || values.value("enabled").toInt() != 0 ? 1 : 0;
+  if (d->run("UPDATE services SET name = ?, title = ?, url = ?, mode = ?, geometry = ?, note = ?, enabled = ? "
+             "WHERE id = ?",
+             {name, values.value("title").toString().trimmed(), url, mode,
+              geometry.isEmpty() ? QVariant() : QVariant(geometry), values.value("note").toString().trimmed(),
+              enabled, id}) < 0)
+    {
+    return false;
+    }
+  d->persistService(id, service.value("url").toString());
+  emit this->servicesChanged();
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+QVariantMap qSlicerAstroVODatabase::serviceDefaults(int id) const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  const QString key = this->service(id).value("key").toString();
+  if (key.isEmpty())
+    {
+    return QVariantMap();
+    }
+  QVariantMap defaults = d->builtins().value(key).toVariantMap();
+  if (!defaults.contains("mode"))
+    {
+    defaults.insert("mode", "sync");
+    }
+  if (!defaults.contains("enabled"))
+    {
+    defaults.insert("enabled", true);
+    }
+  return defaults;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::isServiceChanged(int id) const
+{
+  const QVariantMap service = this->service(id);
+  const QVariantMap defaults = this->serviceDefaults(id);
+  if (defaults.isEmpty())
+    {
+    return false;
+    }
+  for (const QString& field : qSlicerAstroVODatabasePrivate::editableFields())
+    {
+    if (field == "enabled")
+      {
+      if ((service.value("enabled").toInt() != 0) != defaults.value("enabled").toBool())
+        {
+        return true;
+        }
+      }
+    else if (service.value(field).toString() != defaults.value(field).toString())
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroVODatabase::resetService(int id)
+{
+  Q_D(qSlicerAstroVODatabase);
+  const QVariantMap service = this->service(id);
+  const QVariantMap defaults = this->serviceDefaults(id);
+  if (defaults.isEmpty())
+    {
+    d->LastError = tr("Only the services of SlicerAstro have defaults");
+    return false;
+    }
+  // another row with the address of the defaults (e.g. added by the user)
+  const QVariant other = d->value("SELECT id FROM services WHERE url = ? AND id != ?",
+                                  {defaults.value("url").toString(), id});
+  if (other.isValid())
+    {
+    d->LastError = tr("Another service has the address of %1: remove it first").arg(defaults.value("name").toString());
+    return false;
+    }
+  const QString geometry = defaults.value("geometry").toString();
+  if (d->run("UPDATE services SET name = ?, title = ?, url = ?, mode = ?, geometry = ?, note = ?, enabled = ?, "
+             "status = NULL, status_message = NULL, checked = NULL WHERE id = ?",
+             {defaults.value("name").toString(), defaults.value("title").toString(), defaults.value("url").toString(),
+              defaults.value("mode").toString(), geometry.isEmpty() ? QVariant() : QVariant(geometry),
+              defaults.value("note").toString(), defaults.value("enabled").toBool() ? 1 : 0, id}) < 0)
+    {
+    return false;
+    }
+  d->forgetService(service);
+  emit this->servicesChanged();
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVODatabase::setSettingsFile(const QString& path)
+{
+  Q_D(qSlicerAstroVODatabase);
+  d->SettingsFile = path;
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroVODatabase::settingsFile() const
+{
+  Q_D(const qSlicerAstroVODatabase);
+  return d->SettingsFile;
 }
 
 //-----------------------------------------------------------------------------
@@ -526,9 +925,11 @@ bool qSlicerAstroVODatabase::removeService(int id)
     d->LastError = tr("The services of SlicerAstro can be turned off, not removed");
     return false;
     }
+  const QVariantMap service = this->service(id);
   const bool removed = d->run("DELETE FROM services WHERE id = ? AND builtin = 0", {id}) >= 0;
   if (removed)
     {
+    d->forgetService(service);
     emit this->servicesChanged();
     emit this->searchesChanged();
     }

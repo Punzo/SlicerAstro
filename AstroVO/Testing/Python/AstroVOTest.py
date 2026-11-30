@@ -394,7 +394,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
-                     self.test_Packages, self.test_Browser):
+                     self.test_Packages, self.test_Archives, self.test_Browser):
             self.setUp()
             try:
                 test()
@@ -562,7 +562,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         database = slicer.qSlicerAstroVODatabase()
         folder = os.path.join(self.directory, "database")
         self.assertTrue(database.open(folder), database.lastError())
-        self.assertEqual(database.schemaVersion(), 2)
+        self.assertEqual(database.schemaVersion(), 3)
         names = [service["name"] for service in database.services()]
         for name in ("CADC", "CASDA", "ALMA", "ESO"):
             self.assertIn(name, names)
@@ -610,9 +610,11 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(database.serviceAccount(cadc["id"]), {})
         database.close()
 
-        # a database of version 1 (without accounts and tokens) is migrated
+        # a database of version 1 (without accounts, tokens and keys of the
+        # services) is migrated
         connection = sqlite3.connect(os.path.join(folder, "VO.sqlite"))
         connection.execute("ALTER TABLE services DROP COLUMN account")
+        connection.execute("ALTER TABLE services DROP COLUMN key")
         connection.execute("ALTER TABLE products DROP COLUMN token")
         connection.execute("PRAGMA user_version = 1")
         connection.commit()
@@ -622,8 +624,10 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(database.service(cadc["id"])["enabled"], 0)
         database.close()
         connection = sqlite3.connect(os.path.join(folder, "VO.sqlite"))
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertIn("token", [row[1] for row in connection.execute("PRAGMA table_info(products)")])
+        # the services of SlicerAstro found again by their address get their key
+        self.assertEqual(connection.execute("SELECT key FROM services WHERE name = 'CASDA'").fetchone()[0], "CASDA")
         connection.close()
 
     def test_Jobs(self):
@@ -921,6 +925,118 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(len(volumes), 1)
         self.assertEqual(volumes[0].GetName(), "uid___A001_X1_X2.n4636_sci.spw16.cube.I.pbcor-cutout")
         browser.close()
+
+    def test_Archives(self):
+        """The archives: a service checked (an ObsCore query, a MocServer, an
+        address that does not answer), changes kept in the settings (an INI
+        file here: never the settings of the user) for every VO folder,
+        reset, validation; the page of the browser: edit, save, test, remove
+        (asked inline)."""
+        self.delayDisplay("Archives")
+        from AstroVOLib import worker
+        # the worker: check
+        path = os.path.join(self.directory, "worker", "VO.sqlite")
+        os.makedirs(os.path.dirname(path))
+        database = worker.createDatabase(path, [{"name": "Fixture", "url": self.archive.url + "/tap"},
+                                                {"name": "Surveys", "url": self.archive.url + "/mocserver",
+                                                 "mode": "hips"}])
+        database.close()
+        context = worker.Context(path, os.path.dirname(path))
+        answer = worker.actionCheck(context, service=1)
+        self.assertTrue(answer["ok"])
+        self.assertIn("ObsCore table", answer["message"])
+        row = context.database.execute("SELECT status, status_message, checked FROM services WHERE id = 1").fetchone()
+        self.assertEqual(row["status"], "ok")
+        self.assertIsNotNone(row["checked"])
+        self.assertIn("3 survey cubes", worker.actionCheck(context, service=2)["message"])
+        # values not saved yet: the status of the service stays
+        with self.assertRaises(worker.WorkerError) as failure:
+            worker.actionCheck(context, service=1, url=self.archive.url + "/nothing", timeout=10)
+        self.assertEqual(context.database.execute("SELECT status FROM services WHERE id = 1").fetchone()[0], "ok")
+        with self.assertRaises(worker.WorkerError):
+            worker.actionCheck(context, url="ftp://example.org")
+        context.database.close()
+
+        # the database: changes in the settings, for every VO folder
+        browser = slicer.modules.astrovo.browser()
+        browser.jobManager().setMaximumWorkers(2)
+        database = browser.database()
+        settings = os.path.join(self.directory, "settings.ini")
+        database.setSettingsFile(settings)
+        try:
+            self.assertTrue(browser.openDatabase(os.path.join(self.directory, "VO")), database.lastError())
+            services = {service["name"]: service for service in database.services()}
+            cadc = services["CADC"]["id"]
+            self.assertFalse(database.isServiceChanged(cadc))
+            self.assertTrue(database.updateService(cadc, {"title": "CADC (mirror)", "enabled": False}),
+                            database.lastError())
+            self.assertTrue(database.isServiceChanged(cadc))
+            self.assertFalse(database.updateService(cadc, {"url": "not an address"}))
+            self.assertFalse(database.updateService(cadc, {"mode": "soap"}))
+            self.assertFalse(database.updateService(cadc, {"url": services["ALMA"]["url"]}))
+            added = database.addService("Fixture", self.archive.url + "/tap")
+            self.assertGreater(added, 0)
+            self.assertTrue(database.updateService(added, {"note": "The local archive", "geometry": "contains"}))
+            stored = json.loads(qt.QSettings(settings, qt.QSettings.IniFormat).value("SlicerAstro/VOServices"))
+            self.assertEqual(stored["builtin"]["CADC"], {"title": "CADC (mirror)", "enabled": False})
+            self.assertEqual([service["note"] for service in stored["added"]], ["The local archive"])
+            # another VO folder: the same archives
+            browser.openDatabase(os.path.join(self.directory, "VO2"))
+            services = {service["name"]: service for service in database.services()}
+            self.assertEqual(services["CADC"]["title"], "CADC (mirror)")
+            self.assertEqual(services["CADC"]["enabled"], 0)
+            self.assertEqual(services["Fixture"]["geometry"], "contains")
+            cadc = services["CADC"]["id"]
+            self.assertTrue(database.resetService(cadc), database.lastError())
+            self.assertEqual(database.service(cadc)["title"], "Canadian Astronomy Data Centre")
+            self.assertEqual(database.service(cadc)["enabled"], 1)
+            self.assertFalse(database.isServiceChanged(cadc))
+            stored = json.loads(qt.QSettings(settings, qt.QSettings.IniFormat).value("SlicerAstro/VOServices"))
+            self.assertNotIn("CADC", stored["builtin"])
+            self.assertFalse(database.resetService(services["Fixture"]["id"]))
+
+            # the page: edit, save, test, remove (asked inline)
+            browser.show()
+            browser.showArchives()
+            page = browser.servicesPage()
+            self.assertTrue(page.visible)
+            fixture = services["Fixture"]["id"]
+            page.selectService(fixture)
+            self.assertEqual(page.currentService(), fixture)
+            title = slicer.util.findChild(browser, "AstroVOServiceTitleEdit")
+            title.text = "Local fixture archive"
+            self.assertTrue(page.hasChanges())
+            self.assertTrue(slicer.util.findChild(browser, "AstroVOServiceSaveButton").enabled)
+            self.assertTrue(page.save())
+            self.assertEqual(database.service(fixture)["title"], "Local fixture archive")
+            self.assertFalse(page.hasChanges())
+            job = page.test()
+            self.assertGreater(job, 0)
+            self.assertTrue(self.wait(browser.jobManager(), 60, job), browser.jobManager().workerLog())
+            slicer.app.processEvents()
+            message = slicer.util.findChild(browser, "AstroVOServiceMessage")
+            self.assertEqual(message.kind, "success", message.text)
+            self.assertEqual(database.service(fixture)["status"], "ok")
+            slicer.util.findChild(browser, "AstroVOServiceRemoveButton").click()
+            self.assertEqual(message.kind, "warning")
+            slicer.util.findChild(message, "yes").click()
+            self.assertEqual(database.service(fixture), {})
+            # a new service, saved from the page
+            page.addService()
+            self.assertEqual(page.currentService(), 0)
+            slicer.util.findChild(browser, "AstroVOServiceUrl").text = self.archive.url + "/tap"
+            slicer.util.findChild(browser, "AstroVOServiceName").text = "Again"
+            self.assertTrue(page.save())
+            self.assertIn("Again", [service["name"] for service in database.services()])
+            # a search shows the results again (on the local archive only)
+            for service in database.services():
+                database.setServiceEnabled(service["id"], service["name"] == "Again")
+            browser.search("190.7077 2.6878", 1., "cube")
+            self.assertFalse(page.visible)
+            self.assertTrue(self.wait(browser.jobManager(), 60))
+            browser.close()
+        finally:
+            database.setSettingsFile("")
 
     def test_Browser(self):
         """The sky browser from a search to the data in the scene: search on

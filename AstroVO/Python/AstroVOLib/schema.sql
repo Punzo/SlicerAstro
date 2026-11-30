@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS services (
   mode TEXT NOT NULL DEFAULT 'sync', -- sync or async (UWS) queries
   note TEXT,                       -- e.g. what it holds, if downloads need an account
   account TEXT,                    -- the account the data need (JSON: kind, login, signup), NULL: none
+  key TEXT,                        -- the name of the service in the list of SlicerAstro (services.json), NULL: added
   status TEXT,                     -- outcome of the last query: ok, error
   status_message TEXT,
   checked TEXT                     -- date of the last query

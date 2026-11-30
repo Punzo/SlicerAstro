@@ -17,12 +17,15 @@ set(${KIT}_SRCS
   qSlicerAstroVODatabase.h
   qSlicerAstroVOJobManager.cxx
   qSlicerAstroVOJobManager.h
+  qSlicerAstroVOServicesPage.cxx
+  qSlicerAstroVOServicesPage.h
   )
 
 set(${KIT}_MOC_SRCS
   qSlicerAstroVOBrowser.h
   qSlicerAstroVODatabase.h
   qSlicerAstroVOJobManager.h
+  qSlicerAstroVOServicesPage.h
   )
 
 # the schema of the database and the TAP services of SlicerAstro

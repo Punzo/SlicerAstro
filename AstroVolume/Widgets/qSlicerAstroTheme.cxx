@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
@@ -121,6 +123,10 @@ public:
   void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
     {
     Q_UNUSED(state);
+    if (!painter || !painter->isActive() || rect.isEmpty())
+      {
+      return;
+      }
     qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
     QColor color = theme->color(this->Token);
     if (!color.isValid())
@@ -145,6 +151,12 @@ public:
 
   QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
     {
+    // asked with an empty size (e.g. an icon of a hidden or zero-sized
+    // button): no image to paint into (QPainter warnings otherwise)
+    if (size.isEmpty())
+      {
+      return QPixmap();
+      }
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);

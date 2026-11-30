@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 #ifndef __qSlicerAstroVOBrowser_h
@@ -28,6 +30,7 @@
 class qSlicerAstroVOBrowserPrivate;
 class qSlicerAstroVODatabase;
 class qSlicerAstroVOJobManager;
+class qSlicerAstroVOServicesPage;
 
 /// \ingroup SlicerAstro_QtModules_AstroVO_Widgets
 /// The sky browser: searches of the Virtual Observatory archives (ObsCore
@@ -117,6 +120,10 @@ public:
   /// "table" or "cards"
   Q_INVOKABLE void setResultsView(const QString& view);
   Q_INVOKABLE QString resultsView() const;
+
+  /// The archives (their page in place of the results: list, editor, test)
+  Q_INVOKABLE void showArchives(bool show = true);
+  Q_INVOKABLE qSlicerAstroVOServicesPage* servicesPage() const;
 
   /// The browser in another widget (the AstroWorkbench: the area of the
   /// views, as its home page), over it with its size; nullptr: a window of

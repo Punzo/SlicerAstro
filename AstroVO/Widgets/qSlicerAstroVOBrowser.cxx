@@ -12,6 +12,8 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it.
+
 ==============================================================================*/
 
 // Qt includes
@@ -35,7 +37,6 @@
 #include <QHash>
 #include <QHeaderView>
 #include <QIcon>
-#include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -104,6 +105,7 @@
 #include "qSlicerAstroVOBrowser.h"
 #include "qSlicerAstroVODatabase.h"
 #include "qSlicerAstroVOJobManager.h"
+#include "qSlicerAstroVOServicesPage.h"
 
 namespace
 {
@@ -1291,6 +1293,235 @@ public:
   }
 };
 
+/// The jobs: a rounded row each, with a badge of its state (a spinner while
+/// running), its title and kind, its details, a progress bar and a button to
+/// cancel it (active) or try it again (failed, cancelled)
+class JobDelegate : public QStyledItemDelegate
+{
+public:
+  explicit JobDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  /// called with the id of the job and "cancel" or "retry"
+  std::function<void(int, const QString&)> Action;
+
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+  {
+    return QSize(option.rect.width(), 54);
+  }
+
+  static QString kindText(const QString& kind)
+  {
+    static const QHash<QString, QString> names = {
+      {"query", Tr("search")}, {"resolve", Tr("position")}, {"datalink", Tr("products")},
+      {"thumbnail", Tr("picture")}, {"cutout", Tr("cutout")}, {"survey", Tr("survey cutout")},
+      {"stage", Tr("staging")}, {"download", Tr("download")}, {"login", Tr("sign in")},
+      {"logout", Tr("sign out")}, {"ping", Tr("check")}};
+    return names.value(kind, kind);
+  }
+
+  /// the colour token and icon of a state
+  static void stateStyle(const QString& state, const char*& token, QString& icon)
+  {
+    if (state == "running")
+      {
+      token = "accent";
+      icon.clear();
+      }
+    else if (state == "queued")
+      {
+      token = "muted";
+      icon = "clock";
+      }
+    else if (state == "done")
+      {
+      token = "ok";
+      icon = "check";
+      }
+    else if (state == "failed")
+      {
+      token = "err";
+      icon = "close";
+      }
+    else
+      {
+      token = "subtle";
+      icon = "stop";
+      }
+  }
+
+  static QRectF actionRect(const QRectF& row)
+  {
+    return QRectF(row.right() - 36., row.center().y() - 14., 28., 28.);
+  }
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF row = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+    DrawItem(painter, row, 11., option);
+    const QString state = index.data(qSlicerAstroVOJobManager::StateRole).toString();
+    const int progress = index.data(qSlicerAstroVOJobManager::ProgressRole).toInt();
+    const char* token = "muted";
+    QString iconName;
+    stateStyle(state, token, iconName);
+    const QColor colour = Token(token);
+
+    // the badge of the state: a tinted circle with the icon, or a spinner
+    const QRectF badge(row.left() + 10., row.center().y() - 15., 30., 30.);
+    QColor tint = colour;
+    tint.setAlpha(40);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(tint);
+    painter->drawEllipse(badge);
+    if (state == "running")
+      {
+      const int angle = static_cast<int>((QDateTime::currentMSecsSinceEpoch() / 3) % 360);
+      painter->setPen(QPen(colour, 2.6, Qt::SolidLine, Qt::RoundCap));
+      painter->setBrush(Qt::NoBrush);
+      painter->drawArc(badge.adjusted(7., 7., -7., -7.), -angle * 16, 270 * 16);
+      }
+    else
+      {
+      qSlicerAstroTheme::instance()->icon(iconName, token).paint(painter, badge.adjusted(8., 8., -8., -8.).toRect());
+      }
+
+    // the button (cancel or retry), shown under the mouse; always for a
+    // failed job (retry)
+    const bool active = state == "running" || state == "queued";
+    const bool hover = option.state & QStyle::State_MouseOver;
+    double right = row.right() - 10.;
+    if ((active || state == "failed" || state == "cancelled") && (hover || state == "failed"))
+      {
+      const QRectF button = actionRect(row);
+      QPainterPath buttonPath;
+      buttonPath.addRoundedRect(button, 8., 8.);
+      painter->fillPath(buttonPath, Token("raised"));
+      qSlicerAstroTheme::instance()->icon(active ? "stop" : "reset", active ? "err" : "text")
+        .paint(painter, button.adjusted(7., 7., -7., -7.).toRect());
+      }
+    right = actionRect(row).left() - 10.;
+
+    // the progress: a rounded bar with the percentage (or the state)
+    const double barWidth = 150.;
+    const QRectF bar(right - barWidth, row.center().y() + 4., barWidth, 6.);
+    const QFont mono = ThemeFont("monoSmall", 11);
+    QString amount;
+    double fraction = 0.;
+    if (state == "running")
+      {
+      fraction = progress / 100.;
+      amount = progress > 0 ? QString("%1 %").arg(progress) : Tr("starting");
+      }
+    else if (state == "queued")
+      {
+      amount = Tr("waiting");
+      }
+    else if (state == "done")
+      {
+      fraction = 1.;
+      amount = Tr("done");
+      }
+    else
+      {
+      fraction = progress / 100.;
+      amount = state == "failed" ? Tr("failed") : Tr("cancelled");
+      }
+    painter->setFont(mono);
+    painter->setPen(state == "running" ? Token("text") : colour);
+    painter->drawText(QRectF(bar.left(), row.top() + 8., bar.width(), 16.), Qt::AlignRight | Qt::AlignVCenter, amount);
+    QPainterPath groove;
+    groove.addRoundedRect(bar, 3., 3.);
+    painter->fillPath(groove, Token("line"));
+    if (fraction > 0.)
+      {
+      QPainterPath fill;
+      fill.addRoundedRect(QRectF(bar.left(), bar.top(), std::max(6., bar.width() * std::min(1., fraction)), bar.height()),
+                          3., 3.);
+      painter->fillPath(fill, colour);
+      }
+    else if (state == "running")
+      {
+      // no progress yet: a moving segment
+      const double phase = (QDateTime::currentMSecsSinceEpoch() % 1400) / 1400.;
+      const double width = bar.width() * 0.28;
+      QRectF segment(bar.left() + (bar.width() + width) * phase - width, bar.top(), width, bar.height());
+      segment = segment.intersected(bar);
+      if (segment.width() > 0.)
+        {
+        QPainterPath fill;
+        fill.addRoundedRect(segment, 3., 3.);
+        painter->fillPath(fill, colour);
+        }
+      }
+    right = bar.left() - 14.;
+
+    // title, kind and details
+    const double left = badge.right() + 12.;
+    const double width = std::max(20., right - left);
+    const QFont title = ThemeFont("body", 13, QFont::DemiBold);
+    const QString kind = kindText(index.data(qSlicerAstroVOJobManager::KindRole).toString());
+    const QFont chip = ThemeFont("label", 10, QFont::DemiBold);
+    const double chipWidth = kind.isEmpty() ? 0. : QFontMetricsF(chip).horizontalAdvance(kind) + 20.;
+    const QString text = Elided(index.data(Qt::DisplayRole).toString(), title, width - chipWidth);
+    painter->setFont(title);
+    painter->setPen(state == "cancelled" ? Token("subtle") : Token("text"));
+    painter->drawText(QRectF(left, row.top() + 7., width, 19.), Qt::AlignLeft | Qt::AlignVCenter, text);
+    if (!kind.isEmpty())
+      {
+      const double textWidth = QFontMetricsF(title).horizontalAdvance(text);
+      QColor chipTint = Token("data");
+      chipTint.setAlpha(34);
+      DrawChip(painter, QPointF(left + textWidth + 8., row.top() + 8.), kind, chip, Token("data"), chipTint);
+      }
+    const QString message = index.sibling(index.row(), qSlicerAstroVOJobManager::MessageColumn)
+                              .data(Qt::DisplayRole).toString();
+    const QString details = !message.isEmpty() ? message :
+                            state == "queued" ? Tr("Waiting for a free worker") :
+                            state == "done" ? Tr("Finished") :
+                            state == "cancelled" ? Tr("Cancelled") : QString();
+    const QFont small = ThemeFont("label", 11);
+    painter->setFont(small);
+    painter->setPen(state == "failed" ? Token("err") : Token("muted"));
+    painter->drawText(QRectF(left, row.top() + 27., width, 17.), Qt::AlignLeft | Qt::AlignVCenter,
+                      Elided(details, small, width));
+    painter->restore();
+  }
+
+  bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                   const QModelIndex& index) override
+  {
+    if (event->type() == QEvent::MouseButtonRelease && this->Action)
+      {
+      const QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
+      const QRectF row = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      const QPointF position = mouse->position();
+#else
+      const QPointF position = mouse->localPos();
+#endif
+      if (actionRect(row).contains(position))
+        {
+        const QString state = index.data(qSlicerAstroVOJobManager::StateRole).toString();
+        const int id = index.data(qSlicerAstroVOJobManager::IdRole).toInt();
+        if (state == "running" || state == "queued")
+          {
+          this->Action(id, "cancel");
+          return true;
+          }
+        if (state == "failed" || state == "cancelled")
+          {
+          this->Action(id, "retry");
+          return true;
+          }
+        }
+      }
+    return QStyledItemDelegate::editorEvent(event, model, option, index);
+  }
+};
+
 /// A list of rounded items: no frame, no background of its own (the items
 /// are drawn by a delegate), the items under the mouse highlighted
 void StyleItemView(QListView* view)
@@ -1345,7 +1576,6 @@ public:
   QWidget* createDetails();
   QWidget* createJobsPanel();
   void updateSpectralFields();
-  void updateServicesMenu();
   void updateSearchStatus();
   void updateDetails();
   void updateProducts();
@@ -1398,7 +1628,9 @@ public:
   QPushButton* SearchButton{nullptr};
   QPushButton* StopButton{nullptr};
   QToolButton* ServicesButton{nullptr};
-  QMenu* ServicesMenu{nullptr};
+  /// the results (searches, results, details) or the archives
+  QStackedWidget* MainStack{nullptr};
+  qSlicerAstroVOServicesPage* ServicesPage{nullptr};
   qSlicerAstroMessageWidget* SearchMessage{nullptr};
 
   // searches and results
@@ -1450,7 +1682,11 @@ public:
 
   // jobs
   QWidget* JobsPanel{nullptr};
-  QTableView* JobsView{nullptr};
+  QListView* JobsView{nullptr};
+  QLabel* JobsSummary{nullptr};
+  /// animates the spinners of the running jobs
+  QTimer* JobsAnimation{nullptr};
+  void updateJobsSummary();
   QToolButton* JobsButton{nullptr};
   QLabel* StatusLabel{nullptr};
 };
@@ -1597,8 +1833,26 @@ void qSlicerAstroVOBrowserPrivate::init()
   splitter->setStretchFactor(1, 1);
   splitter->setStretchFactor(2, 0);
   splitter->setSizes(QList<int>() << 220 << 700 << 360);
-  layout->addWidget(splitter, 1);
+  // the results, or the archives in their place (a page, not a dialog)
+  this->MainStack = new QStackedWidget(q);
+  this->MainStack->setObjectName("AstroVOMainStack");
+  this->MainStack->addWidget(splitter);
+  this->ServicesPage = new qSlicerAstroVOServicesPage(this->MainStack);
+  this->ServicesPage->setDatabase(this->Database);
+  this->ServicesPage->setJobManager(this->Jobs);
+  this->MainStack->addWidget(this->ServicesPage);
+  layout->addWidget(this->MainStack, 1);
   layout->addWidget(this->createJobsPanel());
+  QObject::connect(this->ServicesButton, &QToolButton::toggled, q, [this](bool checked)
+    {
+    this->MainStack->setCurrentIndex(checked ? 1 : 0);
+    if (checked)
+      {
+      this->ServicesPage->refresh();
+      }
+    });
+  QObject::connect(this->ServicesPage, &qSlicerAstroVOServicesPage::closeRequested, q,
+                   [this]() { this->ServicesButton->setChecked(false); });
 
   // status bar
   QHBoxLayout* status = new QHBoxLayout();
@@ -1753,6 +2007,7 @@ void qSlicerAstroVOBrowserPrivate::init()
   QObject::connect(qSlicerAstroTheme::instance(), &qSlicerAstroTheme::themeChanged, q, [this]()
     {
     this->SearchesView->viewport()->update();
+    this->JobsView->viewport()->update();
     this->ResultsList->viewport()->update();
     this->ResultsCards->viewport()->update();
     this->ResultsHeaderWidget->update();
@@ -1796,11 +2051,9 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   this->ServicesButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   this->ServicesButton->setIcon(qSlicerAstroTheme::instance()->icon("dish", "text"));
   this->ServicesButton->setText(Tr("Archives"));
-  this->ServicesButton->setToolTip(Tr("The archives searched (TAP services with an ObsCore table)"));
-  this->ServicesButton->setPopupMode(QToolButton::InstantPopup);
-  this->ServicesMenu = new QMenu(this->ServicesButton);
-  this->ServicesButton->setMenu(this->ServicesMenu);
-  QObject::connect(this->ServicesMenu, &QMenu::aboutToShow, q, [this]() { this->updateServicesMenu(); });
+  this->ServicesButton->setToolTip(Tr("The archives searched: choose them, see how they answer, test, edit and "
+                                      "add them"));
+  this->ServicesButton->setCheckable(true);
   titleRow->addWidget(this->ServicesButton);
   layout->addLayout(titleRow);
 
@@ -1972,71 +2225,6 @@ void qSlicerAstroVOBrowserPrivate::updateSpectralFields()
     this->SpectralMaximumField->setValue(0.93);
     this->SpectralMinimumField->setToolTip(Tr("Shortest wavelength"));
     this->SpectralMaximumField->setToolTip(Tr("Longest wavelength"));
-    }
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroVOBrowserPrivate::updateServicesMenu()
-{
-  Q_Q(qSlicerAstroVOBrowser);
-  this->ServicesMenu->clear();
-  const QVariantList services = this->Database->services();
-  QList<QVariantMap> custom;
-  for (const QVariant& value : services)
-    {
-    const QVariantMap service = value.toMap();
-    QAction* action = this->ServicesMenu->addAction(
-      QString("%1 – %2").arg(service.value("name").toString(), service.value("title").toString()));
-    action->setCheckable(true);
-    action->setChecked(service.value("enabled").toInt() != 0);
-    QStringList tip;
-    tip << service.value("url").toString();
-    if (!service.value("note").toString().isEmpty())
-      {
-      tip << service.value("note").toString();
-      }
-    if (service.value("status").toString() == "error")
-      {
-      tip << Tr("Last query: %1").arg(service.value("status_message").toString());
-      }
-    action->setToolTip(tip.join('\n'));
-    const int id = service.value("id").toInt();
-    QObject::connect(action, &QAction::toggled, q, [this, id](bool checked)
-      {
-      this->Database->setServiceEnabled(id, checked);
-      });
-    if (service.value("builtin").toInt() == 0)
-      {
-      custom.append(service);
-      }
-    }
-  this->ServicesMenu->setToolTipsVisible(true);
-  this->ServicesMenu->addSeparator();
-  QAction* add = this->ServicesMenu->addAction(qSlicerAstroTheme::instance()->icon("plus", "text"),
-                                               Tr("Add a TAP service..."));
-  QObject::connect(add, &QAction::triggered, q, [this]()
-    {
-    Q_Q(qSlicerAstroVOBrowser);
-    bool ok = false;
-    const QString url = QInputDialog::getText(
-      q, Tr("Add a TAP service"),
-      Tr("Address of a TAP service with an ObsCore table (ivoa.obscore), e.g. https://example.org/tap"),
-      QLineEdit::Normal, QString(), &ok);
-    if (ok && !url.trimmed().isEmpty() && this->Database->addService(QString(), url) < 0)
-      {
-      this->SearchMessage->showMessage("error", this->Database->lastError());
-      }
-    });
-  if (!custom.isEmpty())
-    {
-    QMenu* remove = this->ServicesMenu->addMenu(qSlicerAstroTheme::instance()->icon("trash", "text"),
-                                                Tr("Remove a service added"));
-    for (const QVariantMap& service : custom)
-      {
-      QAction* action = remove->addAction(service.value("name").toString());
-      const int id = service.value("id").toInt();
-      QObject::connect(action, &QAction::triggered, q, [this, id]() { this->Database->removeService(id); });
-      }
     }
 }
 
@@ -2359,15 +2547,22 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
   this->JobsPanel->setObjectName("AstroVOJobsPanel");
   QVBoxLayout* layout = new QVBoxLayout(this->JobsPanel);
   layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(4);
+  layout->setSpacing(6);
   QHBoxLayout* header = new QHBoxLayout();
-  header->addWidget(Overline(Tr("Jobs"), this->JobsPanel), 1);
+  header->setSpacing(8);
+  header->addWidget(Overline(Tr("Jobs"), this->JobsPanel));
+  this->JobsSummary = new QLabel(this->JobsPanel);
+  this->JobsSummary->setObjectName("AstroVOJobsSummary");
+  this->JobsSummary->setProperty("astroRole", "note");
+  header->addWidget(this->JobsSummary, 1);
   QPushButton* cancel = new QPushButton(qSlicerAstroTheme::instance()->icon("stop", "text"), Tr("Cancel"),
                                         this->JobsPanel);
   cancel->setObjectName("AstroVOJobsCancelButton");
+  cancel->setToolTip(Tr("Cancel the jobs chosen (the button of a row cancels it too)"));
   QPushButton* retry = new QPushButton(qSlicerAstroTheme::instance()->icon("reset", "text"), Tr("Retry"),
                                        this->JobsPanel);
   retry->setObjectName("AstroVOJobsRetryButton");
+  retry->setToolTip(Tr("Try the failed or cancelled jobs chosen again"));
   QPushButton* clear = new QPushButton(qSlicerAstroTheme::instance()->icon("trash", "text"), Tr("Clear finished"),
                                        this->JobsPanel);
   clear->setObjectName("AstroVOJobsClearButton");
@@ -2375,21 +2570,41 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
   header->addWidget(retry);
   header->addWidget(clear);
   layout->addLayout(header);
-  this->JobsView = new QTableView(this->JobsPanel);
+  this->JobsView = new QListView(this->JobsPanel);
   this->JobsView->setObjectName("AstroVOJobsView");
-  this->JobsView->setModel(this->Jobs);
-  this->JobsView->setSelectionBehavior(QAbstractItemView::SelectRows);
+  StyleItemView(this->JobsView);
   this->JobsView->setSelectionMode(QAbstractItemView::ExtendedSelection);
-  this->JobsView->verticalHeader()->setVisible(false);
-  this->JobsView->horizontalHeader()->setStretchLastSection(true);
-  this->JobsView->setColumnWidth(0, 360);
-  this->JobsView->setColumnWidth(1, 110);
-  this->JobsView->setMaximumHeight(170);
+  this->JobsView->setModel(this->Jobs);
+  this->JobsView->setModelColumn(qSlicerAstroVOJobManager::TitleColumn);
+  JobDelegate* delegate = new JobDelegate(this->JobsView);
+  delegate->Action = [this](int id, const QString& action)
+    {
+    if (action == "cancel")
+      {
+      this->Jobs->cancel(id);
+      }
+    else
+      {
+      this->Jobs->retry(id);
+      }
+    };
+  this->JobsView->setItemDelegate(delegate);
+  this->JobsView->setFixedHeight(4 * 54 + 6);
   layout->addWidget(this->JobsView);
-  QObject::connect(this->Jobs, &QAbstractItemModel::rowsInserted, this->JobsView, &QTableView::scrollToBottom);
+  QObject::connect(this->Jobs, &QAbstractItemModel::rowsInserted, this->JobsView, &QListView::scrollToBottom);
+  // the spinners turn while jobs run and the panel is shown
+  this->JobsAnimation = new QTimer(q);
+  this->JobsAnimation->setInterval(50);
+  QObject::connect(this->JobsAnimation, &QTimer::timeout, q, [this]()
+    {
+    if (this->JobsView->isVisible())
+      {
+      this->JobsView->viewport()->update();
+      }
+    });
   QObject::connect(cancel, &QPushButton::clicked, q, [this]()
     {
-    const QModelIndexList rows = this->JobsView->selectionModel()->selectedRows();
+    const QModelIndexList rows = this->JobsView->selectionModel()->selectedIndexes();
     for (const QModelIndex& index : rows)
       {
       this->Jobs->cancel(index.data(qSlicerAstroVOJobManager::IdRole).toInt());
@@ -2397,14 +2612,57 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
     });
   QObject::connect(retry, &QPushButton::clicked, q, [this]()
     {
-    const QModelIndexList rows = this->JobsView->selectionModel()->selectedRows();
+    const QModelIndexList rows = this->JobsView->selectionModel()->selectedIndexes();
     for (const QModelIndex& index : rows)
       {
       this->Jobs->retry(index.data(qSlicerAstroVOJobManager::IdRole).toInt());
       }
     });
   QObject::connect(clear, &QPushButton::clicked, this->Jobs, &qSlicerAstroVOJobManager::clearFinished);
+  QObject::connect(this->Jobs, &QAbstractItemModel::dataChanged, q, [this]() { this->updateJobsSummary(); });
+  QObject::connect(this->Jobs, &QAbstractItemModel::rowsInserted, q, [this]() { this->updateJobsSummary(); });
+  QObject::connect(this->Jobs, &QAbstractItemModel::rowsRemoved, q, [this]() { this->updateJobsSummary(); });
+  QObject::connect(this->Jobs, &QAbstractItemModel::modelReset, q, [this]() { this->updateJobsSummary(); });
   return this->JobsPanel;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::updateJobsSummary()
+{
+  // e.g. 2 running · 1 waiting · 1 failed; the spinners turn while any runs
+  QHash<QString, int> counts;
+  for (int row = 0; row < this->Jobs->rowCount(); ++row)
+    {
+    counts[this->Jobs->index(row, 0).data(qSlicerAstroVOJobManager::StateRole).toString()]++;
+    }
+  QStringList parts;
+  if (counts.value("running"))
+    {
+    parts << Tr("%1 running").arg(counts.value("running"));
+    }
+  if (counts.value("queued"))
+    {
+    parts << Tr("%1 waiting").arg(counts.value("queued"));
+    }
+  if (counts.value("failed"))
+    {
+    parts << Tr("%1 failed").arg(counts.value("failed"));
+    }
+  if (counts.value("done"))
+    {
+    parts << Tr("%1 done").arg(counts.value("done"));
+    }
+  this->JobsSummary->setText(parts.join("  ·  "));
+  const bool running = counts.value("running") > 0;
+  if (running && !this->JobsAnimation->isActive())
+    {
+    this->JobsAnimation->start();
+    }
+  else if (!running && this->JobsAnimation->isActive())
+    {
+    this->JobsAnimation->stop();
+    this->JobsView->viewport()->update();
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -3524,6 +3782,8 @@ int qSlicerAstroVOBrowser::search(const QString& target, double radiusArcmin, co
 {
   Q_D(qSlicerAstroVOBrowser);
   d->SearchMessage->clearMessage();
+  // the results of the search, not the archives
+  d->ServicesButton->setChecked(false);
   if (target.trimmed().isEmpty())
     {
     d->SearchMessage->showMessage("warning", tr("Type a name (e.g. NGC 4636) or coordinates (e.g. 190.708 2.688)."));
@@ -4066,7 +4326,8 @@ QStringList qSlicerAstroVOBrowser::importFile(int fileId)
   // the name of the file without its extension (not cut at its first dot:
   // ALMA names its files member.uid___A001_....spw16.cube.I.pbcor.fits)
   QString name = QFileInfo(path).fileName();
-  for (const QString& extension : {".fits.gz", ".fit.gz", ".fits.fz", ".fits", ".fit", ".fts", ".fz"})
+  const QStringList extensions = {".fits.gz", ".fit.gz", ".fits.fz", ".fits", ".fit", ".fts", ".fz"};
+  for (const QString& extension : extensions)
     {
     if (name.toLower().endsWith(extension))
       {
@@ -4193,6 +4454,20 @@ void qSlicerAstroVOBrowser::setOverlayTarget(QWidget* target)
     this->setAutoFillBackground(false);
     this->setVisible(false);
     }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowser::showArchives(bool show)
+{
+  Q_D(qSlicerAstroVOBrowser);
+  d->ServicesButton->setChecked(show);
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroVOServicesPage* qSlicerAstroVOBrowser::servicesPage() const
+{
+  Q_D(const qSlicerAstroVOBrowser);
+  return d->ServicesPage;
 }
 
 //-----------------------------------------------------------------------------
