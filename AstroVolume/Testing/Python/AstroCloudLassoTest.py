@@ -47,8 +47,9 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_KeyboardShortcuts()
 
-    def drawLasso(self, view, center, radius, steps=24):
-        """Left-drag along a circle in a view (display coordinates)."""
+    def drawLasso(self, view, center, radius, steps=24, beforeRelease=None):
+        """Left-drag along a circle in a view (display coordinates);
+        beforeRelease: called while the lasso is drawn (button down)."""
         interactor = view.interactor()
         points = [(int(center[0] + radius * math.cos(2 * math.pi * i / steps)),
                    int(center[1] + radius * math.sin(2 * math.pi * i / steps))) for i in range(steps + 1)]
@@ -58,6 +59,8 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         for x, y in points[1:]:
             interactor.SetEventInformation(x, y, 0, 0, chr(0), 0, None)
             interactor.MouseMoveEvent()
+        if beforeRelease:
+            beforeRelease()
         interactor.LeftButtonReleaseEvent()
         slicer.app.processEvents()
 
@@ -125,7 +128,43 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
 
         # Lasso in the red slice view: only voxels in the threshold range
         redView = layoutManager.sliceWidget("Red").sliceView()
-        self.drawLasso(redView, (redView.width // 2, redView.height // 2), min(redView.width, redView.height) // 3)
+        redRenderer = redView.renderWindow().GetRenderers().GetFirstRenderer()
+        reslice = layoutManager.sliceWidget("Red").sliceLogic().GetBackgroundLayer().GetReslice()
+
+        def previews():
+            actors = redRenderer.GetActors2D()
+            return [actors.GetItemAsObject(index) for index in range(actors.GetNumberOfItems())
+                    if isinstance(actors.GetItemAsObject(index).GetMapper(), vtk.vtkImageMapper)]
+
+        def checkPreview():
+            # while drawing: the emission the lasso selects (the voxels of
+            # the slice in the intensity range), in the colour of the segment
+            from vtk.util.numpy_support import vtk_to_numpy
+
+            # (the segments are shown with image mappers too)
+            shown = [actor for actor in previews() if actor.GetVisibility() and
+                     actor.GetMapper().GetInput().GetNumberOfScalarComponents() == 4 and
+                     165 in vtk_to_numpy(actor.GetMapper().GetInput().GetPointData().GetScalars()).reshape(-1, 4)[:, 3]]
+            self.assertEqual(len(shown), 1)
+            previewActors.append(shown[0])
+            image = shown[0].GetMapper().GetInput()
+            rgba = vtk_to_numpy(image.GetPointData().GetScalars()).reshape(-1, 4)
+            chosen = rgba[:, 3] > 0
+            self.assertGreater(np.count_nonzero(chosen), 0)
+            values = vtk_to_numpy(reslice.GetOutput().GetPointData().GetScalars())
+            self.assertGreaterEqual(float(values[chosen].min()), noise3 - 1e-6)
+            color = segmentationNode.GetSegmentation().GetSegment(segmentID).GetColor()
+            inner = rgba[rgba[:, 3] == 165]
+            self.assertGreater(len(inner), 0)
+            self.assertAlmostEqual(inner[0, 0] / 255.0, color[0], delta=0.01)
+
+        previewActors = []
+        self.drawLasso(redView, (redView.width // 2, redView.height // 2), min(redView.width, redView.height) // 3,
+                       beforeRelease=checkPreview)
+        slicer.app.processEvents()
+        # the lasso applied: no preview
+        self.assertEqual(len(previewActors), 1)
+        self.assertFalse(previewActors[0].GetVisibility())
         voxels = self.segmentVoxels(segmentationNode, segmentID, volumeNode)
         selected = voxels != 0
         self.assertGreater(np.count_nonzero(selected), 0)

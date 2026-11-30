@@ -29,6 +29,7 @@
 
 class ctkRangeWidget;
 class qSlicerSegmentEditorAstroCloudLassoEffectPrivate;
+class vtkPoints;
 
 /// \brief Cloud Lasso: select the emission (the "cloud") inside a lasso.
 ///
@@ -106,9 +107,14 @@ protected:
   /// that contains the effect: the intensity range of the lasso
   ctkRangeWidget* intensityRangeWidget();
 
-  /// Style of the lasso drawn by the Scissors effect: amber outline with a soft
-  /// glow and a translucent fill (red when erasing).
+  /// Style of the lasso drawn by the Scissors effect: amber outline on a dark
+  /// halo, a light tint of its area, a ring at the first point and a dashed
+  /// closing segment (red when erasing); in a slice view, the emission the
+  /// lasso selects, while drawing.
   void updateLassoDecoration(qMRMLWidget* viewWidget);
+  /// The voxels of the slice in the editable intensity range inside the
+  /// lasso (slice views); false: no preview in this view
+  bool updateSelectionPreview(qMRMLWidget* viewWidget, vtkPoints* polygon);
   void removeLassoDecorations();
 
   /// Keyboard shortcuts on the main window while the effect is active: they

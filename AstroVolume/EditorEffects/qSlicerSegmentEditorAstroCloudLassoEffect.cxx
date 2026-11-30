@@ -27,7 +27,11 @@
 #include <vtkSlicerApplicationLogic.h>
 
 // MRML includes
+#include <qMRMLSliceWidget.h>
 #include <vtkMRMLAstroVolumeNode.h>
+#include <vtkMRMLSliceLayerLogic.h>
+#include <vtkMRMLSliceLogic.h>
+#include <vtkMRMLSliceNode.h>
 #include <vtkMRMLScalarVolumeNode.h>
 #include <vtkMRMLSegmentEditorNode.h>
 #include <vtkMRMLSegmentationNode.h>
@@ -36,6 +40,7 @@
 
 // SegmentationCore includes
 #include <vtkOrientedImageData.h>
+#include <vtkSegment.h>
 #include <vtkSegmentation.h>
 
 // Qt includes
@@ -63,9 +68,15 @@
 #include <vtkActor2DCollection.h>
 #include <vtkCellArray.h>
 #include <vtkCommand.h>
+#include <vtkCoordinate.h>
 #include <vtkContourTriangulator.h>
 #include <vtkIdList.h>
+#include <vtkDataArray.h>
 #include <vtkImageData.h>
+#include <vtkImageMapper.h>
+#include <vtkImageReslice.h>
+#include <vtkMath.h>
+#include <vtkUnsignedCharArray.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -79,6 +90,7 @@
 
 // STD includes
 #include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -96,15 +108,25 @@ double AttributeToDouble(vtkMRMLNode* node, const char* name, double defaultValu
 }
 
 //-----------------------------------------------------------------------------
-/// Decoration of the lasso of the Scissors effect in a view
+/// Decoration of the lasso of the Scissors effect in a view: a dark halo
+/// under the outline (readable on bright emission), a light tint of the
+/// area, a ring at the first point (where the lasso closes), a dashed
+/// closing segment and, in a slice view, the emission the lasso selects
+/// (the voxels of the slice in the editable intensity range) while drawing
 struct LassoDecoration
 {
   vtkWeakPointer<vtkRenderer> Renderer;
   vtkWeakPointer<vtkActor2D> Outline;  // drawn path (Scissors)
   vtkWeakPointer<vtkActor2D> Closing;  // segment back to the first point (Scissors)
-  vtkSmartPointer<vtkActor2D> Glow;
+  vtkSmartPointer<vtkActor2D> Halo;
   vtkSmartPointer<vtkActor2D> Fill;
   vtkSmartPointer<vtkPolyData> FillPolyData;
+  vtkSmartPointer<vtkActor2D> Start;
+  vtkSmartPointer<vtkPolyData> StartPolyData;
+  vtkSmartPointer<vtkActor2D> Dashes;
+  vtkSmartPointer<vtkPolyData> DashesPolyData;
+  vtkSmartPointer<vtkActor2D> Preview;
+  vtkSmartPointer<vtkImageData> PreviewImage;
 };
 
 //-----------------------------------------------------------------------------
@@ -132,6 +154,87 @@ QFrame* SegmentedChoices(const QStringList& texts, const QStringList& toolTips, 
     }
   group->setExclusive(true);
   return frame;
+}
+
+//-----------------------------------------------------------------------------
+/// The pixels of an image inside a polygon (even-odd rule, as the lasso is
+/// rasterized), row by row: spans [first, last] of each row
+void PolygonSpans(vtkPoints* polygon, int width, int height,
+                  std::vector<std::vector<std::pair<int, int>>>& spans)
+{
+  spans.assign(height, std::vector<std::pair<int, int>>());
+  const vtkIdType count = polygon ? polygon->GetNumberOfPoints() : 0;
+  if (count < 3)
+    {
+    return;
+    }
+  double bounds[6];
+  polygon->GetBounds(bounds);
+  const int firstRow = std::max(0, static_cast<int>(std::floor(bounds[2])));
+  const int lastRow = std::min(height - 1, static_cast<int>(std::ceil(bounds[3])));
+  std::vector<double> crossings;
+  for (int row = firstRow; row <= lastRow; ++row)
+    {
+    const double y = row;
+    crossings.clear();
+    for (vtkIdType index = 0; index < count; ++index)
+      {
+      const double* a = polygon->GetPoint(index);
+      const double ax = a[0];
+      const double ay = a[1];
+      const double* b = polygon->GetPoint((index + 1) % count);
+      const double bx = b[0];
+      const double by = b[1];
+      if ((ay <= y && by > y) || (by <= y && ay > y))
+        {
+        crossings.push_back(ax + (y - ay) * (bx - ax) / (by - ay));
+        }
+      }
+    std::sort(crossings.begin(), crossings.end());
+    for (size_t index = 0; index + 1 < crossings.size(); index += 2)
+      {
+      const int first = std::max(0, static_cast<int>(std::ceil(crossings[index])));
+      const int last = std::min(width - 1, static_cast<int>(std::floor(crossings[index + 1])));
+      if (first <= last)
+        {
+        spans[row].push_back(std::make_pair(first, last));
+        }
+      }
+    }
+}
+
+//-----------------------------------------------------------------------------
+/// An actor of a decoration: a 2D path in the coordinates of the lasso
+vtkSmartPointer<vtkActor2D> NewActor2D(vtkCoordinate* coordinate, vtkPolyData* polyData)
+{
+  vtkSmartPointer<vtkActor2D> actor = vtkSmartPointer<vtkActor2D>::New();
+  vtkNew<vtkPolyDataMapper2D> mapper;
+  mapper->SetInputData(polyData);
+  mapper->SetTransformCoordinate(coordinate);
+  actor->SetMapper(mapper);
+  return actor;
+}
+
+//-----------------------------------------------------------------------------
+/// The layer of a slice view that shows a volume (nullptr: none)
+vtkMRMLSliceLayerLogic* LayerShowing(qMRMLWidget* viewWidget, vtkMRMLNode* volume)
+{
+  qMRMLSliceWidget* sliceWidget = qobject_cast<qMRMLSliceWidget*>(viewWidget);
+  vtkMRMLSliceLogic* sliceLogic = sliceWidget ? sliceWidget->sliceLogic() : nullptr;
+  vtkMRMLSliceNode* sliceNode = sliceLogic ? sliceLogic->GetSliceNode() : nullptr;
+  if (!sliceNode || !volume || sliceNode->GetLayoutGridRows() != 1 || sliceNode->GetLayoutGridColumns() != 1)
+    {
+    // (light box: several slices in the view)
+    return nullptr;
+    }
+  for (vtkMRMLSliceLayerLogic* layer : {sliceLogic->GetBackgroundLayer(), sliceLogic->GetForegroundLayer()})
+    {
+    if (layer && layer->GetVolumeNode() == volume && layer->GetReslice())
+      {
+      return layer;
+      }
+    }
+  return nullptr;
 }
 } // end of anonymous namespace
 
@@ -561,7 +664,8 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::updateLassoDecoration(qMRMLWidge
     actors->InitTraversal();
     for (vtkActor2D* actor = actors->GetNextActor2D(); actor; actor = actors->GetNextActor2D())
       {
-      if (!vtkPolyDataMapper2D::SafeDownCast(actor->GetMapper()) || actor == decoration.Glow || actor == decoration.Fill)
+      if (!vtkPolyDataMapper2D::SafeDownCast(actor->GetMapper()) || actor == decoration.Halo ||
+          actor == decoration.Fill || actor == decoration.Start || actor == decoration.Dashes)
         {
         continue;
         }
@@ -581,42 +685,60 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::updateLassoDecoration(qMRMLWidge
       return;
       }
     vtkPolyDataMapper2D* outlineMapper = vtkPolyDataMapper2D::SafeDownCast(decoration.Outline->GetMapper());
+    vtkCoordinate* coordinate = outlineMapper->GetTransformCoordinate();
 
-    // soft glow under the outline (same path)
-    decoration.Glow = vtkSmartPointer<vtkActor2D>::New();
-    vtkNew<vtkPolyDataMapper2D> glowMapper;
-    glowMapper->SetInputConnection(outlineMapper->GetInputConnection(0, 0));
+    // dark halo under the outline (same path)
+    decoration.Halo = vtkSmartPointer<vtkActor2D>::New();
+    vtkNew<vtkPolyDataMapper2D> haloMapper;
+    haloMapper->SetInputConnection(outlineMapper->GetInputConnection(0, 0));
     if (!outlineMapper->GetInputConnection(0, 0))
       {
-      glowMapper->SetInputData(vtkPolyData::SafeDownCast(outlineMapper->GetInputDataObject(0, 0)));
+      haloMapper->SetInputData(vtkPolyData::SafeDownCast(outlineMapper->GetInputDataObject(0, 0)));
       }
-    glowMapper->SetTransformCoordinate(outlineMapper->GetTransformCoordinate());
-    decoration.Glow->SetMapper(glowMapper);
-    decoration.Glow->GetProperty()->SetLineWidth(9.);
-    decoration.Glow->GetProperty()->SetOpacity(0.22);
+    haloMapper->SetTransformCoordinate(coordinate);
+    decoration.Halo->SetMapper(haloMapper);
+    decoration.Halo->GetProperty()->SetColor(0.02, 0.03, 0.06);
+    decoration.Halo->GetProperty()->SetLineWidth(5.);
+    decoration.Halo->GetProperty()->SetOpacity(0.55);
 
-    // translucent fill of the area of the lasso
+    // light tint of the area of the lasso
     decoration.FillPolyData = vtkSmartPointer<vtkPolyData>::New();
-    decoration.Fill = vtkSmartPointer<vtkActor2D>::New();
-    vtkNew<vtkPolyDataMapper2D> fillMapper;
-    fillMapper->SetInputData(decoration.FillPolyData);
-    fillMapper->SetTransformCoordinate(outlineMapper->GetTransformCoordinate());
-    decoration.Fill->SetMapper(fillMapper);
-    decoration.Fill->GetProperty()->SetOpacity(0.15);
+    decoration.Fill = NewActor2D(coordinate, decoration.FillPolyData);
+    // the emission selected in a slice view
+    decoration.PreviewImage = vtkSmartPointer<vtkImageData>::New();
+    decoration.Preview = vtkSmartPointer<vtkActor2D>::New();
+    vtkNew<vtkImageMapper> previewMapper;
+    previewMapper->SetInputData(decoration.PreviewImage);
+    previewMapper->SetColorWindow(255.);
+    previewMapper->SetColorLevel(127.5);
+    decoration.Preview->SetMapper(previewMapper);
+    decoration.Preview->SetPosition(0., 0.);
+    decoration.Preview->SetVisibility(false);
+    // ring at the first point, dashed closing segment
+    decoration.StartPolyData = vtkSmartPointer<vtkPolyData>::New();
+    decoration.Start = NewActor2D(coordinate, decoration.StartPolyData);
+    decoration.Start->GetProperty()->SetLineWidth(2.);
+    decoration.DashesPolyData = vtkSmartPointer<vtkPolyData>::New();
+    decoration.Dashes = NewActor2D(coordinate, decoration.DashesPolyData);
+    decoration.Dashes->GetProperty()->SetLineWidth(1.5);
+    decoration.Dashes->GetProperty()->SetOpacity(0.85);
 
-    // drawing order: fill, glow, outline, closing segment
+    // drawing order: preview, tint, halo, outline, closing segment, ring
     renderer->RemoveViewProp(decoration.Outline);
     if (decoration.Closing)
       {
       renderer->RemoveViewProp(decoration.Closing);
       }
+    renderer->AddViewProp(decoration.Preview);
     renderer->AddViewProp(decoration.Fill);
-    renderer->AddViewProp(decoration.Glow);
+    renderer->AddViewProp(decoration.Halo);
     renderer->AddViewProp(decoration.Outline);
     if (decoration.Closing)
       {
       renderer->AddViewProp(decoration.Closing);
       }
+    renderer->AddViewProp(decoration.Dashes);
+    renderer->AddViewProp(decoration.Start);
     }
 
   // colors: amber when filling, red when erasing
@@ -625,27 +747,32 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::updateLassoDecoration(qMRMLWidge
   const double red[3] = { 1.0, 0.32, 0.32 };
   const double* color = fill ? amber : red;
   decoration.Outline->GetProperty()->SetColor(color[0], color[1], color[2]);
-  decoration.Outline->GetProperty()->SetLineWidth(2.5);
-  decoration.Glow->GetProperty()->SetColor(color[0], color[1], color[2]);
+  decoration.Outline->GetProperty()->SetLineWidth(2.);
   decoration.Fill->GetProperty()->SetColor(color[0], color[1], color[2]);
+  decoration.Start->GetProperty()->SetColor(color[0], color[1], color[2]);
+  decoration.Dashes->GetProperty()->SetColor(color[0], color[1], color[2]);
   if (decoration.Closing)
     {
-    decoration.Closing->GetProperty()->SetColor(color[0], color[1], color[2]);
-    decoration.Closing->GetProperty()->SetOpacity(0.55);
-    decoration.Closing->GetProperty()->SetLineWidth(1.5);
+    // replaced by the dashes
+    decoration.Closing->GetProperty()->SetOpacity(0.);
     }
 
   // the decoration follows the lasso
   const bool visible = decoration.Outline->GetVisibility() != 0;
-  decoration.Glow->SetVisibility(visible);
-  decoration.Fill->SetVisibility(visible);
   vtkPolyData* path = vtkPolyData::SafeDownCast(decoration.Outline->GetMapper()->GetInputDataObject(0, 0));
-  vtkPoints* points = path ? path->GetPoints() : nullptr;
+  vtkPoints* points = visible && path ? path->GetPoints() : nullptr;
+  const vtkIdType count = points ? points->GetNumberOfPoints() : 0;
+  for (vtkActor2D* actor : {decoration.Halo.GetPointer(), decoration.Fill.GetPointer(), decoration.Start.GetPointer(),
+                            decoration.Dashes.GetPointer()})
+    {
+    actor->SetVisibility(count > 0);
+    }
+
   vtkNew<vtkCellArray> triangles;
-  if (visible && points && points->GetNumberOfPoints() >= 3)
+  if (count >= 3)
     {
     vtkNew<vtkIdList> polygon;
-    for (vtkIdType pointIndex = 0; pointIndex < points->GetNumberOfPoints(); ++pointIndex)
+    for (vtkIdType pointIndex = 0; pointIndex < count; ++pointIndex)
       {
       polygon->InsertNextId(pointIndex);
       }
@@ -655,6 +782,153 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::updateLassoDecoration(qMRMLWidge
   decoration.FillPolyData->SetPoints(points);
   decoration.FillPolyData->SetPolys(triangles);
   decoration.FillPolyData->Modified();
+
+  // ring at the first point, dashes from the last point back to it
+  vtkNew<vtkPoints> ringPoints;
+  vtkNew<vtkCellArray> ringLines;
+  vtkNew<vtkPoints> dashPoints;
+  vtkNew<vtkCellArray> dashLines;
+  if (count > 0)
+    {
+    double first[3];
+    double last[3];
+    points->GetPoint(0, first);
+    points->GetPoint(count - 1, last);
+    const int segments = 20;
+    const double radius = 4.5;
+    for (int index = 0; index <= segments; ++index)
+      {
+      const double angle = 2. * vtkMath::Pi() * index / segments;
+      ringPoints->InsertNextPoint(first[0] + radius * std::cos(angle), first[1] + radius * std::sin(angle), 0.);
+      }
+    ringLines->InsertNextCell(segments + 1);
+    for (int index = 0; index <= segments; ++index)
+      {
+      ringLines->InsertCellPoint(index);
+      }
+    const double length = std::sqrt(vtkMath::Distance2BetweenPoints(first, last));
+    const double dash = 6.;
+    const double gap = 5.;
+    for (double position = radius; position + 1. < length; position += dash + gap)
+      {
+      const double end = std::min(position + dash, length);
+      const vtkIdType a = dashPoints->InsertNextPoint(last[0] + (first[0] - last[0]) * position / length,
+                                                      last[1] + (first[1] - last[1]) * position / length, 0.);
+      const vtkIdType b = dashPoints->InsertNextPoint(last[0] + (first[0] - last[0]) * end / length,
+                                                      last[1] + (first[1] - last[1]) * end / length, 0.);
+      dashLines->InsertNextCell(2);
+      dashLines->InsertCellPoint(a);
+      dashLines->InsertCellPoint(b);
+      }
+    }
+  decoration.StartPolyData->SetPoints(ringPoints);
+  decoration.StartPolyData->SetLines(ringLines);
+  decoration.StartPolyData->Modified();
+  decoration.DashesPolyData->SetPoints(dashPoints);
+  decoration.DashesPolyData->SetLines(dashLines);
+  decoration.DashesPolyData->Modified();
+
+  // the emission the lasso selects (slice views, filling with the
+  // editable intensity range): the voxels of the slice in the range
+  const bool previewShown = count >= 3 && fill && this->updateSelectionPreview(viewWidget, points);
+  decoration.Preview->SetVisibility(previewShown);
+  // with the preview, the tint only outlines the area
+  decoration.Fill->GetProperty()->SetOpacity(previewShown ? 0.06 : 0.14);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerSegmentEditorAstroCloudLassoEffect::updateSelectionPreview(qMRMLWidget* viewWidget, vtkPoints* polygon)
+{
+  Q_D(qSlicerSegmentEditorAstroCloudLassoEffect);
+  vtkMRMLSegmentEditorNode* parameterSetNode = this->parameterSetNode();
+  vtkRenderer* renderer = qSlicerSegmentEditorAbstractEffect::renderer(viewWidget);
+  if (!parameterSetNode || !parameterSetNode->GetSourceVolumeIntensityMask() || !renderer ||
+      d->LassoDecorations.find(renderer) == d->LassoDecorations.end())
+    {
+    return false;
+    }
+  vtkMRMLSliceLayerLogic* layer = LayerShowing(viewWidget, parameterSetNode->GetSourceVolumeNode());
+  vtkImageData* slice = layer ? layer->GetReslice()->GetOutput() : nullptr;
+  vtkDataArray* values = slice && slice->GetPointData() ? slice->GetPointData()->GetScalars() : nullptr;
+  int dimensions[3] = { 0, 0, 0 };
+  if (slice)
+    {
+    slice->GetDimensions(dimensions);
+    }
+  if (!values || dimensions[0] < 1 || dimensions[1] < 1 ||
+      values->GetNumberOfTuples() < static_cast<vtkIdType>(dimensions[0]) * dimensions[1])
+    {
+    return false;
+    }
+  const double lower = parameterSetNode->GetSourceVolumeIntensityMaskRange()[0];
+  const double upper = parameterSetNode->GetSourceVolumeIntensityMaskRange()[1];
+
+  vtkImageData* image = d->LassoDecorations[renderer].PreviewImage;
+  int imageDimensions[3] = { 0, 0, 0 };
+  image->GetDimensions(imageDimensions);
+  if (imageDimensions[0] != dimensions[0] || imageDimensions[1] != dimensions[1] ||
+      image->GetNumberOfScalarComponents() != 4)
+    {
+    image->SetDimensions(dimensions[0], dimensions[1], 1);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 4);
+    }
+  // the colour of the segment (the preview of the result), its edge lighter
+  double color[3] = { 1.0, 0.73, 0.08 };
+  vtkMRMLSegmentationNode* segmentationNode = parameterSetNode->GetSegmentationNode();
+  vtkSegment* segment = segmentationNode && parameterSetNode->GetSelectedSegmentID() ?
+    segmentationNode->GetSegmentation()->GetSegment(parameterSetNode->GetSelectedSegmentID()) : nullptr;
+  if (segment)
+    {
+    segment->GetColor(color);
+    }
+  const size_t pixels = static_cast<size_t>(dimensions[0]) * dimensions[1];
+  std::vector<unsigned char> selected(pixels, 0);
+  std::vector<std::vector<std::pair<int, int>>> spans;
+  PolygonSpans(polygon, dimensions[0], dimensions[1], spans);
+  for (int row = 0; row < dimensions[1]; ++row)
+    {
+    for (const std::pair<int, int>& span : spans[row])
+      {
+      for (int column = span.first; column <= span.second; ++column)
+        {
+        const vtkIdType index = static_cast<vtkIdType>(row) * dimensions[0] + column;
+        const double value = values->GetComponent(index, 0);
+        selected[index] = value >= lower && value <= upper ? 1 : 0;
+        }
+      }
+    }
+  unsigned char* rgba = static_cast<unsigned char*>(image->GetScalarPointer());
+  std::fill(rgba, rgba + 4 * pixels, static_cast<unsigned char>(0));
+  // (only the pixels in the bounds of the lasso)
+  double bounds[6];
+  polygon->GetBounds(bounds);
+  const int firstRow = std::max(0, static_cast<int>(std::floor(bounds[2])));
+  const int lastRow = std::min(dimensions[1] - 1, static_cast<int>(std::ceil(bounds[3])));
+  const int firstColumn = std::max(0, static_cast<int>(std::floor(bounds[0])));
+  const int lastColumn = std::min(dimensions[0] - 1, static_cast<int>(std::ceil(bounds[1])));
+  for (int row = firstRow; row <= lastRow; ++row)
+    {
+    for (int column = firstColumn; column <= lastColumn; ++column)
+      {
+      const size_t index = static_cast<size_t>(row) * dimensions[0] + column;
+      if (!selected[index])
+        {
+        continue;
+        }
+      const bool edge = column == 0 || row == 0 || column == dimensions[0] - 1 || row == dimensions[1] - 1 ||
+                        !selected[index - 1] || !selected[index + 1] || !selected[index - dimensions[0]] ||
+                        !selected[index + dimensions[0]];
+      unsigned char* pixel = rgba + 4 * index;
+      for (int component = 0; component < 3; ++component)
+        {
+        const double value = edge ? 0.35 + 0.65 * color[component] : color[component];
+        pixel[component] = static_cast<unsigned char>(std::min(255., 255. * value));
+        }
+      pixel[3] = edge ? 255 : 165;
+      }
+    }
+  image->Modified();
+  return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -666,8 +940,12 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::removeLassoDecorations()
     LassoDecoration& decoration = rendererDecoration.second;
     if (decoration.Renderer)
       {
-      decoration.Renderer->RemoveViewProp(decoration.Glow);
-      decoration.Renderer->RemoveViewProp(decoration.Fill);
+      for (vtkActor2D* actor : {decoration.Halo.GetPointer(), decoration.Fill.GetPointer(),
+                                decoration.Start.GetPointer(), decoration.Dashes.GetPointer(),
+                                decoration.Preview.GetPointer()})
+        {
+        decoration.Renderer->RemoveViewProp(actor);
+        }
       }
     }
   d->LassoDecorations.clear();
