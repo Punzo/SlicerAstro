@@ -243,6 +243,10 @@ void vtkMRMLAstroSegmentationStorageNode::InitializeSupportedReadFileTypes()
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fits.Z)");
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fit.Z)");
   this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fts.Z)");
+  // compressed with bzip2
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fits.bz2)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fit.bz2)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS mask (.fts.bz2)");
 }
 
 //----------------------------------------------------------------------------
@@ -258,7 +262,7 @@ std::map<int, std::string> vtkMRMLAstroSegmentationStorageNode::ReadSoFiACatalog
 
   // <name>_mask.fits (also _mask-2d, _mask-raw, .fits.gz) -> <name>_cat.txt
   // (SoFiA 2) or <name>_cat.ascii (SoFiA 1)
-  static const std::regex maskSuffix("_mask(-2d|-raw)?\\.fits(\\.gz)?$", std::regex::icase);
+  static const std::regex maskSuffix("_mask(-2d|-raw)?\\.(fits|fit|fts)(\\.(gz|z|fz|bz2))?$", std::regex::icase);
   if (!std::regex_search(maskFileName, maskSuffix))
     {
     return names;

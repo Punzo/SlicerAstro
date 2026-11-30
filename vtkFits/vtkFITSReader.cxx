@@ -27,6 +27,7 @@
 #include <cstring>
 #include <stdio.h>
 #include <string>
+#include <bzlib.h>
 #include <zlib.h>
 
 // vtkASTRO includes
@@ -112,20 +113,208 @@ bool EndsWith(const std::string& text, const std::string& suffix)
 }
 
 //----------------------------------------------------------------------------
-bool IsGzipFileName(const char* fileName)
+/// The suffix of a gzip- (.gz) or bzip2-compressed (.bz2) file name (empty:
+/// not compressed as a whole; tile-compressed .fz files are read by cfitsio)
+std::string CompressionSuffix(const char* fileName)
 {
-  return EndsWith(LowerCaseFileName(fileName), ".gz");
+  const std::string name = LowerCaseFileName(fileName);
+  for (const char* suffix : {".gz", ".bz2"})
+    {
+    if (EndsWith(name, suffix))
+      {
+      return suffix;
+      }
+    }
+  return std::string();
 }
 
 //----------------------------------------------------------------------------
-// The headers of a gzip-compressed FITS file, up to the header of the first
+bool IsCompressedFileName(const char* fileName)
+{
+  return !CompressionSuffix(fileName).empty();
+}
+
+//----------------------------------------------------------------------------
+/// The decompressed bytes of a gzip- or bzip2-compressed file, read in
+/// order. A bzip2 file may hold several streams (e.g. written by pbzip2 or
+/// lbzip2): they are read one after the other.
+class CompressedStream
+{
+public:
+  explicit CompressedStream(const char* fileName)
+  {
+    if (CompressionSuffix(fileName) == ".bz2")
+      {
+      this->File = fopen(fileName, "rb");
+      this->Bzip2 = this->File != nullptr;
+      }
+    else
+      {
+      this->Gzip = gzopen(fileName, "rb");
+      if (this->Gzip)
+        {
+        gzbuffer(this->Gzip, 1 << 20);
+        }
+      }
+  }
+
+  ~CompressedStream()
+  {
+    this->CloseBzip2Stream();
+    if (this->File)
+      {
+      fclose(this->File);
+      }
+    if (this->Gzip)
+      {
+      gzclose(this->Gzip);
+      }
+  }
+
+  CompressedStream(const CompressedStream&) = delete;
+  CompressedStream& operator=(const CompressedStream&) = delete;
+
+  bool IsOpen() const
+  {
+    return this->Gzip != nullptr || this->File != nullptr;
+  }
+
+  /// The number of bytes read (fewer than size: the end), -1: an error
+  long long Read(char* buffer, size_t size)
+  {
+    if (this->Gzip)
+      {
+      long long total = 0;
+      while (static_cast<size_t>(total) < size)
+        {
+        const unsigned int chunk = static_cast<unsigned int>(std::min<size_t>(size - total, 1 << 30));
+        const int read = gzread(this->Gzip, buffer + total, chunk);
+        if (read < 0)
+          {
+          return -1;
+          }
+        if (read == 0)
+          {
+          break;
+          }
+        total += read;
+        }
+      return total;
+      }
+    if (!this->Bzip2)
+      {
+      return -1;
+      }
+    long long total = 0;
+    while (static_cast<size_t>(total) < size && !this->Ended)
+      {
+      if (!this->Stream && !this->OpenBzip2Stream())
+        {
+        break;
+        }
+      int error = BZ_OK;
+      const int chunk = static_cast<int>(std::min<size_t>(size - total, 1 << 30));
+      const int read = BZ2_bzRead(&error, this->Stream, buffer + total, chunk);
+      if (error != BZ_OK && error != BZ_STREAM_END)
+        {
+        // bytes that are not a bzip2 stream after the first (e.g. padding)
+        if (error == BZ_DATA_ERROR_MAGIC && this->Streams > 1)
+          {
+          this->Ended = true;
+          break;
+          }
+        return -1;
+        }
+      total += read;
+      if (error == BZ_STREAM_END)
+        {
+        // the bytes read after the end of the stream: the next stream
+        void* unused = nullptr;
+        int unusedCount = 0;
+        BZ2_bzReadGetUnused(&error, this->Stream, &unused, &unusedCount);
+        this->Unused.assign(static_cast<char*>(unused), static_cast<char*>(unused) + unusedCount);
+        this->CloseBzip2Stream();
+        }
+      }
+    return total;
+  }
+
+  /// Skip bytes (decompressed); false: the end or an error
+  bool Skip(long long bytes)
+  {
+    if (this->Gzip)
+      {
+      return gzseek(this->Gzip, static_cast<z_off_t>(bytes), SEEK_CUR) >= 0;
+      }
+    std::vector<char> buffer(static_cast<size_t>(std::min<long long>(bytes, 1 << 20)));
+    while (bytes > 0)
+      {
+      const size_t chunk = static_cast<size_t>(std::min<long long>(bytes, static_cast<long long>(buffer.size())));
+      if (this->Read(buffer.data(), chunk) != static_cast<long long>(chunk))
+        {
+        return false;
+        }
+      bytes -= static_cast<long long>(chunk);
+      }
+    return true;
+  }
+
+private:
+  bool OpenBzip2Stream()
+  {
+    // another stream only if there are bytes after the previous one
+    if (this->Unused.empty())
+      {
+      const int next = fgetc(this->File);
+      if (next == EOF)
+        {
+        this->Ended = true;
+        return false;
+        }
+      ungetc(next, this->File);
+      }
+    int error = BZ_OK;
+    this->Stream = BZ2_bzReadOpen(&error, this->File, 0, 0, this->Unused.empty() ? nullptr : this->Unused.data(),
+                                  static_cast<int>(this->Unused.size()));
+    this->Unused.clear();
+    if (error != BZ_OK)
+      {
+      this->CloseBzip2Stream();
+      this->Ended = true;
+      return false;
+      }
+    this->Streams++;
+    return true;
+  }
+
+  void CloseBzip2Stream()
+  {
+    if (this->Stream)
+      {
+      int error = BZ_OK;
+      BZ2_bzReadClose(&error, this->Stream);
+      this->Stream = nullptr;
+      }
+  }
+
+  gzFile Gzip{nullptr};
+  FILE* File{nullptr};
+  bool Bzip2{false};
+  BZFILE* Stream{nullptr};
+  std::vector<char> Unused;
+  int Streams{0};
+  bool Ended{false};
+};
+
+//----------------------------------------------------------------------------
+// The headers of a compressed FITS file, up to the header of the first
 // HDU with data (headers of HDUs without data, e.g. an empty primary HDU, are
 // followed directly by the next header): only these blocks are decompressed.
-bool ReadGzipHeaders(const char* fileName, std::vector<char>& headers)
+bool ReadCompressedHeaders(const char* fileName, std::vector<char>& headers)
 {
   headers.clear();
-  gzFile file = gzopen(fileName, "rb");
-  if (!file)
+  CompressedStream file(fileName);
+  if (!file.IsOpen())
     {
     return false;
     }
@@ -137,7 +326,7 @@ bool ReadGzipHeaders(const char* fileName, std::vector<char>& headers)
   // headers longer than 10000 blocks (about 29 MB) are not FITS headers
   for (int blockIndex = 0; blockIndex < 10000 && !found; blockIndex++)
     {
-    if (gzread(file, block.data(), static_cast<unsigned int>(FITSBlockSize)) != static_cast<int>(FITSBlockSize))
+    if (file.Read(block.data(), FITSBlockSize) != static_cast<long long>(FITSBlockSize))
       {
       break;
       }
@@ -170,7 +359,6 @@ bool ReadGzipHeaders(const char* fileName, std::vector<char>& headers)
         }
       }
     }
-  gzclose(file);
   return found;
 }
 
@@ -182,7 +370,7 @@ std::string TemporaryFITSFileName(const char* fileName)
 {
   static std::atomic<unsigned long> counter(0);
   std::string name = std::filesystem::path(fileName).filename().string();
-  name = name.substr(0, name.size() - 3);
+  name = name.substr(0, name.size() - CompressionSuffix(fileName).size());
   for (char& c : name)
     {
     if (!isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_')
@@ -203,24 +391,22 @@ std::string TemporaryFITSFileName(const char* fileName)
 }
 
 //----------------------------------------------------------------------------
-bool DecompressGzipFile(const char* fileName, const std::string& outputFileName)
+bool DecompressFile(const char* fileName, const std::string& outputFileName)
 {
-  gzFile input = gzopen(fileName, "rb");
-  if (!input)
+  CompressedStream input(fileName);
+  if (!input.IsOpen())
     {
     return false;
     }
   FILE* output = fopen(outputFileName.c_str(), "wb");
   if (!output)
     {
-    gzclose(input);
     return false;
     }
-  gzbuffer(input, 1 << 20);
   std::vector<char> buffer(1 << 20);
   bool success = true;
-  int read = 0;
-  while ((read = gzread(input, buffer.data(), static_cast<unsigned int>(buffer.size()))) > 0)
+  long long read = 0;
+  while ((read = input.Read(buffer.data(), buffer.size())) > 0)
     {
     if (fwrite(buffer.data(), 1, static_cast<size_t>(read), output) != static_cast<size_t>(read))
       {
@@ -232,7 +418,6 @@ bool DecompressGzipFile(const char* fileName, const std::string& outputFileName)
     {
     success = false;
     }
-  gzclose(input);
   if (fclose(output) != 0)
     {
     success = false;
@@ -242,7 +427,7 @@ bool DecompressGzipFile(const char* fileName, const std::string& outputFileName)
 
 //----------------------------------------------------------------------------
 // Opens a FITS file with cfitsio at its first HDU with data (as
-// fits_open_data). cfitsio inflates gzip-compressed files in memory: instead,
+// fits_open_data). cfitsio inflates gzip- and bzip2-compressed files in memory: instead,
 // for reading the header only the header blocks are decompressed (in memory),
 // and for reading the data the file is decompressed to a temporary file.
 // The file is closed, and the temporary file removed, at destruction.
@@ -272,15 +457,15 @@ public:
   int Open(const char* fileName, bool headerOnly, int* status, int hdu = 0)
   {
     *this->File = nullptr;
-    if (!IsGzipFileName(fileName))
+    if (!IsCompressedFileName(fileName))
       {
       return OpenAt(fileName, hdu, status);
       }
-    // another HDU of a gzip-compressed file: from the decompressed file
+    // another HDU of a compressed file: from the decompressed file
     // (the headers are decompressed only up to the first HDU with data)
     if (headerOnly && hdu <= 0)
       {
-      if (!ReadGzipHeaders(fileName, this->Headers))
+      if (!ReadCompressedHeaders(fileName, this->Headers))
         {
         *status = FILE_NOT_OPENED;
         return *status;
@@ -306,7 +491,7 @@ public:
       return *status;
       }
     this->TemporaryFileName = TemporaryFITSFileName(fileName);
-    if (!DecompressGzipFile(fileName, this->TemporaryFileName))
+    if (!DecompressFile(fileName, this->TemporaryFileName))
       {
       *status = FILE_NOT_OPENED;
       return *status;
@@ -314,7 +499,7 @@ public:
     return OpenAt(this->TemporaryFileName.c_str(), hdu, status);
   }
 
-  /// Opens a (not gzip-compressed) file at an HDU (0: the first with data)
+  /// Opens a (not compressed as a whole) file at an HDU (0: the first with data)
   int OpenAt(const char* fileName, int hdu, int* status)
   {
     if (hdu <= 0)
@@ -602,13 +787,10 @@ int vtkFITSReader::CanReadFile(const char* filename)
     return false;
     }
 
-  // .fits, .fit, .fts, tile-compressed .fz, gzip-compressed .gz (read
-  // without decompressing the file next to it)
+  // .fits, .fit, .fts, tile-compressed .fz, gzip- or bzip2-compressed .gz,
+  // .bz2 (read without decompressing the file next to it)
   std::string name = LowerCaseFileName(filename);
-  if (EndsWith(name, ".gz"))
-    {
-    name = name.substr(0, name.size() - 3);
-    }
+  name = name.substr(0, name.size() - CompressionSuffix(filename).size());
   if (!EndsWith(name, ".fits") && !EndsWith(name, ".fit") &&
       !EndsWith(name, ".fts") && !EndsWith(name, ".fz"))
     {
@@ -3776,11 +3958,11 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
     return -1;
     }
   int count = 0;
-  if (IsGzipFileName(fileName))
+  if (IsCompressedFileName(fileName))
     {
-    // the headers of the HDUs of the gzip stream (the data are skipped)
-    gzFile file = gzopen(fileName, "rb");
-    if (!file)
+    // the headers of the HDUs of the compressed stream (the data are skipped)
+    CompressedStream file(fileName);
+    if (!file.IsOpen())
       {
       return -1;
       }
@@ -3792,14 +3974,12 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
       bool first = true;
       while (!end)
         {
-        if (gzread(file, block.data(), static_cast<unsigned int>(FITSBlockSize)) != static_cast<int>(FITSBlockSize))
+        if (file.Read(block.data(), FITSBlockSize) != static_cast<long long>(FITSBlockSize))
           {
-          gzclose(file);
           return count;
           }
         if (first && strncmp(block.data(), hdu == 1 ? "SIMPLE  =" : "XTENSION=", 9) != 0)
           {
-          gzclose(file);
           return count;
           }
         first = false;
@@ -3863,12 +4043,11 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
       // the data (and the extra bytes of tables), padded to the FITS blocks
       const long long bytes = bitpix / 8 * gcount * (pcount + size);
       const long long padded = (bytes + FITSBlockSize - 1) / FITSBlockSize * FITSBlockSize;
-      if (padded > 0 && gzseek(file, static_cast<z_off_t>(padded), SEEK_CUR) < 0)
+      if (padded > 0 && !file.Skip(padded))
         {
         break;
         }
       }
-    gzclose(file);
     return count;
     }
 

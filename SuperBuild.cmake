@@ -16,6 +16,7 @@ set(proj ${SUPERBUILD_TOPLEVEL_PROJECT})
 
 # Project dependencies
 set(${proj}_DEPENDS
+  bzip2
   cfitsio
   wcslib
   fftw3

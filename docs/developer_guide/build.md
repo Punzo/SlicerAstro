@@ -35,6 +35,7 @@ cd inner-build && make package
 | Library | Version | Licence | Use |
 |---|---|---|---|
 | [CFITSIO](https://heasarc.gsfc.nasa.gov/fitsio/) | 4.7.0 + development branch (fork) | NASA (permissive) | FITS files |
+| [bzip2](https://sourceware.org/bzip2/) | 1.0.8 (static library, CMake build of the superbuild) | bzip2 (BSD-style) | `.bz2` files |
 | [WCSLIB](https://www.atnf.csiro.au/people/mcalabre/WCS/) | 8.10 (CMake build in a fork) | LGPL-3 | world coordinates |
 | [ERFA](https://github.com/liberfa/erfa) | 2.0.1 + main branch (CMake build in a fork) | BSD-3 | celestial and spectral reference frames |
 | [FFTW](https://www.fftw.org) | 3.3.11 (source release: the generated codelets are not in git) | GPL-2 | 3DBarolo |

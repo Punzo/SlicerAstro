@@ -697,7 +697,8 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.delayDisplay("Test passed")
 
     def test_Compression(self):
-        """gzip-compressed (.fits.gz, also in a read-only directory) and
+        """gzip-compressed (.fits.gz, also in a read-only directory),
+        bzip2-compressed (.fits.bz2, also with several streams) and
         tile-compressed (.fz) files: same voxels and world coordinates as the
         plain file, no file written next to them, no temporary file left."""
         self.delayDisplay("Compressed files")
@@ -708,7 +709,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         # of the files of this test (other tests run at the same time)
 
         def readerFiles():
-            return {path for name in ("compressed.fits", "readonly.fits")
+            return {path for name in ("compressed.fits", "readonly.fits", "streams.FITS")
                     for path in glob.glob(os.path.join(tempfile.gettempdir(), f"SlicerAstro-*-*-{name}*"))}
 
         temporaryFiles = readerFiles()
@@ -726,9 +727,23 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         os.chmod(readOnlyDirectory, stat.S_IRUSR | stat.S_IXUSR)
         filesBefore = sorted(os.listdir(self.directory)), sorted(os.listdir(readOnlyDirectory))
 
+        # bzip2 (bzip2 in the superbuild), also several streams (pbzip2, lbzip2)
+        import bz2
+
+        with open(plainPath, "rb") as f:
+            plain = f.read()
+        bzip2Path = os.path.join(self.directory, "compressed.fits.bz2")
+        with open(bzip2Path, "wb") as f:
+            f.write(bz2.compress(plain))
+        streamsPath = os.path.join(self.directory, "streams.FITS.BZ2")
+        with open(streamsPath, "wb") as f:
+            half = len(plain) // 2
+            f.write(bz2.compress(plain[:half]) + bz2.compress(plain[half:]))
+        filesBefore = sorted(os.listdir(self.directory)), sorted(os.listdir(readOnlyDirectory))
+
         reference = self.load(plainPath)
         self.assertIsNotNone(reference)
-        for path in (gzipPath, tilePath, readOnlyPath):
+        for path in (gzipPath, tilePath, readOnlyPath, bzip2Path, streamsPath):
             node = self.load(path)
             self.assertIsNotNone(node, path)
             self.assertVoxels(node, data)

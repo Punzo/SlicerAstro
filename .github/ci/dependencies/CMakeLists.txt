@@ -1,5 +1,5 @@
-# Builds the third-party libraries of SlicerAstro (CFITSIO, WCSLIB, FFTW,
-# ERFA, BBarolo) without Slicer, with the versions pinned in SuperBuild/External_*.cmake,
+# Builds the third-party libraries of SlicerAstro (bzip2, CFITSIO, WCSLIB,
+# FFTW, ERFA, BBarolo) without Slicer, with the versions pinned in SuperBuild/External_*.cmake,
 # and a smoke test using them. Used by .github/workflows/dependencies.yml on
 # Linux, Windows and macOS.
 cmake_minimum_required(VERSION 3.20)
@@ -29,12 +29,13 @@ function(read_pin name file)
     set(${name}_SHA256 "${CMAKE_MATCH_1}" PARENT_SCOPE)
   endif()
 endfunction()
+read_pin(bzip2 External_bzip2.cmake)
 read_pin(cfitsio External_cfitsio.cmake)
 read_pin(wcslib External_wcslib.cmake)
 read_pin(fftw3 External_fftw3.cmake)
 read_pin(erfa External_erfa.cmake)
 read_pin(bbarolo External_bbarolo.cmake)
-foreach(var cfitsio_REPOSITORY cfitsio_TAG wcslib_REPOSITORY wcslib_TAG fftw3_VERSION fftw3_SHA256
+foreach(var bzip2_VERSION bzip2_SHA256 cfitsio_REPOSITORY cfitsio_TAG wcslib_REPOSITORY wcslib_TAG fftw3_VERSION fftw3_SHA256
             erfa_REPOSITORY erfa_TAG
             bbarolo_REPOSITORY bbarolo_TAG)
   if(NOT ${var})
@@ -66,12 +67,31 @@ if(WIN32)
   set(zlib_depends zlib)
 endif()
 
+# bzip2 for CFITSIO: static, built with the CMakeLists.txt of the superbuild
+ExternalProject_Add(bzip2
+  URL "https://sourceware.org/pub/bzip2/bzip2-${bzip2_VERSION}.tar.gz"
+  URL_HASH "SHA256=${bzip2_SHA256}"
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  PATCH_COMMAND ${CMAKE_COMMAND} -E copy
+    ${SLICERASTRO_SOURCE_DIR}/SuperBuild/bzip2/CMakeLists.txt <SOURCE_DIR>/CMakeLists.txt
+  CMAKE_ARGS ${common_args}
+  )
+if(WIN32)
+  set(bzip2_library ${PREFIX}/lib/bz2.lib)
+else()
+  set(bzip2_library ${PREFIX}/lib/libbz2.a)
+endif()
+
 ExternalProject_Add(cfitsio
   GIT_REPOSITORY "${cfitsio_REPOSITORY}"
   GIT_TAG "${cfitsio_TAG}"
   CMAKE_ARGS ${common_args} ${zlib_args}
     -DUSE_CURL:BOOL=OFF -DUSE_PTHREADS:BOOL=OFF -DTESTS:BOOL=OFF -DUTILS:BOOL=OFF
-  DEPENDS ${zlib_depends}
+    -DUSE_BZIP2:BOOL=ON
+    -DBZIP2_INCLUDE_DIR:PATH=${PREFIX}/include
+    -DBZIP2_LIBRARY_RELEASE:FILEPATH=${bzip2_library}
+    -DBZIP2_LIBRARY_DEBUG:FILEPATH=${bzip2_library}
+  DEPENDS ${zlib_depends} bzip2
   )
 
 ExternalProject_Add(wcslib

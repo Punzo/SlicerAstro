@@ -1,7 +1,9 @@
 set(proj cfitsio)
 
 # Set dependency list
-set(${proj}_DEPENDS "")
+set(${proj}_DEPENDS
+  bzip2
+  )
 
 # Include dependent projects if any
 ExternalProject_Include_Dependencies(${proj} PROJECT_VAR proj)
@@ -66,7 +68,7 @@ if((NOT DEFINED CFITSIO_INCLUDE_DIR OR NOT DEFINED CFITSIO_LIBRARY_DIR)
       # Options
       -DBUILD_SHARED_LIBS:BOOL=ON
       -DUSE_CURL:BOOL=OFF
-      -DUSE_BZIP2:BOOL=OFF
+      -DUSE_BZIP2:BOOL=ON
       -DUSE_PTHREADS:BOOL=${_use_pthreads}
       -DTESTS:BOOL=OFF
       -DUTILS:BOOL=OFF
@@ -74,6 +76,10 @@ if((NOT DEFINED CFITSIO_INCLUDE_DIR OR NOT DEFINED CFITSIO_LIBRARY_DIR)
       -DZLIB_ROOT:PATH=${ZLIB_ROOT}
       -DZLIB_INCLUDE_DIR:PATH=${ZLIB_INCLUDE_DIR}
       -DZLIB_LIBRARY:FILEPATH=${ZLIB_LIBRARY}
+      # bzip2 (.bz2 files): the static library built by the superbuild
+      -DBZIP2_INCLUDE_DIR:PATH=${BZIP2_INCLUDE_DIR}
+      -DBZIP2_LIBRARY_RELEASE:FILEPATH=${BZIP2_LIBRARY}
+      -DBZIP2_LIBRARY_DEBUG:FILEPATH=${BZIP2_LIBRARY}
     DEPENDS
       ${${proj}_DEPENDS}
     )

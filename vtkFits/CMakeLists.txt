@@ -31,6 +31,7 @@ set(include_dirs
   ${CMAKE_CURRENT_BINARY_DIR}
   ${CFITSIO_INCLUDE_DIR}
   ${WCSLIB_INCLUDE_DIR}
+  ${BZIP2_INCLUDE_DIR}
   )
 
 SET (vtkFits_INCLUDE_DIRS ${include_dirs} ${Slicer_Libs_INCLUDE_DIRS} CACHE INTERNAL "" FORCE)
@@ -43,6 +44,7 @@ set(lib_name ${PROJECT_NAME})
 SET (vtkFits_LIBS ${vtkFits_LIBS}
   ${CFITSIO_LIBRARIES}
   ${WCSLIB_LIBRARIES}
+  ${BZIP2_LIBRARY}
   ${VTK_LIBRARIES}
   MRMLCore
   )

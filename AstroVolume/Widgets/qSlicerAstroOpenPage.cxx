@@ -512,7 +512,9 @@ QString qSlicerAstroOpenPage::fileKind(const QString& path)
     {
     return "package";
     }
-  if (name.endsWith(".bz2"))
+  // (FITS files compressed with bzip2 are read directly: data or mask)
+  static const QRegularExpression fitsBzip2("\\.(fits|fit|fts)\\.bz2$");
+  if (name.endsWith(".bz2") && !fitsBzip2.match(name).hasMatch())
     {
     return "compressed";
     }
@@ -525,7 +527,7 @@ QString qSlicerAstroOpenPage::fileKind(const QString& path)
     {
     return "catalogue";
     }
-  static const QRegularExpression fits("\\.(fits|fit|fts)(\\.(gz|z|fz))?$|\\.fz$");
+  static const QRegularExpression fits("\\.(fits|fit|fts)(\\.(gz|z|fz|bz2))?$|\\.fz$");
   if (fits.match(name).hasMatch())
     {
     return name.contains("_mask") ? QString("mask") : QString("data");

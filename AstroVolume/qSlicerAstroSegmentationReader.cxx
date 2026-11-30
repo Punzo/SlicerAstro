@@ -77,7 +77,7 @@ qSlicerIO::IOFileType qSlicerAstroSegmentationReader::fileType() const
 QStringList qSlicerAstroSegmentationReader::extensions() const
 {
   return QStringList() << "FITS mask (*.fits *.fit *.fts *.fz)"
-                       << "FITS mask (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z)";
+                       << "FITS mask (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z *.fits.bz2 *.fit.bz2 *.fts.bz2)";
 }
 
 //-----------------------------------------------------------------------------

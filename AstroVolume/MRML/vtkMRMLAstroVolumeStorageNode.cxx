@@ -584,6 +584,10 @@ void vtkMRMLAstroVolumeStorageNode::InitializeSupportedReadFileTypes()
   this->SupportedReadFileTypes->InsertNextValue("FITS (.fits.Z)");
   this->SupportedReadFileTypes->InsertNextValue("FITS (.fit.Z)");
   this->SupportedReadFileTypes->InsertNextValue("FITS (.fts.Z)");
+  // compressed with bzip2
+  this->SupportedReadFileTypes->InsertNextValue("FITS (.fits.bz2)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS (.fit.bz2)");
+  this->SupportedReadFileTypes->InsertNextValue("FITS (.fts.bz2)");
 }
 
 //----------------------------------------------------------------------------

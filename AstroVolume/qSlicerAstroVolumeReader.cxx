@@ -115,9 +115,9 @@ QStringList qSlicerAstroVolumeReader::extensions()const
 {
   return QStringList()
     << "Volume (*.fits *.fit *.fts *.fz)"
-    << "Volume (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z)"
+    << "Volume (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z *.fits.bz2 *.fit.bz2 *.fts.bz2)"
     << "Image (*.fits *.fit *.fts *.fz)"
-    << "Image (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z)"
+    << "Image (*.fits.gz *.fit.gz *.fts.gz *.fits.Z *.fit.Z *.fts.Z *.fits.bz2 *.fit.bz2 *.fts.bz2)"
     << "All Files (*)";
 }
 

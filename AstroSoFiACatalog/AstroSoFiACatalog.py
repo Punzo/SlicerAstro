@@ -206,7 +206,7 @@ SPECTRAL_COLUMNS = (
 
 class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
     CATALOG_SUFFIX = re.compile(r"_cat\.(txt|xml|ascii)$", re.IGNORECASE)
-    MASK_SUFFIX = re.compile(r"_mask(-2d|-raw)?\.(fits|fit|fts)(\.(gz|z|fz))?$", re.IGNORECASE)
+    MASK_SUFFIX = re.compile(r"_mask(-2d|-raw)?\.(fits|fit|fts)(\.(gz|z|fz|bz2))?$", re.IGNORECASE)
 
     @staticmethod
     def isSoFiACatalog(filePath):
@@ -972,7 +972,7 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         for name, kind in (("a.fits", "data"), ("a.FIT", "data"), ("a.fts.gz", "data"), ("a.fits.Z", "data"),
                            ("a.fits.fz", "data"), ("a_mask.fits", "mask"), ("a_cat.txt", "catalogue"),
                            ("a_cat.xml", "catalogue"), ("a.tar", "package"), ("a.tgz", "package"),
-                           ("a.fits.bz2", "compressed"), ("a.png", "picture"), ("a.JPG", "picture"),
+                           ("a.fits.bz2", "data"), ("a_cat.txt.bz2", "compressed"), ("a.png", "picture"), ("a.JPG", "picture"),
                            ("a.mrb", "scene"), ("notes.txt", ""), ("a.html", "")):
             self.assertEqual(page.kindOf(name), kind, name)
         page.setDirectory(folder)
@@ -1009,7 +1009,7 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
                           if node.GetStorageNode()], ["test_mask"])
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), 1)
 
-        # a .bz2 file: decompressed next to it; another file with its name is kept
+        # a FITS file compressed with bzip2: read directly (nothing next to it)
         slicer.mrmlScene.Clear(0)
         compressedFolder = os.path.join(self.directory, "compressed")
         shutil.rmtree(compressedFolder, ignore_errors=True)
@@ -1022,7 +1022,21 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         volumeNode = slicer.mrmlScene.GetNodeByID(ids[0])
         self.assertTrue(volumeNode.IsA("vtkMRMLAstroVolumeNode"))
         self.assertEqual(volumeNode.GetImageData().GetDimensions(), (20, 16, 12))
-        self.assertTrue(os.path.isfile(os.path.join(compressedFolder, "test.fits")))
+        self.assertEqual(os.listdir(compressedFolder), ["test.fits.bz2"])
+
+        # another file compressed with bzip2 (a catalogue): decompressed next to it
+        catalogueBzip2 = os.path.join(compressedFolder, "test_cat.txt.bz2")
+        with open(textPath, "rb") as source, bz2.open(catalogueBzip2, "wb") as output:
+            output.write(source.read())
+        ids = host.openFiles([catalogueBzip2])
+        self.assertTrue(os.path.isfile(os.path.join(compressedFolder, "test_cat.txt")))
+        # (on the cube, or on its mask)
+        reference = slicer.mrmlScene.GetNodeByID(
+            slicer.util.getNode("test_catalogue").GetAttribute("SlicerAstro.SoFiAReference"))
+        self.assertIn(reference.GetID(), [volumeNode.GetID()] + [
+            node.GetID() for node in slicer.util.getNodesByClass("vtkMRMLSegmentationNode")
+            if node.GetNodeReference(slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole())
+            is volumeNode])
 
         # not readable: what failed on the page (not a dialog)
         slicer.mrmlScene.Clear(0)
