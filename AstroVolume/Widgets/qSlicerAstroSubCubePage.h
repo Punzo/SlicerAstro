@@ -30,9 +30,10 @@ class vtkMRMLNode;
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// Which part of a FITS file to load, a page in place of the views (no
 /// dialog): the whole data or a sub-cube (pixel ranges on the sky and a range
-/// of channels, with their velocities), with the memory each takes. Shown
-/// when the data of a file would take a large part of the memory, and to
-/// open a part of a file (AstroWorkbench).
+/// of channels, with their velocities), with the memory each takes
+/// (qSlicerAstroSubCubeWidget). Shown when the data of a file would take a
+/// large part of the memory; the page to open data chooses a part next to
+/// the files (qSlicerAstroOpenPage).
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSubCubePage : public qSlicerAstroPage
 {
   Q_OBJECT
@@ -49,8 +50,6 @@ public:
   explicit qSlicerAstroSubCubePage(QWidget* parent = nullptr);
   ~qSlicerAstroSubCubePage() override;
 
-  /// The file and its HDU (0: the first image HDU with data); false if its
-  /// header can not be read
   /// The file and its image extension (HDU; 0: the first image HDU with
   /// data); the Extension row lists the image extensions of files with several
   Q_INVOKABLE bool setFile(const QString& fileName, int hduNumber = 0);
@@ -84,15 +83,10 @@ signals:
   void chosen(int choice);
 
 protected slots:
-  void updateSummary();
   void onWholeClicked();
   void onPartClicked();
-  void onExtensionChanged(int index);
 
 protected:
-  /// Dimensions and spectral axis of an extension in the ranges
-  bool readDescription(int hduNumber);
-
   QScopedPointer<qSlicerAstroSubCubePagePrivate> d_ptr;
 
 private:

@@ -442,17 +442,11 @@ class DatasetDrawer(qt.QFrame):
         titleRow.addStretch(1)
         openButton = qt.QPushButton("Open")
         openButton.setObjectName("OpenDataButton")
-        openButton.toolTip = "Open data: FITS cubes and images, masks, SoFiA catalogues, packages, scenes."
+        openButton.toolTip = ("Open data: FITS cubes and images (all of it, or a part: an extension and pixel and "
+                              "channel ranges), masks, SoFiA catalogues, packages, scenes.")
         openButton.setIcon(theme().icon("folder", "text"))
         openButton.connect("clicked()", showOpen)
         titleRow.addWidget(openButton)
-        openPartButton = qt.QPushButton()
-        openPartButton.setObjectName("OpenPartButton")
-        openPartButton.toolTip = ("Open part of a FITS file: choose the extension (e.g. DATA or STAT of a "
-                                  "MUSE cube) and the pixel and channel ranges; only those voxels are read.")
-        openPartButton.setIcon(theme().icon("crop", "text"))
-        openPartButton.connect("clicked()", self.openPart)
-        titleRow.addWidget(openPartButton)
         pageLayout.addLayout(titleRow)
         self.filterEdit = qt.QLineEdit()
         self.filterEdit.setObjectName("DatasetFilter")
@@ -578,33 +572,14 @@ class DatasetDrawer(qt.QFrame):
         if self.workbench.inspector is not None and self.workbench.inspector.volume is volume:
             self.workbench.inspector.contoursWidget.updateSources()
 
-    def openPart(self, path=None):
-        """Opens a part of a FITS file: the file (asked if not given), then
-        the extension and the pixel and channel ranges on a page in place of
-        the views; only those voxels are read. Returns the page (None: the
-        file has no image)."""
-        settingsKey = "AstroWorkbench/OpenPartDirectory"
-        if not path:
-            directory = qt.QSettings().value(settingsKey, "") or ""
-            path = qt.QFileDialog.getOpenFileName(
-                slicer.util.mainWindow(), "Open part of a FITS file", directory,
-                "FITS files (*.fits *.fit *.fts *.fits.gz *.fz);;All files (*)")
-            if not path:
-                return None
-            qt.QSettings().setValue(settingsKey, os.path.dirname(path))
-        # the page in place of the views (no dialog); the part is loaded when
-        # it is chosen
-        page = slicer.qSlicerAstroSubCubePage(slicer.util.mainWindow())
-        if not page.setFile(path, 0):
-            self.workbench.statusBar.showMessage(f"{os.path.basename(path)} has no image data that can be loaded.")
-            page.delete()
-            return None
-        def onChosen(choice):
-            if choice:
-                page.load()
-            page.deleteLater()
-        page.connect("chosen(int)", onChosen)
-        page.showIn(slicer.util.mainWindow())
+    def openPart(self, path):
+        """The page to open data with a FITS file chosen: its extension and
+        the pixel and channel ranges are chosen next to the files; only
+        those voxels are read. Returns the page (None: no main window)."""
+        page = showOpen()
+        if page is not None:
+            page.setDirectory(os.path.dirname(os.path.abspath(path)))
+            page.setSelectedFiles([os.path.abspath(path)])
         return page
 
     def applyFilter(self):

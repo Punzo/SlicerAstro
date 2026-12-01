@@ -24,6 +24,7 @@
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
 class qSlicerAstroOpenPagePrivate;
+class qSlicerAstroSubCubeWidget;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// Open data from the disk, a page in place of the views (no dialog): the
@@ -31,7 +32,9 @@ class qSlicerAstroOpenPagePrivate;
 /// all their names, masks, SoFiA catalogues, tar packages, compressed
 /// files, pictures) with their kind; they are loaded in the right order:
 /// the packages unpacked, then the data, the masks and the catalogues
-/// (placed on their data).
+/// (placed on their data). When one FITS data file is chosen, a panel next
+/// to the files chooses its extension and a part of it (pixel and channel
+/// ranges): only those voxels are read (qSlicerAstroSubCubeWidget).
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroOpenPage : public qSlicerAstroPage
 {
   Q_OBJECT
@@ -47,6 +50,14 @@ public:
   Q_INVOKABLE QStringList selectedFiles() const;
   /// The files of the folder shown in the list (the kinds SlicerAstro opens)
   Q_INVOKABLE QStringList listedFiles() const;
+  /// Open the chosen files (the Open button): one FITS data file as chosen
+  /// in the panel of the part (its extension, the part or the whole data),
+  /// otherwise as openFiles; the IDs of the nodes loaded
+  Q_INVOKABLE QStringList openSelection();
+  /// The panel of the part is shown (one FITS data file chosen)
+  Q_INVOKABLE bool isPartShown() const;
+  /// The extension and the part of the chosen FITS data file
+  Q_INVOKABLE qSlicerAstroSubCubeWidget* partWidget() const;
   /// Open files (see loadFiles); the IDs of the nodes loaded, the page
   /// closes when all were loaded (otherwise it says what failed)
   Q_INVOKABLE QStringList openFiles(const QStringList& paths);

@@ -19,6 +19,7 @@
 // Qt includes
 #include <QApplication>
 #include <QCheckBox>
+#include <QFrame>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -59,6 +60,7 @@
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPackagePage.h"
+#include "qSlicerAstroSubCubeWidget.h"
 #include "qSlicerAstroTheme.h"
 
 namespace
@@ -292,9 +294,17 @@ public:
   QWidget* Places{nullptr};
   QLabel* Summary{nullptr};
   QPushButton* OpenButton{nullptr};
+  QFrame* PartCard{nullptr};
+  QLabel* PartFile{nullptr};
+  qSlicerAstroSubCubeWidget* Part{nullptr};
+  QPushButton* WholeButton{nullptr};
   qSlicerAstroMessageWidget* Message{nullptr};
   QString LastMessage;
   void updatePlaces(qSlicerAstroOpenPage* page);
+  void updatePart(const QStringList& files);
+  /// The part differs from the whole data of the first extension
+  bool partChosen() const;
+  void rememberFolder(const QString& folder);
   void updateSummary();
   void updateStyle();
 };
@@ -387,13 +397,59 @@ void qSlicerAstroOpenPagePrivate::updateSummary()
       kinds << text;
       }
     }
-  this->Summary->setText(count == 0 ? qSlicerAstroOpenPage::tr("Choose files (Ctrl or Shift for several), or open "
+  this->Summary->setText(count == 0 ? qSlicerAstroOpenPage::tr("Choose files (Ctrl or Shift for several), or import "
                                                                "the whole folder.") :
                                       (count == 1 ? qSlicerAstroOpenPage::tr("1 file: %1").arg(kinds.join(", ")) :
                                                      qSlicerAstroOpenPage::tr("%1 files: %2").arg(count).arg(kinds.join(", "))));
   this->OpenButton->setEnabled(count > 0);
   this->OpenButton->setText(count > 1 ? qSlicerAstroOpenPage::tr("Open %1 files").arg(count) :
-                                        qSlicerAstroOpenPage::tr("Open"));
+                            this->partChosen() ? qSlicerAstroOpenPage::tr("Open the part") :
+                                                 qSlicerAstroOpenPage::tr("Open"));
+  this->WholeButton->setEnabled(this->Part->fileName().isEmpty() ? false : !this->Part->isWhole());
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroOpenPagePrivate::updatePart(const QStringList& files)
+{
+  // one FITS data file, not compressed as a whole (gzip, bzip2: their
+  // headers are read by decompressing them); tile-compressed files are
+  static const QRegularExpression partFile("\\.(fits|fit|fts)(\\.fz)?$|\\.fz$",
+                                           QRegularExpression::CaseInsensitiveOption);
+  const QString path = files.size() == 1 ? files.first() : QString();
+  const bool can = !path.isEmpty() && qSlicerAstroOpenPage::fileKind(path) == "data" &&
+                   partFile.match(QFileInfo(path).fileName()).hasMatch();
+  if (!can)
+    {
+    this->PartCard->hide();
+    return;
+    }
+  if (path != this->Part->fileName() || this->PartCard->isHidden())
+    {
+    const bool ok = this->Part->setFile(path, 0);
+    this->PartFile->setText(QFileInfo(path).fileName());
+    this->PartCard->setVisible(ok);
+    }
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroOpenPagePrivate::partChosen() const
+{
+  return !this->PartCard->isHidden() && !this->Part->fileName().isEmpty() &&
+         (!this->Part->isWhole() || this->Part->hduNumber() != this->Part->defaultHDUNumber());
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroOpenPagePrivate::rememberFolder(const QString& folder)
+{
+  if (!KeepChoices())
+    {
+    return;
+    }
+  // the folder among the recent ones
+  QStringList recent = QSettings().value(RecentKey).toStringList();
+  recent.removeAll(folder);
+  recent.prepend(folder);
+  QSettings().setValue(RecentKey, recent.mid(0, 4));
 }
 
 //-----------------------------------------------------------------------------
@@ -457,7 +513,48 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
   d->View->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
   d->updateStyle();
   QObject::connect(theme, &qSlicerAstroTheme::themeChanged, this, [d]() { d->updateStyle(); });
-  this->contentLayout()->addWidget(d->View, 1);
+
+  // the part of one FITS data file, next to the files
+  d->PartCard = new QFrame(this);
+  d->PartCard->setObjectName("AstroOpenPart");
+  d->PartCard->setProperty("astroRole", "card");
+  d->PartCard->setFixedWidth(310);
+  QVBoxLayout* partLayout = new QVBoxLayout(d->PartCard);
+  partLayout->setContentsMargins(16, 14, 16, 14);
+  partLayout->setSpacing(10);
+  QHBoxLayout* partHeader = new QHBoxLayout();
+  partHeader->setSpacing(10);
+  QLabel* partIcon = new QLabel(d->PartCard);
+  partIcon->setPixmap(theme->icon("crop", "accent").pixmap(18, 18));
+  partHeader->addWidget(partIcon, 0, Qt::AlignTop);
+  QVBoxLayout* partTitles = new QVBoxLayout();
+  partTitles->setSpacing(2);
+  QLabel* partTitle = new QLabel(tr("A part"), d->PartCard);
+  qSlicerAstroTheme::setLabelRole(partTitle, "section");
+  partTitles->addWidget(partTitle);
+  QLabel* partHelp = new QLabel(tr("Only these pixels and channels are read from the file."), d->PartCard);
+  partHelp->setProperty("astroRole", "label");
+  partHelp->setWordWrap(true);
+  partTitles->addWidget(partHelp);
+  partHeader->addLayout(partTitles, 1);
+  partLayout->addLayout(partHeader);
+  d->PartFile = new QLabel(d->PartCard);
+  d->PartFile->setObjectName("AstroOpenPartFile");
+  d->PartFile->setWordWrap(true);
+  partLayout->addWidget(d->PartFile);
+  d->Part = new qSlicerAstroSubCubeWidget(d->PartCard);
+  partLayout->addWidget(d->Part);
+  d->WholeButton = new QPushButton(theme->icon("cube3d", "text"), tr("The whole data"), d->PartCard);
+  d->WholeButton->setObjectName("AstroOpenPartWhole");
+  d->WholeButton->setToolTip(tr("Back to all the pixels and channels"));
+  partLayout->addWidget(d->WholeButton, 0, Qt::AlignLeft);
+  partLayout->addStretch(1);
+  d->PartCard->hide();
+  QHBoxLayout* filesLayout = new QHBoxLayout();
+  filesLayout->setSpacing(10);
+  filesLayout->addWidget(d->View, 1);
+  filesLayout->addWidget(d->PartCard);
+  this->contentLayout()->addLayout(filesLayout, 1);
   QCheckBox* showAll = new QCheckBox(tr("Show all the files"), this);
   showAll->setObjectName("AstroOpenShowAll");
   showAll->setToolTip(tr("Also the files SlicerAstro does not recognise by their name"));
@@ -474,9 +571,9 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
   d->Summary->setObjectName("AstroOpenSummary");
   d->Summary->setProperty("astroRole", "label");
   actions->addWidget(d->Summary, 1);
-  QPushButton* folder = new QPushButton(theme->icon("folder", "text"), tr("Open the folder"), this);
+  QPushButton* folder = new QPushButton(theme->icon("folder", "text"), tr("Import the folder"), this);
   folder->setObjectName("AstroOpenFolder");
-  folder->setToolTip(tr("Open all the files of the folder that SlicerAstro opens"));
+  folder->setToolTip(tr("Load all the files of the folder that SlicerAstro opens (the whole data of each)"));
   d->OpenButton = new QPushButton(theme->icon("fileData", "on-accent"), tr("Open"), this);
   d->OpenButton->setObjectName("AstroOpenButton");
   d->OpenButton->setProperty("astroRole", "primary");
@@ -503,19 +600,29 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
       {
       this->setDirectory(path);
       }
+    else if (this->selectedFiles() == QStringList(path))
+      {
+      // (with the part chosen next to it)
+      this->openSelection();
+      }
     else
       {
       this->openFiles(QStringList() << path);
       }
     });
-  QObject::connect(d->View->selectionModel(), &QItemSelectionModel::selectionChanged, this,
-                   [d]() { d->updateSummary(); });
+  QObject::connect(d->View->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this, d]()
+    {
+    d->updatePart(this->selectedFiles());
+    d->updateSummary();
+    });
+  QObject::connect(d->Part, &qSlicerAstroSubCubeWidget::changed, this, [d]() { d->updateSummary(); });
+  QObject::connect(d->WholeButton, &QPushButton::clicked, this, [d]() { d->Part->resetToWhole(); });
   QObject::connect(showAll, &QCheckBox::toggled, this, [d](bool all)
     {
     d->Files->ShowAll = all;
     d->Files->invalidate();
     });
-  QObject::connect(d->OpenButton, &QPushButton::clicked, this, [this]() { this->openFiles(this->selectedFiles()); });
+  QObject::connect(d->OpenButton, &QPushButton::clicked, this, [this]() { this->openSelection(); });
   QObject::connect(folder, &QPushButton::clicked, this, [this]() { this->openFiles(this->listedFiles()); });
 
   const QString start = QSettings().value(DirectoryKey, QDir::homePath()).toString();
@@ -586,6 +693,7 @@ void qSlicerAstroOpenPage::setDirectory(const QString& directory)
   d->FileSystem->setRootPath(path);
   d->View->setRootIndex(d->Files->mapFromSource(d->FileSystem->index(path)));
   d->PathEdit->setText(QDir::toNativeSeparators(path));
+  d->PartCard->hide();
   if (KeepChoices())
     {
     QSettings().setValue(DirectoryKey, path);
@@ -630,6 +738,7 @@ void qSlicerAstroOpenPage::setSelectedFiles(const QStringList& paths)
       }
     }
   d->View->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  d->updatePart(this->selectedFiles());
   d->updateSummary();
 }
 
@@ -773,14 +882,7 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
   QStringList packageFiles;
   const QStringList ids = loadFiles(paths, &messages, &packages, &packageFiles);
   d->LastMessage = messages.join("\n");
-  if (KeepChoices())
-    {
-    // the folder among the recent ones
-    QStringList recent = QSettings().value(RecentKey).toStringList();
-    recent.removeAll(this->directory());
-    recent.prepend(this->directory());
-    QSettings().setValue(RecentKey, recent.mid(0, 4));
-    }
+  d->rememberFolder(this->directory());
   emit this->filesOpened(ids);
   d->updatePlaces(this);
   if (askPackageFiles(packages, packageFiles, messages))
@@ -797,6 +899,62 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
     this->showProblems(messages, !ids.isEmpty());
     }
   return ids;
+}
+
+//-----------------------------------------------------------------------------
+QStringList qSlicerAstroOpenPage::openSelection()
+{
+  Q_D(qSlicerAstroOpenPage);
+  const QStringList files = this->selectedFiles();
+  if (d->PartCard->isHidden() || files.size() != 1 || files.first() != d->Part->fileName())
+    {
+    return this->openFiles(files);
+    }
+  // the FITS data file as chosen next to it: its extension, the part or the
+  // whole data (its size was shown: not asked again)
+  QStringList ids;
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  if (!app || !app->coreIOManager())
+    {
+    return ids;
+    }
+  const qSlicerIO::IOProperties properties = d->Part->loadProperties();
+  vtkNew<vtkCollection> loaded;
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  const bool ok = app->coreIOManager()->loadNodes("AstroVolumeFile", properties, loaded);
+  QApplication::restoreOverrideCursor();
+  vtkMRMLNode* node = ok ? vtkMRMLNode::SafeDownCast(loaded->GetItemAsObject(0)) : nullptr;
+  if (!node || !node->GetID())
+    {
+    this->showProblems(QStringList() << tr("%1 could not be loaded (see the error log).")
+                                          .arg(QFileInfo(files.first()).fileName()), false);
+    return ids;
+    }
+  ids << QString::fromUtf8(node->GetID());
+  if (app->applicationLogic() && app->applicationLogic()->GetSelectionNode())
+    {
+    app->applicationLogic()->GetSelectionNode()->SetActiveVolumeID(node->GetID());
+    }
+  d->LastMessage.clear();
+  d->rememberFolder(this->directory());
+  emit this->filesOpened(ids);
+  d->updatePlaces(this);
+  this->closePage();
+  return ids;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroOpenPage::isPartShown() const
+{
+  Q_D(const qSlicerAstroOpenPage);
+  return !d->PartCard->isHidden();
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroSubCubeWidget* qSlicerAstroOpenPage::partWidget() const
+{
+  Q_D(const qSlicerAstroOpenPage);
+  return d->Part;
 }
 
 //-----------------------------------------------------------------------------

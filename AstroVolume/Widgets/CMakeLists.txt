@@ -56,6 +56,8 @@ set(${KIT}_SRCS
   qSlicerAstroSegmentsTableStyler.h
   qSlicerAstroSubCubePage.cxx
   qSlicerAstroSubCubePage.h
+  qSlicerAstroSubCubeWidget.cxx
+  qSlicerAstroSubCubeWidget.h
   qSlicerAstroRenderingSection.cxx
   qSlicerAstroRenderingSection.h
   qSlicerAstroInfoSection.cxx
@@ -133,6 +135,7 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroSegmentEditor.h
   qSlicerAstroSegmentsTableStyler.h
   qSlicerAstroSubCubePage.h
+  qSlicerAstroSubCubeWidget.h
   qSlicerAstroRenderingSection.h
   qSlicerAstroInfoSection.h
   qSlicerAstroSourcesSection.h
