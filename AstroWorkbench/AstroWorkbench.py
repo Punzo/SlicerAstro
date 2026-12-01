@@ -1638,8 +1638,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(inspector.stack.currentIndex, 5)
         self.assertEqual(sorted(inspector.measureToolButtons.keys()),
                          sorted(mode for mode, *_ in inspector.MEASURE_TOOLS))
-        self.assertTrue(slicer.util.findChild(inspector.measureWidget, "createMarkupsGroupBox").isHidden())
-        self.assertTrue(slicer.util.findChild(inspector.measureWidget, "measurementsGroupBox").isHidden())
+        # (the measurements panel of the Markups module: recent 3D Slicer)
+        if inspector.measureWidget is not None:
+            self.assertTrue(slicer.util.findChild(inspector.measureWidget, "createMarkupsGroupBox").isHidden())
+            self.assertTrue(slicer.util.findChild(inspector.measureWidget, "measurementsGroupBox").isHidden())
 
         # a tool: a new markup placed in the views, the tool of the header
         # checked; placement stopped: navigation again
@@ -1687,8 +1689,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertIs(inspector.selectedMeasure(), line)
         self.assertIn("separation", inspector.measureValues.text)
-        self.assertTrue(slicer.util.findChild(inspector.measureWidget,
-                                              "measurementSettingsCollapsibleGroupBox").isVisibleTo(inspector))
+        if inspector.measureWidget is not None:
+            self.assertTrue(slicer.util.findChild(inspector.measureWidget,
+                                                  "measurementSettingsCollapsibleGroupBox").isVisibleTo(inspector))
         # both points in one channel: a velocity difference of zero in the
         # panel (not defined for Slicer: not written in the views)
         velocity = line.GetMeasurement("velocity difference")

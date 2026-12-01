@@ -439,12 +439,17 @@ class Inspector(qt.QFrame):
         self.measureValues.wordWrap = True
         self.measureValues.setTextInteractionFlags(qt.Qt.TextSelectableByMouse)
         layout.addWidget(self.measureValues)
-        self.measureWidget = slicer.qSlicerMarkupsMeasurementsWidget()
-        self.measureWidget.setObjectName("MeasureWidget")
-        self.measureWidget.createMarkupsButtonsColumns = 0
-        self.measureWidget.setMRMLScene(slicer.mrmlScene, [tool[1] for tool in self.MEASURE_TOOLS])
-        self.styleMeasureWidget()
-        layout.addWidget(self.measureWidget)
+        # (what is measured: the measurements panel of the Markups module of
+        # recent versions of 3D Slicer; without it, the tools, the list and the
+        # values)
+        self.measureWidget = None
+        if hasattr(slicer, "qSlicerMarkupsMeasurementsWidget"):
+            self.measureWidget = slicer.qSlicerMarkupsMeasurementsWidget()
+            self.measureWidget.setObjectName("MeasureWidget")
+            self.measureWidget.createMarkupsButtonsColumns = 0
+            self.measureWidget.setMRMLScene(slicer.mrmlScene, [tool[1] for tool in self.MEASURE_TOOLS])
+            self.styleMeasureWidget()
+            layout.addWidget(self.measureWidget)
         layout.addStretch(1)
         self.onMeasureSelected(None)
         theme().connect("themeChanged()", self.updateMeasureIcons)
@@ -475,8 +480,9 @@ class Inspector(qt.QFrame):
         settings.setSizePolicy(qt.QSizePolicy.Expanding, qt.QSizePolicy.Maximum)
 
     def onMeasureSelected(self, node):
-        self.measureWidget.setCurrentNode(node)
-        self.measureWidget.visible = node is not None
+        if self.measureWidget is not None:
+            self.measureWidget.setCurrentNode(node)
+            self.measureWidget.visible = node is not None
         self.updateMeasureValues(node)
 
     def updateMeasureValues(self, node):
@@ -494,6 +500,8 @@ class Inspector(qt.QFrame):
         qt.QTimer.singleShot(0, lambda: self.fillMeasureTable(dict(texts)))
 
     def fillMeasureTable(self, texts):
+        if self.measureWidget is None:
+            return
         table = self.measureWidget.findChild("QTableWidget", "measurementSettingsTableWidget")
         for row in range(table.rowCount):
             nameItem, valueItem = table.item(row, 0), table.item(row, 1)

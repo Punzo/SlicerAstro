@@ -449,7 +449,7 @@ void qSlicerAstroOpenPagePrivate::rememberFolder(const QString& folder)
   QStringList recent = QSettings().value(RecentKey).toStringList();
   recent.removeAll(folder);
   recent.prepend(folder);
-  QSettings().setValue(RecentKey, recent.mid(0, 4));
+  QSettings().setValue(RecentKey, QStringList(recent.mid(0, 4)));
 }
 
 //-----------------------------------------------------------------------------

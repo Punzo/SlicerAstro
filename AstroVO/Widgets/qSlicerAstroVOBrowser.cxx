@@ -3196,7 +3196,16 @@ void qSlicerAstroVOBrowserPrivate::updateSearchStatus()
   QLayout* layout = this->SearchStatus->layout();
   while (QLayoutItem* item = layout->takeAt(0))
     {
-    delete item->widget();
+    // deleted later: a chip clicked rebuilds the chips from its own toggled
+    // signal (Qt 5 then updates the accessibility of the deleted chip); out
+    // of the window and without its name meanwhile
+    if (QWidget* widget = item->widget())
+      {
+      widget->hide();
+      widget->setObjectName(QString());
+      widget->setParent(nullptr);
+      widget->deleteLater();
+      }
     delete item;
     }
   if (search.isEmpty())
@@ -4023,7 +4032,12 @@ void qSlicerAstroVOBrowserPrivate::sendResults()
     {"access_estsize", "kbyte", "phys.size;meta.file"},
     {"service", "", "meta.id"},
   };
-  QList<QVariantList> values(sizeof(columns) / sizeof(columns[0]));
+  // (Qt 5: no QList constructor with a size)
+  QList<QVariantList> values;
+  for (size_t column = 0; column < sizeof(columns) / sizeof(columns[0]); ++column)
+    {
+    values.append(QVariantList());
+    }
   const QList<int> ids = q->resultIds();
   for (int id : ids)
     {
