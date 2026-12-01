@@ -157,10 +157,11 @@ def samplesJSON():
     return json.dumps(samples)
 
 
-def loadSample(sampleName):
+def loadSample(sampleName, progress=None):
     """Download (once, then cached) and load a sample; a data cube or image
-    becomes the active volume. Returns the loaded node (or None)."""
-    node = AstroSampleDataLogic().downloadSample(sampleName)
+    becomes the active volume. Returns the loaded node (or None).
+    progress: see AstroSampleDataLogic.downloadSample."""
+    node = AstroSampleDataLogic().downloadSample(sampleName, progress)
     if node is not None and node.IsA("vtkMRMLAstroVolumeNode"):
         slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(node.GetID())
     return node
@@ -231,15 +232,65 @@ def registerSampleData():
         )
 
 
+def progressLogic(progress):
+    """A Sample Data logic that reports the progress of a sample with
+    progress(fraction, stage): fraction from 0 to 1 over all the files of the
+    sample, stage "download" or "load" (a file is in the cache and is being
+    verified or loaded). Reported when the percent or the stage changes."""
+    import SampleData
+
+    class ProgressLogic(SampleData.SampleDataLogic):
+        def __init__(self):
+            super().__init__()
+            self.fileNames = []
+            self.fileIndex = 0
+            self.reported = None
+
+        def report(self, fraction, stage):
+            fraction = min(max(fraction, 0.0), 1.0)
+            key = (int(fraction * 100), stage)
+            if key != self.reported:
+                self.reported = key
+                progress(fraction, stage)
+
+        def downloadFromSource(self, source, *args, **kwargs):
+            self.fileNames = list(source.fileNames)
+            return super().downloadFromSource(source, *args, **kwargs)
+
+        def downloadFile(self, uri, destFolderPath, name, checksum=None, forceDownload=False):
+            # by name: downloadFile calls itself again if the cached file is corrupted
+            self.fileIndex = self.fileNames.index(name) if name in self.fileNames else 0
+            filePath = os.path.join(destFolderPath, name)
+            cached = not forceDownload and os.path.exists(filePath) and os.stat(filePath).st_size > 0
+            self.report(self.fileIndex / max(1, len(self.fileNames)), "load" if cached else "download")
+            return super().downloadFile(uri, destFolderPath, name, checksum, forceDownload)
+
+        def reportHook(self, blocksSoFar, blockSize, totalSize):
+            super().reportHook(blocksSoFar, blockSize, totalSize)
+            fileFraction = min(1.0, blocksSoFar * blockSize / totalSize) if totalSize > 0 else 0.0
+            self.report((self.fileIndex + fileFraction) / max(1, len(self.fileNames)), "download")
+
+        def loadNode(self, *args, **kwargs):
+            # each file is loaded after its download
+            self.report((self.fileIndex + 1) / max(1, len(self.fileNames)), "load")
+            return super().loadNode(*args, **kwargs)
+
+    return ProgressLogic()
+
+
 class AstroSampleDataLogic(ScriptedLoadableModuleLogic):
     """Convenience functions kept for scripts written for older SlicerAstro versions."""
 
-    def downloadSample(self, sampleName):
+    def downloadSample(self, sampleName, progress=None):
+        """Download (once, then cached) and load a sample; returns its first
+        node. progress(fraction, stage): optional, see progressLogic."""
         import SampleData
         # Sources are registered at startupCompleted, which may not have been
         # emitted yet (e.g. when running tests): registration is idempotent.
         registerSampleData()
-        return SampleData.downloadSample(sampleName)
+        if progress is None:
+            return SampleData.downloadSample(sampleName)
+        return progressLogic(progress).downloadSample(sampleName)
 
     def downloadWEIN069(self):
         return self.downloadSample("WEIN069")
@@ -254,6 +305,8 @@ class AstroSampleDataTest(ScriptedLoadableModuleTest):
         self.test_SourcesRegistered()
         self.setUp()
         self.test_WEIN069Mask()
+        self.setUp()
+        self.test_Progress()
 
     def test_SourcesRegistered(self):
         self.delayDisplay("Checking the registration of the Astronomy sample data")
@@ -286,4 +339,21 @@ class AstroSampleDataTest(ScriptedLoadableModuleTest):
                   if node.GetAttribute("SlicerAstro.SoFiACatalog")]
         self.assertEqual(len(points), 1)
         self.assertEqual(points[0].GetNumberOfControlPoints(), 3)
+        self.delayDisplay("Test passed")
+
+    def test_Progress(self):
+        """loadSample reports its progress: fractions that grow over the files
+        of the sample, each file downloaded (or found in the cache) then loaded."""
+        for sampleName, fileCount in (("WEIN069", 1), ("Antennae_CO", 2)):
+            reports = []
+            node = loadSample(sampleName, progress=lambda fraction, stage: reports.append((fraction, stage)))
+            self.assertIsNotNone(node)
+            fractions = [fraction for fraction, _ in reports]
+            self.assertEqual(fractions, sorted(fractions), sampleName)
+            self.assertTrue(all(stage in ("download", "load") for _, stage in reports), reports)
+            # a load report at the end of each file
+            loads = [fraction for fraction, stage in reports if stage == "load" and fraction > 0]
+            for index in range(1, fileCount + 1):
+                self.assertIn(index / fileCount, loads, sampleName)
+            self.assertEqual(reports[-1], (1.0, "load"))
         self.delayDisplay("Test passed")

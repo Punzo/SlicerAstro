@@ -12,8 +12,9 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 
-  This file was originally developed by Davide Punzo, Kapteyn Astronomical Institute,
-  and was supported through the European Research Council grant nr. 291531.
+  This file was originally developed by Davide Punzo, punzodavide@hotmail.it,
+  Kapteyn Astronomical Institute, and was supported through the European
+  Research Council grant nr. 291531.
 
 ==============================================================================*/
 
@@ -75,8 +76,13 @@ public slots:
   /// The About window of SlicerAstro (versions, shortcuts, credits)
   void showAbout();
   void editApplicationSettings();
-  /// Download (once) and load a sample; returns true if it was loaded
+  /// Download (once) and load a sample, with its progress on the thumbnail;
+  /// returns true if it was loaded
   bool loadSample(const QString& name);
+  /// Progress of a sample on its thumbnail: fraction from 0 to 1 over its
+  /// files, stage "download", "load" or "failed"; an empty stage clears it. Called by
+  /// AstroSampleData while loadSample downloads and loads the sample
+  void setSampleProgress(const QString& name, double fraction, const QString& stage);
   /// Load the recent file or open the recent scene at index (0: the
   /// most recent)
   bool loadRecentFile(int index);
