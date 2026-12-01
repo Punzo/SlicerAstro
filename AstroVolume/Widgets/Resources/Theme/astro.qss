@@ -296,6 +296,35 @@ QGroupBox[astroRole="plain"]::title {
   font-weight: 700;
 }
 
+/* Measure tab of the Workbench: the placement tools (an icon over a name)
+   and the values of the selected markup */
+QToolButton[astroRole="measureTool"] {
+  background: @panel@;
+  border: 1px solid @line@;
+  border-radius: 9px;
+  padding: 8px 4px 6px 4px;
+  color: @muted@;
+  font-size: 11px;
+  font-weight: 600;
+}
+QToolButton[astroRole="measureTool"]:hover { background: @hover@; border-color: @accent@; color: @text@; }
+QToolButton[astroRole="measureTool"]:pressed { background: @accent-soft@; }
+QFrame[astroRole="measureList"] { background: @panel@; border: 1px solid @line@; border-radius: 10px; }
+QFrame[astroRole="measureRow"] { background: transparent; border: 1px solid transparent; border-radius: 8px; }
+QFrame[astroRole="measureRow"]:hover { background: @hover@; }
+QFrame[astroRole="measureRow"][selected="true"] { background: @accent-soft@; border-color: @accent@; }
+QLabel[astroRole="measureName"] { color: @text@; font-weight: 600; background: transparent; }
+QLabel[astroRole="measureValues"] { font-family: "@mono-family@"; color: @muted@; font-size: 11px; background: transparent; }
+QLabel[astroRole="measureValue"] {
+  font-family: "@mono-family@";
+  font-size: 13px;
+  color: @text@;
+  background: @panel@;
+  border: 1px solid @line@;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
 /* Colour swatches (qSlicerAstroColorPicker) */
 QToolButton[astroRole="swatch"] { background: transparent; border: 2px solid transparent; border-radius: 7px; padding: 0px; }
 QToolButton[astroRole="swatch"]:hover { border-color: @line-strong@; }
@@ -381,7 +410,7 @@ QToolButton[astroRole="toolbar"]:checked { background: @accent-soft@; color: @ac
 QToolButton[astroRole="tab"] {
   border: 1px solid transparent;
   border-radius: 7px;
-  padding: 0px 7px;
+  padding: 0px 5px;
   min-height: 28px;
   font-weight: 600;
   color: @muted@;

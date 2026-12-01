@@ -3,7 +3,7 @@
 AstroWorkbench (module **AstroWorkbench**, `Ctrl+Shift+W`) is a viewer-style
 interface of SlicerAstro: the datasets on the left, the views in the centre
 with the channel scrubber below them, and the inspector on the right (Inspect,
-Mask, Sources, Process, Model). The full guide follows with the
+Mask, Sources, Measure, Process, Model). The full guide follows with the
 documentation of the new user interface; this page describes the home page
 and where the Workbench keeps its files.
 
@@ -22,10 +22,27 @@ classic Slicer.
 
 **Open** (and files dropped on the window) loads FITS data, masks, SoFiA
 catalogues, pictures and scenes, in the right order (the data first, the
-catalogues last). Packages (tar, zip) are unpacked next to them; a page
+catalogues last). When one FITS data file is chosen, a panel next to the
+files chooses its extension (e.g. DATA or STAT of a MUSE cube) and a part of
+it (pixel and channel ranges, with the memory each takes): only those voxels
+are read. **Import the folder** loads all the files of the folder that
+SlicerAstro opens. Packages (tar, zip) are unpacked next to them; a page
 lists their files with the data ticked, and only the files chosen are
 loaded. Packages chosen in the *Add data* dialog of Slicer open the same
 page.
+
+## Measure
+
+The **Measure** tab of the inspector measures on the sky. Its tools (the same
+as the header's) place a **Distance** (angular separation and velocity
+difference), an **Angle**, **Points**, a **Path** (length and velocity range,
+with arrows along it for its direction), a **Region** (perimeter and area) or
+a **Box**. The list shows each markup with its values; a click shows them
+below with what is measured (Slicer's measurements panel of the Markups
+module), a double click moves the views to it, and the eye and the bin hide
+or delete it. Two points in one channel have a velocity difference of zero:
+shown in the panel, not written in the views. The points of the catalogues
+are in Sources.
 
 ## Scenes
 

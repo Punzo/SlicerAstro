@@ -1,13 +1,14 @@
 """Inspector of the Workbench: Inspect (facts of the active dataset),
-Process (pipeline strip of the processing steps, each step with its panel)
-and Model (3DBarolo). Sky measurements of the markups are shown by Slicer's
-markups (SlicerAstro measurements on the sky)."""
+Mask, Sources, Measure (the markups of the views and their measurements on
+the sky), Process (pipeline strip of the processing steps, each step with
+its panel) and Model (3DBarolo)."""
 
 import qt
 
 import slicer
 
 from . import Astro
+from . import Measure
 from . import Sections
 
 
@@ -189,8 +190,8 @@ class Inspector(qt.QFrame):
         self.shownPanel = None
         self.setProperty("astroRole", "inspector")
         self.setObjectName("WorkbenchInspector")
-        # the five tabs fit (Inspect, Mask, Sources, Process, Model)
-        self.setMinimumWidth(376)
+        # the six tabs fit (Inspect, Mask, Sources, Measure, Process, Model)
+        self.setMinimumWidth(432)
         self.setMaximumWidth(640)
         layout = qt.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -205,7 +206,8 @@ class Inspector(qt.QFrame):
         self.stack = qt.QStackedWidget()
         self.tabs = {}
         # the Mask (stack page 3) and Sources (4) tabs after Inspect
-        for index, name in ((0, "Inspect"), (3, "Mask"), (4, "Sources"), (1, "Process"), (2, "Model")):
+        for index, name in ((0, "Inspect"), (3, "Mask"), (4, "Sources"), (5, "Measure"), (1, "Process"),
+                            (2, "Model")):
             button = qt.QToolButton()
             button.setProperty("astroRole", "tab")
             button.setObjectName(f"InspectorTab_{name}")
@@ -218,6 +220,8 @@ class Inspector(qt.QFrame):
                            "labels; click a source to go to it.",
                 "Mask": "Mask of the dataset: its segments (sources, regions), shown or hidden, edited with the "
                         "Segment Editor (draw, erase, threshold), exported as a FITS mask.",
+                "Measure": "Measurements on the sky: distances (angular separation, velocity difference), angles, "
+                           "points, paths, regions (perimeter, area) and boxes, with their values.",
             }[name]
             button.text = name
             button.checkable = True
@@ -234,6 +238,7 @@ class Inspector(qt.QFrame):
         self.stack.addWidget(self.buildModel())
         self.stack.addWidget(self.buildMask())
         self.stack.addWidget(self.buildSources())
+        self.stack.addWidget(self.buildMeasure())
         # Inspect first: what the data are; Process opens on its first step
         self.tabs["Inspect"].checked = True
         self.stack.setCurrentIndex(0)
@@ -365,6 +370,148 @@ class Inspector(qt.QFrame):
         layout.addWidget(self.sourcesEmpty)
         layout.addStretch(1)
         return scroll
+
+    # the placement tools of the Measure tab: (Workbench tool, markups class,
+    # icon, name, tooltip)
+    MEASURE_TOOLS = (
+        ("line", "vtkMRMLMarkupsLineNode", "ruler", "Distance",
+         "Angular separation and velocity difference between two points: click the two points in a view."),
+        ("angle", "vtkMRMLMarkupsAngleNode", "angle", "Angle",
+         "Angle on the sky between three points: click the three points in a view."),
+        ("points", "vtkMRMLMarkupsFiducialNode", "point", "Points",
+         "Sky positions and velocities: click to place, several in a row (Esc or right click to stop)."),
+        ("curve", "vtkMRMLMarkupsCurveNode", "curve", "Path",
+         "Length on the sky and velocity range along a path: click its points, right click to end."),
+        ("closedCurve", "vtkMRMLMarkupsClosedCurveNode", "closedCurve", "Region",
+         "Perimeter and area on the sky of a region: click around it, right click to close it."),
+        ("roi", "vtkMRMLMarkupsROINode", "roi", "Box",
+         "A box on the sky and in velocity (e.g. to crop or mask): click its centre, then a corner."),
+    )
+
+    def buildMeasure(self):
+        """The Measure tab: Slicer's measurements panel of the Markups module
+        (the list of the markups, their values, what is measured) in the
+        theme, with the placement tools as Astro buttons; the markups of the
+        catalogues (Sources tab) are not listed."""
+        scroll, layout = self.scrollPage()
+        layout.addWidget(overline("Measure on the sky"))
+        tools = qt.QFrame()
+        tools.setObjectName("MeasureTools")
+        tools.setProperty("astroRole", "card")
+        toolsLayout = qt.QVBoxLayout(tools)
+        toolsLayout.setContentsMargins(10, 10, 10, 10)
+        toolsLayout.setSpacing(8)
+        grid = qt.QGridLayout()
+        grid.setSpacing(6)
+        self.measureToolButtons = {}
+        for index, (mode, className, icon, name, toolTip) in enumerate(self.MEASURE_TOOLS):
+            button = qt.QToolButton()
+            button.setObjectName(f"MeasureTool_{mode}")
+            button.setProperty("astroRole", "measureTool")
+            button.setProperty("astroIcon", icon)
+            button.text = name
+            button.toolTip = toolTip
+            button.setIcon(theme().icon(icon, "text"))
+            button.setIconSize(qt.QSize(20, 20))
+            button.toolButtonStyle = qt.Qt.ToolButtonTextUnderIcon
+            button.setSizePolicy(qt.QSizePolicy.Expanding, qt.QSizePolicy.Fixed)
+            button.setMinimumHeight(58)
+            button.connect("clicked()", lambda mode=mode, className=className: self.startMeasure(mode, className))
+            grid.addWidget(button, index // 3, index % 3)
+            self.measureToolButtons[mode] = button
+        toolsLayout.addLayout(grid)
+        hint = Sections.label("Choose a tool, then click in a view. Esc or a right click stops.")
+        hint.wordWrap = True
+        toolsLayout.addWidget(hint)
+        layout.addWidget(tools)
+
+        # the markups of the views, then the values of the chosen one and what
+        # is measured (Slicer's measurements panel, without its list)
+        layout.addWidget(overline("Measurements"))
+        self.measureList = Measure.MeasureList(self.onMeasureSelected, self.updateMeasureValues)
+        layout.addWidget(self.measureList)
+        # the values of the chosen markup (also a velocity difference of zero)
+        self.measureValuesTitle = overline("Values")
+        layout.addWidget(self.measureValuesTitle)
+        self.measureValues = qt.QLabel()
+        self.measureValues.setObjectName("MeasureValues")
+        self.measureValues.setProperty("astroRole", "measureValue")
+        self.measureValues.wordWrap = True
+        self.measureValues.setTextInteractionFlags(qt.Qt.TextSelectableByMouse)
+        layout.addWidget(self.measureValues)
+        self.measureWidget = slicer.qSlicerMarkupsMeasurementsWidget()
+        self.measureWidget.setObjectName("MeasureWidget")
+        self.measureWidget.createMarkupsButtonsColumns = 0
+        self.measureWidget.setMRMLScene(slicer.mrmlScene, [tool[1] for tool in self.MEASURE_TOOLS])
+        self.styleMeasureWidget()
+        layout.addWidget(self.measureWidget)
+        layout.addStretch(1)
+        self.onMeasureSelected(None)
+        theme().connect("themeChanged()", self.updateMeasureIcons)
+        return scroll
+
+    def styleMeasureWidget(self):
+        widget = self.measureWidget
+        # (its buttons, list and values: the tools, the list and the values
+        # above; its Markups module: outside the Workbench)
+        for name in ("createMarkupsGroupBox", "measurementsGroupBox", "measurementsLabel",
+                     "goToMarkupsModulePushButton"):
+            widget.findChild("QWidget", name).hide()
+        # (what is measured is inside the box of the values: taken out of it,
+        # the box hidden)
+        displayBox = widget.findChild("QWidget", "measurementDisplayGroupBox")
+        settingsBox = widget.findChild("QWidget", "measurementSettingsCollapsibleGroupBox")
+        widget.layout().addWidget(settingsBox)
+        displayBox.hide()
+        box = widget.findChild("QWidget", "measurementSettingsCollapsibleGroupBox")
+        box.title = "WHAT IS MEASURED"
+        box.setProperty("astroRole", "plain")
+        settings = widget.findChild("QWidget", "measurementSettingsTableWidget")
+        settings.setProperty("astroRole", "segments")
+        settings.verticalHeader().hide()
+        settings.showGrid = False
+        # as high as its rows
+        settings.sizeAdjustPolicy = qt.QAbstractScrollArea.AdjustToContents
+        settings.setSizePolicy(qt.QSizePolicy.Expanding, qt.QSizePolicy.Maximum)
+
+    def onMeasureSelected(self, node):
+        self.measureWidget.setCurrentNode(node)
+        self.measureWidget.visible = node is not None
+        self.updateMeasureValues(node)
+
+    def updateMeasureValues(self, node):
+        """The values of the chosen markup, one per line; in the table of
+        what is measured, a velocity difference of zero too."""
+        shown = node is not None
+        self.measureValuesTitle.visible = shown
+        self.measureValues.visible = shown
+        if not shown:
+            return
+        texts = Measure.measurementTexts(node)
+        self.measureValues.text = "\n".join(f"{name}: {value}" for name, value in texts) if texts else \
+            "No value yet: place its points in a view."
+        # (after Slicer's panel has written its values)
+        qt.QTimer.singleShot(0, lambda: self.fillMeasureTable(dict(texts)))
+
+    def fillMeasureTable(self, texts):
+        table = self.measureWidget.findChild("QTableWidget", "measurementSettingsTableWidget")
+        for row in range(table.rowCount):
+            nameItem, valueItem = table.item(row, 0), table.item(row, 1)
+            if nameItem is not None and valueItem is not None and not valueItem.text() and \
+                    nameItem.text() in texts:
+                valueItem.setText(texts[nameItem.text()])
+
+    def updateMeasureIcons(self):
+        for button in self.measureToolButtons.values():
+            button.setIcon(theme().icon(button.property("astroIcon"), "text"))
+
+    def startMeasure(self, mode, className):
+        """A new markup placed in the views: the tool of the header (checked
+        meanwhile; a new markup at the first click)."""
+        self.workbench.setInteraction(mode)
+
+    def selectedMeasure(self):
+        return self.measureList.selectedNode()
 
     def showSources(self, catalogue=None):
         """The Sources tab, with a catalogue (table node) if given."""
@@ -534,6 +681,7 @@ class Inspector(qt.QFrame):
 
     def cleanup(self):
         self.inspected = None
+        self.measureList.cleanup()
         self.infoWidget.setVolumeNode(None)
         self.displayWidget.setVolumeNode(None)
         self.contoursWidget.setVolumeNode(None)

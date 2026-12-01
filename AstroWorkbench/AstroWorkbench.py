@@ -201,6 +201,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_Sources()
         self.setUp()
+        self.test_Measure()
+        self.setUp()
         self.test_Home()
         self.setUp()
         self.test_ProductsKeepViews()
@@ -738,7 +740,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         right = mainWindow.findChild("QDockWidget", "WorkbenchInspector")
         mainWindow.resizeDocks([right], [inspector.minimumWidth], qt.Qt.Horizontal)
         self.process(20)
-        for name in ("Inspect", "Mask", "Sources", "Process", "Model"):
+        for name in ("Inspect", "Mask", "Sources", "Measure", "Process", "Model"):
             inspector.tabs[name].click()
             self.process(30)
             self.assertLessEqual(inspector.minimumSizeHint.width(), inspector.minimumWidth + 1, name)
@@ -1613,6 +1615,107 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         eye.click()
         self.assertFalse(slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(
             astroLogic.GetContoursSegmentationForVolume(cube, False), cube.GetID()))
+        self.delayDisplay("Test passed")
+
+    def test_Measure(self):
+        """The Measure tab: its tools place markups (the tool of the header
+        checked meanwhile), the list shows the markups of the views but not
+        the points of the catalogues, the values of the selected markup are
+        shown, Delete removes it (no dialog)."""
+        import AstroSampleData
+        import vtk
+
+        workbench().enter()
+        self.process()
+        logic = AstroSampleData.AstroSampleDataLogic()
+        cube = logic.downloadSample("WEIN069")
+        logic.downloadSample("WEIN069_MASK")
+        workbench().activate(cube)
+        self.process(30)
+        inspector = workbench().inspector
+        inspector.tabs["Measure"].click()
+        self.process()
+        self.assertEqual(inspector.stack.currentIndex, 5)
+        self.assertEqual(sorted(inspector.measureToolButtons.keys()),
+                         sorted(mode for mode, *_ in inspector.MEASURE_TOOLS))
+        self.assertTrue(slicer.util.findChild(inspector.measureWidget, "createMarkupsGroupBox").isHidden())
+        self.assertTrue(slicer.util.findChild(inspector.measureWidget, "measurementsGroupBox").isHidden())
+
+        # a tool: a new markup placed in the views, the tool of the header
+        # checked; placement stopped: navigation again
+        interaction = slicer.app.applicationLogic().GetInteractionNode()
+        selection = slicer.app.applicationLogic().GetSelectionNode()
+        inspector.measureToolButtons["line"].click()
+        self.process()
+        self.assertEqual(interaction.GetCurrentInteractionMode(), interaction.Place)
+        self.assertEqual(selection.GetActivePlaceNodeClassName(), "vtkMRMLMarkupsLineNode")
+        self.assertTrue(workbench().header.lineButton.checked)
+        interaction.SetCurrentInteractionMode(interaction.ViewTransform)
+        self.process()
+        self.assertTrue(workbench().header.navigateButton.checked)
+
+        # a line on the sky: listed with its values; the catalogue points not
+        # (voxels i, j in channel 41)
+        ijkToRAS = vtk.vtkMatrix4x4()
+        cube.GetIJKToRASMatrix(ijkToRAS)
+
+        def ras(i, j, k=41):
+            return ijkToRAS.MultiplyPoint([i, j, k, 1.0])[:3]
+
+        line = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsLineNode", "Separation")
+        line.AddControlPoint(ras(40, 30))
+        line.AddControlPoint(ras(70, 40))
+        measureList = inspector.measureList
+        self.assertIn(line, measureList.nodes())
+        self.waitUntil(lambda: line.GetID() in measureList.rows)
+        self.assertIn(line.GetID(), measureList.rows)
+        self.assertTrue(measureList.empty.isHidden())
+        catalogues = [node for node in slicer.util.getNodesByClass("vtkMRMLMarkupsFiducialNode")
+                      if node.GetAttribute("SlicerAstro.SoFiACatalog")]
+        self.assertGreater(len(catalogues), 0)
+        for points in catalogues:
+            self.assertNotIn(points.GetID(), measureList.rows)
+        row = measureList.rows[line.GetID()]
+        self.assertIn("'", row.valuesLabel.text)
+        # moved: its values follow
+        before = row.valuesLabel.text
+        line.SetNthControlPointPosition(1, ras(90, 40))
+        self.process()
+        self.assertNotEqual(row.valuesLabel.text, before)
+        # chosen: its values below
+        measureList.select(line)
+        self.process()
+        self.assertIs(inspector.selectedMeasure(), line)
+        self.assertIn("separation", inspector.measureValues.text)
+        self.assertTrue(slicer.util.findChild(inspector.measureWidget,
+                                              "measurementSettingsCollapsibleGroupBox").isVisibleTo(inspector))
+        # both points in one channel: a velocity difference of zero in the
+        # panel (not defined for Slicer: not written in the views)
+        velocity = line.GetMeasurement("velocity difference")
+        self.assertTrue(velocity.GetEnabled())
+        self.assertFalse(velocity.GetValueDefined())
+        self.assertIn("velocity difference: 0 km/s", inspector.measureValues.text)
+        self.assertIn("0 km/s", row.valuesLabel.text)
+        # a path: arrows along it (its direction)
+        path = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsCurveNode", "Path")
+        path.CreateDefaultDisplayNodes()
+        for i in (40, 60, 80):
+            path.AddControlPoint(ras(i, i // 2))
+        self.waitUntil(lambda: path.GetDisplayNode().GetLineDirectionVisibility())
+        self.assertTrue(path.GetDisplayNode().GetLineDirectionVisibility())
+        slicer.mrmlScene.RemoveNode(path)
+        # hidden and shown again
+        slicer.util.findChild(row, "MeasureRowVisibility").click()
+        self.assertFalse(line.GetDisplayNode().GetVisibility())
+        slicer.util.findChild(row, "MeasureRowVisibility").click()
+        self.assertTrue(line.GetDisplayNode().GetVisibility())
+
+        # Delete: removed, no dialog
+        slicer.util.findChild(row, "MeasureRowDelete").click()
+        self.waitUntil(lambda: line.GetID() not in measureList.rows)
+        self.assertIsNone(line.GetScene())
+        self.assertNotIn(line.GetID(), measureList.rows)
+        self.assertIsNone(slicer.app.activeModalWidget())
         self.delayDisplay("Test passed")
 
     def test_Sources(self):
