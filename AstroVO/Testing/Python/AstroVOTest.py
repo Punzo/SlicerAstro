@@ -1529,8 +1529,10 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         with open(peerScript, "w") as script:
             script.write(SAMP_PEER)
         environment = dict(os.environ, SAMP_HUB="std-lockurl:" + sampLib.fileUrl(lockFile))
+        peerErrors = open(os.path.join(self.directory, "peer-errors.txt"), "w")
         peer = subprocess.Popen([shutil.which("PythonSlicer") or "PythonSlicer", peerScript, receivedPath],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=peerErrors, text=True,
+                                env=environment)
 
         def peerSends(mtype, params, call=None):
             request = {"mtype": mtype, "params": params}
@@ -1545,9 +1547,20 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             with open(receivedPath) as lines:
                 return [json.loads(line) for line in lines if line.strip()]
 
+        def state(step):
+            """The step that failed and what each side did."""
+            peerErrors.flush()
+            with open(peerErrors.name) as errors:
+                errorText = errors.read()[-3000:]
+            return (f"{step}\nSlicerAstro: {sampClient.state()} {sampClient.lastError()}\n"
+                    f"peer received: {peerReceived()}\npeer exit code: {peer.poll()}\npeer errors: {errorText}\n"
+                    f"activity: {sampClient.activity()}\nhub log: {sampClient.processLog()}")
+
         try:
-            self.assertTrue(peer.stdout.readline().startswith("ready"))
-            self.assertTrue(until(lambda: [c for c in sampClient.clients() if c["name"] == "Peer"]))
+            ready = peer.stdout.readline()
+            self.assertTrue(ready.startswith("ready"), state("the peer is ready: " + ready))
+            self.assertTrue(until(lambda: [c for c in sampClient.clients() if c["name"] == "Peer"]),
+                            state("the peer is a client"))
             peerInfo = [c for c in sampClient.clients() if c["name"] == "Peer"][0]
             self.assertIn("image.load.fits", peerInfo["accepts"])
             self.assertIn("table.load.votable", peerInfo["accepts"])
@@ -1557,11 +1570,12 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             cubePath = os.path.join(self.directory, "cube.fits")
             peerSends("image.load.fits", {"url": sampLib.fileUrl(cubePath), "name": "Peer cube"}, call="cube")
             self.assertTrue(until(lambda: len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")) == 1),
-                            sampClient.processLog())
+                            state("the cube of the peer is loaded"))
             volume = slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")[0]
             self.assertEqual(volume.GetName(), "Peer cube")
             self.assertEqual(volume.GetAttribute("SlicerAstro.SAMP.SenderName"), "Peer")
-            self.assertTrue(until(lambda: {"response": "cube", "status": "samp.ok"} in peerReceived()))
+            self.assertTrue(until(lambda: {"response": "cube", "status": "samp.ok"} in peerReceived()),
+                            state("the peer is told that the cube is loaded"))
 
             # a table of sources (sexagesimal positions, one without): placed on the cube
             sources = os.path.join(self.directory, "sources.vot")
@@ -1574,7 +1588,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             peerSends("table.load.votable", {"url": sampLib.fileUrl(sources), "table-id": "peer-1",
                                              "name": "sources"}, call="table")
             self.assertTrue(until(lambda: {"response": "table", "status": "samp.ok"} in peerReceived()),
-                            str(sampClient.activity()))
+                            state("the peer is told that the table is loaded"))
             tables = [node for node in slicer.util.getNodesByClass("vtkMRMLTableNode")
                       if node.GetAttribute("SlicerAstro.SAMP.TableId") == "peer-1"]
             self.assertEqual(len(tables), 1)
@@ -1597,7 +1611,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             # the peer highlights its row 2: the point of the source C
             peerSends("table.highlight.row", {"table-id": "peer-1", "url": sampLib.fileUrl(sources), "row": "2"})
             self.assertTrue(until(lambda: points.GetNthControlPointSelected(1) and
-                                  not points.GetNthControlPointSelected(0)))
+                                  not points.GetNthControlPointSelected(0)), state("the row highlighted by the peer"))
 
             # a position: the crosshair goes there
             crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
@@ -1608,15 +1622,17 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
                 ijk = rasToIJK.MultiplyPoint(ras)
                 return abs(ijk[0] - 4.) < 0.3 and abs(ijk[1] - 5.) < 0.3
 
-            self.assertTrue(until(crosshairAtReference), str(sampClient.activity()))
+            self.assertTrue(until(crosshairAtReference), state("the crosshair at the position of the peer"))
 
             # SlicerAstro sends the cube: its file (unchanged)
             request = sampClient.sendVolume(volume, "")
             self.assertGreater(request, 0, sampClient.lastError())
-            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "image.load.fits"]))
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "image.load.fits"]),
+                            state("the peer receives the cube"))
             message = [m for m in peerReceived() if m.get("mtype") == "image.load.fits"][0]
             self.assertEqual(sampLib.localPath(message["params"]["url"]), cubePath)
-            self.assertTrue(until(lambda: sampClient.request(request).get("state") == "done"))
+            self.assertTrue(until(lambda: sampClient.request(request).get("state") == "done"),
+                            state("the cube request is done: " + str(sampClient.request(request))))
 
             # a point list: its sky positions as a VOTable
             pointList = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsFiducialNode", "Marks")
@@ -1625,7 +1641,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             pointList.AddControlPoint(ijkToRAS.MultiplyPoint([4., 5., 2., 1.])[:3], "centre")
             pointList.AddControlPoint(ijkToRAS.MultiplyPoint([6., 5., 2., 1.])[:3], "east")
             self.assertGreater(sampClient.sendPoints(pointList, peerInfo["id"]), 0, sampClient.lastError())
-            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.load.votable"]))
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.load.votable"]),
+                            state("the peer receives the point list"))
             message = [m for m in peerReceived() if m.get("mtype") == "table.load.votable"][0]
             self.assertEqual(message["params"]["table-id"], "slicerastro:" + pointList.GetID())
             sent = sampLib.readTable(sampLib.localPath(message["params"]["url"]), "table.load.votable")
@@ -1639,7 +1656,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
             # selecting a point in SlicerAstro highlights its row in the peer
             pointList.SetNthControlPointSelected(0, False)
-            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"]))
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"]),
+                            state("the peer receives the selected point"))
             message = [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"][0]
             self.assertEqual(message["params"]["row"], "1")
             self.assertEqual(message["params"]["table-id"], "slicerastro:" + pointList.GetID())
@@ -1650,14 +1668,16 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             vtkRows.InsertNextValue(0)
             slicer.vtkSlicerAstroVolumeLogic.SetSelectedSources(table, vtkRows)
             self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row" and
-                                           m["params"]["table-id"] == "peer-1"]))
+                                           m["params"]["table-id"] == "peer-1"]),
+                            state("the peer receives the selected source"))
             message = [m for m in peerReceived() if m.get("mtype") == "table.highlight.row" and
                        m["params"]["table-id"] == "peer-1"][0]
             self.assertEqual(message["params"]["row"], "0")
 
             # a position for the other applications
             self.assertGreater(sampClient.pointAt(190.7, 2.69), 0)
-            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "coord.pointAt.sky"]))
+            self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "coord.pointAt.sky"]),
+                            state("the peer receives the position"))
 
             # the panel follows
             panel = slicer.qSlicerAstroVOSampPanel()
@@ -1676,7 +1696,9 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
                 peer.wait(10)
             except Exception:
                 peer.kill()
-        self.assertTrue([m for m in peerReceived() if m.get("mtype") == "samp.hub.event.shutdown"])
+            peerErrors.close()
+        self.assertTrue([m for m in peerReceived() if m.get("mtype") == "samp.hub.event.shutdown"],
+                        str(peerReceived()))
 
     def test_Registry(self):
         """The archives of the IVOA registry in the archives page (in place of
