@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
@@ -35,8 +36,12 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+// STD includes
+#include <functional>
+
 // SlicerAstro includes
 #include <qSlicerAstroMessageWidget.h>
+#include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
 
 #include "qSlicerAstroVODatabase.h"
@@ -90,6 +95,31 @@ public:
     : QStyledItemDelegate(parent)
   {
   }
+  /// the switch of a row clicked: search the archive or not
+  std::function<void(int id, bool enabled)> Toggle;
+  static QRectF switchRect(const QRectF& row)
+  {
+    return QRectF(row.right() - 46., row.top() + 8., 34., 18.);
+  }
+  bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                   const QModelIndex& index) override
+  {
+    const int id = index.data(IdRole).toInt();
+    if (id > 0 && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick))
+      {
+      QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
+      const QRectF row = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+      if (mouse->button() == Qt::LeftButton && switchRect(row).adjusted(-4., -4., 4., 4.).contains(QPointF(mouse->pos())))
+        {
+        if (event->type() == QEvent::MouseButtonRelease && this->Toggle)
+          {
+          this->Toggle(id, index.data(Qt::UserRole + 2).toMap().value("enabled").toInt() == 0);
+          }
+        return true;
+        }
+      }
+    return QStyledItemDelegate::editorEvent(event, model, option, index);
+  }
   QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
   {
     return QSize(option.rect.width(), 56);
@@ -127,8 +157,14 @@ public:
     painter->setPen(Qt::NoPen);
     painter->setBrush(dot);
     painter->drawEllipse(dotRect);
-    // chips on the right
+    // the switch (searched or not), then the chips on the right
     double right = row.right() - 10.;
+    if (!isNew)
+      {
+      const QRectF toggle = switchRect(row);
+      qSlicerAstroSwitch::paintSwitch(painter, toggle, enabled ? 1. : 0., true);
+      right = toggle.left() - 8.;
+      }
     const QFont chip = ThemeFont("label", 10, QFont::DemiBold);
     QStringList chips;
     if (isNew)
@@ -137,10 +173,6 @@ public:
       }
     else
       {
-      if (!enabled)
-        {
-        chips << Tr("off");
-        }
       if (service.value("builtin").toInt() == 0)
         {
         chips << Tr("added");
@@ -307,7 +339,15 @@ void qSlicerAstroVOServicesPagePrivate::init()
   this->List->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   this->List->setStyleSheet("QListWidget { background: transparent; border: none; outline: 0; }");
   this->List->viewport()->setAutoFillBackground(false);
-  this->List->setItemDelegate(new ServiceDelegate(this->List));
+  ServiceDelegate* delegate = new ServiceDelegate(this->List);
+  delegate->Toggle = [this](int id, bool enabled)
+    {
+    if (this->Database)
+      {
+      this->Database->setServiceEnabled(id, enabled);
+      }
+    };
+  this->List->setItemDelegate(delegate);
   this->List->setFixedWidth(330);
   left->addWidget(this->List, 1);
   QPushButton* add = new QPushButton(qSlicerAstroTheme::instance()->icon("plus", "text"), Tr("Add a service"), q);
@@ -337,7 +377,7 @@ void qSlicerAstroVOServicesPagePrivate::init()
   this->Subtitle->setProperty("astroRole", "note");
   this->Subtitle->setWordWrap(true);
   editor->addWidget(this->Subtitle);
-  this->EnabledCheckBox = new QCheckBox(Tr("Search this archive"), this->Editor);
+  this->EnabledCheckBox = new qSlicerAstroSwitch(Tr("Search this archive"), this->Editor);
   this->EnabledCheckBox->setObjectName("AstroVOServiceEnabled");
   editor->addWidget(this->EnabledCheckBox);
 

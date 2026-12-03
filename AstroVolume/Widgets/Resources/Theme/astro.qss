@@ -381,6 +381,12 @@ QFrame[astroRole="drawer"] { background: @panel@; border: none; border-right: 1p
 QFrame[astroRole="inspector"] { background: @panel@; border: none; border-left: 1px solid @line@; }
 QFrame[astroRole="scrubber"] { background: @panel@; border: none; border-top: 1px solid @line@; }
 QFrame[astroRole="card"] { background: @raised@; border: 1px solid @line@; border-radius: 12px; }
+/* a panel of the sky search (the details of a result) */
+QFrame[astroRole="voPanel"] { background: @panel@; border: 1px solid @line@; border-radius: 14px; }
+/* the activity and SAMP pages of the sky search: cards on their own background */
+QFrame#AstroVOJobsPanel, QFrame#AstroVOSampCard { border-color: @line-strong@; }
+QProgressBar#AstroVOStorageBar { background: @hover@; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }
+QProgressBar#AstroVOStorageBar::chunk { background: @data@; border-radius: 3px; }
 QFrame[astroRole="actionCard"] { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
 QFrame[astroRole="actionCard"]:hover { background: @raised@; border-color: @line-strong@; }
 QFrame[astroRole="actionCard"]:disabled { background: transparent; }

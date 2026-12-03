@@ -1332,6 +1332,34 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         slicer.util.findChild(browser, "AstroVOServiceChip_Fixture").click()
         self.assertEqual(len(browser.resultIds()), 3)
 
+        # the tabs: one page each in the same place (results, activity,
+        # archives, SAMP); the activity and SAMP are cards
+        stack = slicer.util.findChild(browser, "AstroVOMainStack")
+        for index, name in enumerate(("AstroVOResultsTab", "AstroVOJobsButton", "AstroVOServicesButton",
+                                      "AstroVOSampButton")):
+            slicer.util.findChild(browser, name).click()
+            self.assertEqual(stack.currentIndex, index)
+        self.assertEqual(slicer.util.findChild(browser, "AstroVOJobsPanel").property("astroRole"), "card")
+        self.assertEqual(slicer.util.findChild(browser, "AstroVOSampCard").property("astroRole"), "card")
+        # (an archive searched or not from the switch of its row)
+        servicesList = slicer.util.findChild(browser, "AstroVOServicesList")
+        self.assertGreater(servicesList.count, 0)
+        browser.showArchives(False)
+        self.assertEqual(stack.currentIndex, 0)
+        # the searches under the History button
+        self.assertIsNotNone(slicer.util.findChild(browser, "AstroVOHistoryButton").menu())
+        self.assertEqual(slicer.util.findChild(browser, "AstroVOSearchesView").model().rowCount(), 1)
+        # SAMP messages: newest first, the empty note hidden
+        sampPanel = slicer.util.findChild(browser, "AstroVOSampPanel")
+        sampPanel.addActivity("TOPCAT sent a table", "received")
+        activity = slicer.util.findChild(sampPanel, "AstroVOSampActivityList")
+        self.assertEqual(activity.item(0).text(), "TOPCAT sent a table")
+        self.assertTrue(slicer.util.findChild(sampPanel, "AstroVOSampActivityEmpty").isHidden())
+        # the card of the data: its own download button (then its progress)
+        actionRole = qt.Qt.UserRole + 12
+        productsList.setCurrentRow(dataRow)
+        self.assertEqual(productsList.item(dataRow).data(actionRole), "download")
+
         browser.downloadProduct(products["#this"]["id"], True)
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
         files = database.files(result)
@@ -1380,6 +1408,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         rows = {productsList.item(row).data(qt.Qt.UserRole): row for row in range(productsList.count)}
         dataRow = rows[products["#this"]["id"]]
         self.assertGreater(productsList.item(dataRow).data(fileRole), 0)
+        # (retrieved: no download button on its card)
+        self.assertFalse(productsList.item(dataRow).data(qt.Qt.UserRole + 12))
         productsList.setCurrentRow(dataRow)
         self.assertTrue(slicer.util.findChild(browser, "AstroVOImportButton").visible)
         self.assertTrue(slicer.util.findChild(browser, "AstroVORemoveFileButton").visible)

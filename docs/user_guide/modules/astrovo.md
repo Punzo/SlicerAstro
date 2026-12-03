@@ -12,17 +12,23 @@ the home page; *Data* or *Scenes* bring the views back (and so does data
 imported from it). Outside the AstroWorkbench it is a window of its own (the
 panel of the AstroVO module, *Open the sky browser*).
 
+The search bar is on top; under it four tabs show their page in the same
+place: **Results** (with their number), **Activity** (the jobs; a badge
+while some run, red when one failed), **Archives** (the archives searched,
+and the VO folder) and **SAMP** (a dot: green when connected).
+
 ## Searching
 
 - **Object or position**: a name, resolved by
   [Sesame](https://cds.unistra.fr/cgi-bin/Sesame) (SIMBAD, NED, VizieR) and
   then by NED, or ICRS coordinates in degrees (`190.708 2.688`) or
   sexagesimal (`12:42:49.8 +02:41:16`).
-- **Radius**: the data whose field touches the circle of this radius.
+- **Within**: the data whose field touches the circle of this radius.
 - **Data**: cubes, images, spectra or all types.
 - **Spectral range**: any, the HI line at a range of velocities (cz, optical
   convention), a range of frequencies or of wavelengths.
-- **Archives**: the services searched. SlicerAstro lists CADC, CASDA, ALMA,
+- **Archives** (the tab): the services searched; the switch of each turns
+  it on or off. SlicerAstro lists CADC, CASDA, ALMA,
   ESO, the Nobeyama 45 m telescope and the ALMA FITS files of the Japanese
   Virtual Observatory (JVO), and the surveys of the CDS (on); MAST, GAVO,
   ESA JWST and ASTRON are off (slower, less often useful for line data, or,
@@ -40,11 +46,11 @@ The archives are asked in parallel (*Parallel queries* in the settings); the
 results come in as they answer. Under the title of the search each archive
 is a chip with its number of results in a badge (green; orange: nothing
 found; `+`: more than the 1000 kept), or why it failed. Click a chip to hide
-or show the results of that archive. *Stop* ends the queries of the search
-shown.
+or show the results of that archive. While the search runs *Search* becomes
+*Stop*, which ends its queries.
 
-The searches stay in the list on the left (right click: search again,
-remove).
+The searches made are under *History*, next to the title of the search
+(the menu of a row, or a right click: search again, remove).
 
 ## Results
 
@@ -59,8 +65,10 @@ A result shows its details and its **products**
 ([DataLink](https://www.ivoa.net/documents/DataLink/)): the data, previews,
 auxiliary files, packages, cutout services.
 
-- **Download** (*and import*): the product chosen, into the VO folder (and
-  into the scene). Very large data ask first: a cutout is often much
+- **Download & open**: the product chosen, into the VO folder and into the
+  scene (the menu next to it: only download). Each product card has its own
+  download button; while it downloads, the card shows its progress and a
+  button to cancel it. Very large data ask first: a cutout is often much
   smaller. A product already retrieved has a green check: the bar under the
   list then imports it, shows its folder or removes it (double click
   imports it).
@@ -125,9 +133,10 @@ service of the CDS.
 
 [SAMP](https://www.ivoa.net/documents/SAMP/) connects SlicerAstro with
 TOPCAT, Aladin, DS9, CARTA, Vaex and the other applications of the Virtual
-Observatory, through a hub. The *SAMP* button of the sky browser (and the
+Observatory, through a hub. The *SAMP* tab of the sky browser (and the
 panel of the AstroVO module) shows the connection, the applications
-connected, sending and the messages exchanged.
+connected, sending and the messages exchanged: newest first, each with its
+direction (received, sent, an error) and its time.
 
 - *Connect*: SlicerAstro connects to the hub that runs (TOPCAT and Aladin
   start one), or starts one if none runs. A hub started by SlicerAstro stops
@@ -168,9 +177,9 @@ run from a terminal:
 PYTHONPATH=AstroVO/Python python -m AstroVOLib.network
 ```
 
-## Jobs
+## Activity
 
-*Jobs* at the bottom shows the queries, products and downloads with their
+The *Activity* tab shows the queries, products and downloads with their
 progress; they can be cancelled and tried again (a download goes on from
 where it stopped when the archive allows it). A job chosen in the list shows
 its result (in its search).
@@ -179,7 +188,9 @@ its result (in its search).
 
 The searches, their results and the pictures, and the retrieved data are
 kept in the VO folder (settings of SlicerAstro, *Virtual Observatory*;
-default `<home>/SlicerAstro/VO`, next to the scenes folder). Above the
+default `<home>/SlicerAstro/VO`, next to the scenes folder). *Storage*,
+under the archives, shows the folder and the space its data take, and opens
+the folder or the settings. Above the
 maximum size the retrieved data used least recently are removed (never the
 data of the scene); the searches stay.
 

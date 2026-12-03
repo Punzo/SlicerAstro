@@ -56,13 +56,16 @@ public:
   /// Send the node chosen; the id of the request (-1: the reason is shown)
   Q_INVOKABLE int send();
 
+public slots:
+  /// A message in the list (newest first); kind: received, sent, error, info
+  void addActivity(const QString& text, const QString& kind);
+
 protected slots:
   void updateState();
   /// The nodes that can be sent (data cubes and images, tables, point lists)
   void updateNodes();
   void updateClients();
   void updateRecipients();
-  void addActivity(const QString& text, const QString& kind);
 
 protected:
   void showEvent(QShowEvent* event) override;

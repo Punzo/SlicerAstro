@@ -25,7 +25,10 @@
 #include <QLabel>
 #include <QLayout>
 #include <QListWidget>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QSignalBlocker>
 #include <QStyle>
 
@@ -42,6 +45,7 @@
 
 // AstroVolume includes
 #include <qSlicerAstroMessageWidget.h>
+#include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
 
 #include "qSlicerAstroVOSamp.h"
@@ -68,6 +72,119 @@ QLabel* Note(const QString& text, QWidget* parent)
   label->setWordWrap(true);
   return label;
 }
+
+//-----------------------------------------------------------------------------
+/// A message with SAMP: a rounded row with its direction (received: arrow in,
+/// data colour; sent: arrow out, accent; error: red; joined, left: a dot),
+/// its text on up to two lines and its time
+class ActivityDelegate : public QStyledItemDelegate
+{
+public:
+  enum Roles
+  {
+    TimeRole = Qt::UserRole + 1,
+    KindRole
+  };
+  explicit ActivityDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+  {
+  }
+  static QFont textFont()
+  {
+    QFont font = qSlicerAstroTheme::instance()->font("body");
+    font.setPixelSize(12);
+    return font;
+  }
+  static QFont timeFont()
+  {
+    QFont font = qSlicerAstroTheme::instance()->font("mono");
+    font.setPixelSize(11);
+    return font;
+  }
+  static QRectF textRect(const QRectF& row)
+  {
+    // (the time on the right: its width, the gaps around it)
+    const double timeWidth = QFontMetricsF(timeFont()).horizontalAdvance("00:00:00") + 34.;
+    return QRectF(row.left() + 44., row.top() + 8., std::max(40., row.width() - 44. - timeWidth), row.height() - 16.);
+  }
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    const QRectF text = textRect(QRectF(0., 0., std::max(200, option.rect.width()), 100.));
+    const QFontMetricsF metrics(textFont());
+    const QRectF bounds = metrics.boundingRect(QRectF(0., 0., text.width(), 1000.), Qt::TextWordWrap,
+                                               index.data(Qt::DisplayRole).toString());
+    const double height = std::min(bounds.height(), 2. * metrics.lineSpacing());
+    return QSize(option.rect.width(), static_cast<int>(std::max(40., height + 20.)));
+  }
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF row = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+    QPainterPath path;
+    path.addRoundedRect(row, 10., 10.);
+    painter->fillPath(path, theme->color("panel"));
+    painter->setPen(QPen(theme->color("line"), 1.));
+    painter->drawPath(path);
+    // the direction: a round badge
+    const QString kind = index.data(KindRole).toString();
+    QColor color = theme->color("subtle");
+    QString glyph = QString(QChar(0x2022));
+    if (kind == "received")
+      {
+      color = theme->color("data");
+      glyph = QString(QChar(0x2193));
+      }
+    else if (kind == "sent")
+      {
+      color = theme->color("accent-ink");
+      glyph = QString(QChar(0x2191));
+      }
+    else if (kind == "error")
+      {
+      color = theme->color("err");
+      glyph = "!";
+      }
+    const QRectF badge(row.left() + 10., row.center().y() - 12., 24., 24.);
+    QColor tint = color;
+    tint.setAlpha(40);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(tint);
+    painter->drawEllipse(badge);
+    QFont glyphFont = textFont();
+    glyphFont.setBold(true);
+    glyphFont.setPixelSize(13);
+    painter->setFont(glyphFont);
+    painter->setPen(color);
+    painter->drawText(badge, Qt::AlignCenter, glyph);
+    // the text (two lines at most) and the time
+    const QRectF text = textRect(row);
+    painter->setFont(textFont());
+    painter->setPen(kind == "error" ? theme->color("err") : theme->color("text"));
+    const QFontMetricsF metrics(textFont());
+    QString message = index.data(Qt::DisplayRole).toString();
+    const QRectF bounds = metrics.boundingRect(QRectF(0., 0., text.width(), 1000.), Qt::TextWordWrap, message);
+    if (bounds.height() > 2. * metrics.lineSpacing() + 1.)
+      {
+      // (the whole text in the tooltip)
+      while (message.size() > 8 &&
+             metrics.boundingRect(QRectF(0., 0., text.width(), 1000.), Qt::TextWordWrap,
+                                  message + QString(QChar(0x2026))).height() > 2. * metrics.lineSpacing() + 1.)
+        {
+        message.chop(4);
+        }
+      message += QString(QChar(0x2026));
+      }
+    painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, message);
+    painter->setFont(timeFont());
+    painter->setPen(theme->color("subtle"));
+    painter->drawText(QRectF(text.right() + 6., row.top(), row.right() - text.right() - 16., row.height()),
+                      Qt::AlignRight | Qt::AlignVCenter,
+                      index.data(TimeRole).toDateTime().toString("HH:mm:ss"));
+    painter->restore();
+  }
+};
 
 //-----------------------------------------------------------------------------
 /// The nodes of the scene, listed again when the list opens (no observer of
@@ -194,6 +311,7 @@ public:
   QCheckBox* CrosshairCheck{nullptr};
   QCheckBox* AutoConnectCheck{nullptr};
   QListWidget* ActivityList{nullptr};
+  QLabel* ActivityEmpty{nullptr};
   qSlicerAstroMessageWidget* Message{nullptr};
   Qt::Orientation Orientation{Qt::Vertical};
 };
@@ -250,7 +368,7 @@ void qSlicerAstroVOSampPanelPrivate::init()
   connectionLayout->addWidget(this->Apps);
   this->AppsNote = Note(Tr("No other application is connected to the hub yet."), connection);
   connectionLayout->addWidget(this->AppsNote);
-  this->AutoConnectCheck = new QCheckBox(Tr("Connect when a hub starts"), connection);
+  this->AutoConnectCheck = new qSlicerAstroSwitch(Tr("Connect when a hub starts"), connection);
   this->AutoConnectCheck->setObjectName("AstroVOSampAutoConnectCheck");
   this->AutoConnectCheck->setToolTip(Tr(
     "While SlicerAstro is not connected, it connects when TOPCAT, Aladin or another application starts a SAMP "
@@ -284,7 +402,7 @@ void qSlicerAstroVOSampPanelPrivate::init()
   this->SendButton->setProperty("astroRole", "primary");
   recipientRow->addWidget(this->SendButton);
   sendLayout->addLayout(recipientRow);
-  this->CrosshairCheck = new QCheckBox(Tr("Share the crosshair position"), this->SendColumn);
+  this->CrosshairCheck = new qSlicerAstroSwitch(Tr("Share the crosshair position"), this->SendColumn);
   this->CrosshairCheck->setObjectName("AstroVOSampCrosshairCheck");
   this->CrosshairCheck->setToolTip(Tr(
     "When the crosshair moves (Shift + mouse in the views), the other applications point at the same sky "
@@ -310,7 +428,18 @@ void qSlicerAstroVOSampPanelPrivate::init()
   this->ActivityList->setFocusPolicy(Qt::NoFocus);
   this->ActivityList->setMinimumHeight(90);
   this->ActivityList->setMaximumHeight(180);
+  this->ActivityList->setFrameShape(QFrame::NoFrame);
+  this->ActivityList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  this->ActivityList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  this->ActivityList->setStyleSheet("QListWidget { background: transparent; border: none; outline: 0; }");
+  this->ActivityList->viewport()->setAutoFillBackground(false);
+  this->ActivityList->setItemDelegate(new ActivityDelegate(this->ActivityList));
   activityLayout->addWidget(this->ActivityList, 1);
+  this->ActivityEmpty = Note(Tr("No message yet: what the applications send to SlicerAstro, and what it sends "
+                                "them, is listed here (newest first)."), activity);
+  this->ActivityEmpty->setObjectName("AstroVOSampActivityEmpty");
+  activityLayout->addWidget(this->ActivityEmpty);
+  this->ActivityList->setVisible(false);
   this->Columns->addWidget(activity);
 
 
@@ -333,7 +462,11 @@ void qSlicerAstroVOSampPanelPrivate::init()
   QObject::connect(this->Samp, &qSlicerAstroVOSamp::stateChanged, q, &qSlicerAstroVOSampPanel::updateState);
   QObject::connect(this->Samp, &qSlicerAstroVOSamp::clientsChanged, q, &qSlicerAstroVOSampPanel::updateClients);
   QObject::connect(this->Samp, &qSlicerAstroVOSamp::activityAdded, q, &qSlicerAstroVOSampPanel::addActivity);
-  QObject::connect(qSlicerAstroTheme::instance(), &qSlicerAstroTheme::themeChanged, q, [this]() { this->updateDot(); });
+  QObject::connect(qSlicerAstroTheme::instance(), &qSlicerAstroTheme::themeChanged, q, [this]()
+    {
+    this->updateDot();
+    this->ActivityList->viewport()->update();
+    });
 
   for (const QVariant& entry : this->Samp->activity())
     {
@@ -391,6 +524,8 @@ void qSlicerAstroVOSampPanel::setOrientation(Qt::Orientation orientation)
   d->Orientation = orientation;
   d->Columns->setDirection(orientation == Qt::Horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
   d->Columns->setSpacing(orientation == Qt::Horizontal ? 24 : 14);
+  // (side by side, in the page of SAMP: the messages as tall as the page)
+  d->ActivityList->setMaximumHeight(orientation == Qt::Horizontal ? QWIDGETSIZE_MAX : 180);
   // (side by side: as wide as each other; one under the other: their height)
   for (int index = 0; index < d->Columns->count(); ++index)
     {
@@ -605,14 +740,14 @@ void qSlicerAstroVOSampPanel::addActivity(const QString& text, const QString& ki
 void qSlicerAstroVOSampPanelPrivate::insertActivity(const QDateTime& time, const QString& text, const QString& kind)
 {
   // newest first
-  QListWidgetItem* item = new QListWidgetItem(QString("%1  %2").arg(time.toString("HH:mm:ss"), text));
+  QListWidgetItem* item = new QListWidgetItem(text);
   item->setData(Qt::UserRole, kind);
-  item->setToolTip(text);
-  if (kind == "error")
-    {
-    item->setForeground(qSlicerAstroTheme::instance()->color("err"));
-    }
+  item->setData(ActivityDelegate::TimeRole, time);
+  item->setData(ActivityDelegate::KindRole, kind);
+  item->setToolTip(QString("%1  %2").arg(time.toString("HH:mm:ss"), text));
   this->ActivityList->insertItem(0, item);
+  this->ActivityList->setVisible(true);
+  this->ActivityEmpty->setVisible(false);
   while (this->ActivityList->count() > 100)
     {
     delete this->ActivityList->takeItem(this->ActivityList->count() - 1);

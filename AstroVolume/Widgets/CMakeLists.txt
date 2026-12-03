@@ -111,6 +111,8 @@ set(${KIT}_SRCS
   qSlicerAstroThumbnails.h
   qSlicerAstroToggleCard.cxx
   qSlicerAstroToggleCard.h
+  qSlicerAstroSwitch.cxx
+  qSlicerAstroSwitch.h
   qSlicerAstroValueField.cxx
   qSlicerAstroValueField.h
   qSlicerAstroViewFrame.cxx
@@ -160,6 +162,7 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroTheme.h
   qSlicerAstroThumbnails.h
   qSlicerAstroToggleCard.h
+  qSlicerAstroSwitch.h
   qSlicerAstroValueField.h
   qSlicerAstroViewFrame.h
   )

@@ -19,6 +19,7 @@
 // Qt includes
 #include <QAbstractListModel>
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -53,6 +54,9 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QMouseEvent>
+#include <QButtonGroup>
+#include <QProgressBar>
+#include <QWidgetAction>
 #include <QFontMetricsF>
 #include <QPointer>
 #include <QProcess>
@@ -104,6 +108,8 @@
 #include <qSlicerAstroPackagePage.h>
 #include <qSlicerAstroRowMenuButton.h>
 #include <qSlicerAstroSettingsPage.h>
+#include <qSlicerAstroSegmentedButton.h>
+#include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroValueField.h>
 
@@ -481,6 +487,12 @@ const int MutedRole = Qt::UserRole + 8;
 /// a row of the products: the retrieved file (its id; products not
 /// retrieved: none)
 const int FileRole = Qt::UserRole + 9;
+/// a row of the products: the progress of its download (0-100; -1: none),
+/// what it says in short (e.g. "62 %", "connecting"), the button of its card
+/// ("download", "cancel" or none)
+const int ProgressRole = Qt::UserRole + 10;
+const int AmountRole = Qt::UserRole + 11;
+const int ActionRole = Qt::UserRole + 12;
 
 //-----------------------------------------------------------------------------
 /// The searches, newest first: a few rows, read at once (no query left open)
@@ -1328,6 +1340,36 @@ public:
     : QStyledItemDelegate(parent)
   {
   }
+  /// the button of a card clicked (ActionRole of its row)
+  std::function<void(const QModelIndex& index, const QString& action)> Action;
+  static QRectF entryRect(const QRect& rect)
+  {
+    return QRectF(rect).adjusted(1., 2., -1., -2.);
+  }
+  static QRectF actionRect(const QRectF& entry)
+  {
+    return QRectF(entry.right() - 38., entry.center().y() - 14., 28., 28.);
+  }
+  bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                   const QModelIndex& index) override
+  {
+    const QString action = index.data(ActionRole).toString();
+    if (!action.isEmpty() && (event->type() == QEvent::MouseButtonRelease ||
+                              event->type() == QEvent::MouseButtonDblClick))
+      {
+      QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton &&
+          actionRect(entryRect(option.rect)).contains(QPointF(mouse->pos())))
+        {
+        if (event->type() == QEvent::MouseButtonRelease && this->Action)
+          {
+          this->Action(index, action);
+          }
+        return true;
+        }
+      }
+    return QStyledItemDelegate::editorEvent(event, model, option, index);
+  }
   QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
   {
     return QSize(option.rect.width(), 52);
@@ -1336,9 +1378,10 @@ public:
   {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
-    const QRectF entry = QRectF(option.rect).adjusted(1., 2., -1., -2.);
+    const QRectF entry = entryRect(option.rect);
     DrawItem(painter, entry, 11., option);
     const bool muted = index.data(MutedRole).toBool();
+    const int progress = index.data(ProgressRole).isValid() ? index.data(ProgressRole).toInt() : -1;
     // icon on a rounded tile
     const QRectF tile(entry.left() + 8., entry.center().y() - 15., 30., 30.);
     QPainterPath tilePath;
@@ -1346,8 +1389,26 @@ public:
     painter->fillPath(tilePath, Token("view"));
     const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
     icon.paint(painter, tile.adjusted(6., 6., -6., -6.).toRect());
-    // format chip and size on the right
+    // the button of the card (download it, cancel its download), then the
+    // format chip and the size on the right
     double right = entry.right() - 10.;
+    const QString action = index.data(ActionRole).toString();
+    if (!action.isEmpty())
+      {
+      const QRectF button = actionRect(entry);
+      const bool cancel = action == "cancel";
+      QPainterPath buttonPath;
+      buttonPath.addRoundedRect(button, 8., 8.);
+      painter->fillPath(buttonPath, cancel ? Token("panel") : Token("accent"));
+      if (cancel)
+        {
+        painter->setPen(QPen(Token("line-strong"), 1.));
+        painter->drawPath(buttonPath);
+        }
+      qSlicerAstroTheme::instance()->icon(cancel ? "close" : "download", cancel ? "muted" : "on-accent")
+        .paint(painter, button.adjusted(6., 6., -6., -6.).toRect());
+      right = button.left() - 8.;
+      }
     const QFont mono = ThemeFont("monoSmall", 11);
     const QString size = index.data(SizeRole).toString();
     if (!size.isEmpty())
@@ -1386,9 +1447,36 @@ public:
     painter->drawText(QRectF(left, entry.top() + 7., width, 19.), Qt::AlignLeft | Qt::AlignVCenter,
                       Elided(index.data(Qt::DisplayRole).toString(), title, width));
     painter->setFont(subtitle);
-    painter->setPen(Token(muted ? "subtle" : "muted"));
-    painter->drawText(QRectF(left, entry.top() + 26., width, 17.), Qt::AlignLeft | Qt::AlignVCenter,
-                      Elided(index.data(SubtitleRole).toString(), subtitle, width));
+    if (progress >= 0)
+      {
+      // downloading: what it says, and a bar under the name
+      painter->setPen(Token("accent-ink"));
+      painter->drawText(QRectF(left, entry.top() + 24., width, 15.), Qt::AlignLeft | Qt::AlignVCenter,
+                        Elided(index.data(AmountRole).toString(), subtitle, width));
+      const QRectF track(left, entry.bottom() - 9., width, 4.);
+      QPainterPath trackPath;
+      trackPath.addRoundedRect(track, 2., 2.);
+      painter->fillPath(trackPath, Token("hover"));
+      QRectF bar = track;
+      if (progress > 0)
+        {
+        bar.setWidth(track.width() * std::min(100, progress) / 100.);
+        }
+      else
+        {
+        // no size yet: a segment
+        bar.setWidth(track.width() * 0.25);
+        }
+      QPainterPath barPath;
+      barPath.addRoundedRect(bar, 2., 2.);
+      painter->fillPath(barPath, Token("accent"));
+      }
+    else
+      {
+      painter->setPen(Token(muted ? "subtle" : "muted"));
+      painter->drawText(QRectF(left, entry.top() + 26., width, 17.), Qt::AlignLeft | Qt::AlignVCenter,
+                        Elided(index.data(SubtitleRole).toString(), subtitle, width));
+      }
     painter->restore();
   }
 };
@@ -1637,6 +1725,115 @@ void StyleItemView(QListView* view)
   view->viewport()->setAutoFillBackground(false);
 }
 
+//-----------------------------------------------------------------------------
+/// A tab of the browser (Results, Activity, Archives, SAMP): its name, then a
+/// badge (a number, e.g. of results or of jobs running; its colour a token)
+/// or a dot (e.g. SAMP connected)
+class TabButton : public QToolButton
+{
+public:
+  explicit TabButton(const QString& text, QWidget* parent)
+    : QToolButton(parent)
+  {
+    this->setText(text);
+    this->setCheckable(true);
+    this->setAutoRaise(true);
+    this->setCursor(Qt::PointingHandCursor);
+    this->setAttribute(Qt::WA_Hover, true);
+  }
+  void setBadge(const QString& badge, const QString& token = QString("muted"))
+  {
+    if (badge != this->Badge || token != this->BadgeToken)
+      {
+      this->Badge = badge;
+      this->BadgeToken = token;
+      this->updateGeometry();
+      this->update();
+      }
+  }
+  void setDot(const QString& token)
+  {
+    if (token != this->DotToken)
+      {
+      this->DotToken = token;
+      this->updateGeometry();
+      this->update();
+      }
+  }
+  QString badge() const { return this->Badge; }
+  QSize sizeHint() const override
+  {
+    const QFontMetrics metrics(this->labelFont());
+    int width = 16 + metrics.horizontalAdvance(this->text()) + 16;
+    if (!this->Badge.isEmpty())
+      {
+      width += 8 + this->badgeWidth();
+      }
+    if (!this->DotToken.isEmpty())
+      {
+      width += 8 + 8;
+      }
+    return QSize(width, 32);
+  }
+  QSize minimumSizeHint() const override { return this->sizeHint(); }
+
+protected:
+  QFont labelFont() const { return ThemeFont("body", 13, QFont::DemiBold); }
+  int badgeWidth() const
+  {
+    return std::max(18, QFontMetrics(ThemeFont("body", 11, QFont::Bold)).horizontalAdvance(this->Badge) + 10);
+  }
+  void paintEvent(QPaintEvent*) override
+  {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF frame = QRectF(this->rect()).adjusted(1., 1., -1., -1.);
+    const bool checked = this->isChecked();
+    const bool hover = this->underMouse();
+    if (checked || hover)
+      {
+      QPainterPath path;
+      path.addRoundedRect(frame, 8., 8.);
+      QColor fill = Token("accent");
+      fill.setAlpha(checked ? 40 : 0);
+      painter.fillPath(path, checked ? fill : Token("hover"));
+      }
+    if (this->hasFocus() && this->focusPolicy() != Qt::NoFocus)
+      {
+      painter.setPen(QPen(Token("accent"), 1.));
+      painter.drawRoundedRect(frame, 8., 8.);
+      }
+    double x = 16.;
+    painter.setFont(this->labelFont());
+    painter.setPen(checked ? Token("accent-ink") : hover ? Token("text") : Token("muted"));
+    const int textWidth = QFontMetrics(this->labelFont()).horizontalAdvance(this->text());
+    painter.drawText(QRectF(x, 0., textWidth + 2., this->height()), Qt::AlignLeft | Qt::AlignVCenter, this->text());
+    x += textWidth + 8.;
+    if (!this->Badge.isEmpty())
+      {
+      const QRectF pill(x, this->height() / 2. - 9., this->badgeWidth(), 18.);
+      const bool strong = this->BadgeToken != "muted";
+      QPainterPath path;
+      path.addRoundedRect(pill, 9., 9.);
+      painter.fillPath(path, strong ? Token(this->BadgeToken.toUtf8().constData()) : Token("hover"));
+      painter.setFont(ThemeFont("body", 11, QFont::Bold));
+      painter.setPen(strong ? Token("on-accent") : Token("muted"));
+      painter.drawText(pill, Qt::AlignCenter, this->Badge);
+      x += pill.width() + 8.;
+      }
+    if (!this->DotToken.isEmpty())
+      {
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(Token(this->DotToken.toUtf8().constData()));
+      painter.drawEllipse(QRectF(x, this->height() / 2. - 4., 8., 8.));
+      }
+  }
+
+  QString Badge;
+  QString BadgeToken{"muted"};
+  QString DotToken;
+};
+
 /// A picture with rounded corners (the details of a result), with a caption
 /// on it
 QPixmap RoundedPixmap(const QPixmap& pixmap, const QSize& size, double radius, qreal ratio,
@@ -1698,6 +1895,11 @@ public:
   int selectedFile() const;
   /// the rows of the products and of the retrieved files
   void fillProducts();
+  /// the download of each product on its card: progress, and the button to
+  /// download it or to cancel its download
+  void updateProductProgress();
+  /// the job downloading each product (the latest)
+  QHash<int, int> ProductJobs;
   QVariantMap sodaService(int result) const;
   /// The result is of an archive that stages its files with an account (CASDA)
   bool isStaged(const QVariantMap& result) const;
@@ -1753,10 +1955,7 @@ public:
   QWidget* SearchStatus{nullptr};
   QSet<int> HiddenServices;
   int ChipsSearch{-1};
-  /// what the jobs do (next to the Jobs button) and the number of the jobs
-  /// running (a badge on it)
-  QPushButton* ActivityButton{nullptr};
-  QLabel* JobsBadge{nullptr};
+  /// the jobs running or failed: the badge of the Activity tab
   void updateActivity();
   /// unpack a package (tar, .bz2) of a retrieved file, then import its files
   void unpackAndImport(int fileId);
@@ -1832,6 +2031,14 @@ public:
   void updateJobsSummary();
   QToolButton* JobsButton{nullptr};
   QLabel* StatusLabel{nullptr};
+  QProgressBar* StorageBar{nullptr};
+  /// the tabs: Results, Activity (JobsButton), Archives (ServicesButton), SAMP
+  QButtonGroup* TabGroup{nullptr};
+  QToolButton* ResultsTab{nullptr};
+  QToolButton* HistoryButton{nullptr};
+  /// the page of a tab (0 results, 1 activity, 2 archives, 3 SAMP)
+  void showTab(int index);
+  void updateTabs();
 };
 
 //-----------------------------------------------------------------------------
@@ -1880,29 +2087,83 @@ void qSlicerAstroVOBrowserPrivate::init()
     });
 
   QVBoxLayout* layout = new QVBoxLayout(q);
-  layout->setContentsMargins(16, 14, 16, 10);
+  layout->setContentsMargins(16, 14, 16, 14);
   layout->setSpacing(10);
   layout->addWidget(this->createSearchBar());
-  // SAMP (the button of the search bar shows it)
-  this->SampCard = new QFrame(q);
-  this->SampCard->setObjectName("AstroVOSampCard");
-  this->SampCard->setProperty("astroRole", "card");
-  QVBoxLayout* sampLayout = new QVBoxLayout(this->SampCard);
-  sampLayout->setContentsMargins(14, 10, 14, 12);
-  qSlicerAstroVOSampPanel* sampPanel = new qSlicerAstroVOSampPanel(this->SampCard);
-  sampPanel->setOrientation(Qt::Horizontal);
-  sampLayout->addWidget(sampPanel);
-  this->SampCard->setVisible(false);
-  layout->addWidget(this->SampCard);
+
+  // the tabs: the results, the activity (jobs), the archives, SAMP; one page
+  // each, in the same place
+  QFrame* tabs = new QFrame(q);
+  tabs->setObjectName("AstroVOTabs");
+  tabs->setProperty("astroRole", "segmented");
+  QHBoxLayout* tabsLayout = new QHBoxLayout(tabs);
+  tabsLayout->setContentsMargins(3, 3, 3, 3);
+  tabsLayout->setSpacing(2);
+  TabButton* resultsTab = new TabButton(Tr("Results"), tabs);
+  resultsTab->setObjectName("AstroVOResultsTab");
+  resultsTab->setToolTip(Tr("The results of the search shown, and the details of the one chosen"));
+  TabButton* activityTab = new TabButton(Tr("Activity"), tabs);
+  TabButton* archivesTab = new TabButton(Tr("Archives"), tabs);
+  TabButton* sampTab = new TabButton(Tr("SAMP"), tabs);
+  this->ResultsTab = resultsTab;
+  this->JobsButton = activityTab;
+  this->JobsButton->setObjectName("AstroVOJobsButton");
+  this->JobsButton->setToolTip(Tr("The activity: searches, products, downloads"));
+  this->ServicesButton = archivesTab;
+  this->ServicesButton->setObjectName("AstroVOServicesButton");
+  this->ServicesButton->setToolTip(Tr("The archives searched: choose them, see how they answer, test, edit and "
+                                      "add them; the VO folder"));
+  this->SampButton = sampTab;
+  this->SampButton->setObjectName("AstroVOSampButton");
+  this->SampButton->setToolTip(Tr("SAMP: TOPCAT, Aladin, DS9 and the other applications of the Virtual "
+                                  "Observatory (connection, sending data, messages)"));
+  this->TabGroup = new QButtonGroup(q);
+  this->TabGroup->setExclusive(true);
+  int tabIndex = 0;
+  for (QToolButton* tab : {static_cast<QToolButton*>(resultsTab), this->JobsButton, this->ServicesButton,
+                           this->SampButton})
+    {
+    this->TabGroup->addButton(tab, tabIndex++);
+    tabsLayout->addWidget(tab);
+    }
+  resultsTab->setChecked(true);
+  QHBoxLayout* tabsRow = new QHBoxLayout();
+  tabsRow->addWidget(tabs);
+  tabsRow->addStretch(1);
+  layout->addLayout(tabsRow);
 
   QSplitter* splitter = new QSplitter(Qt::Horizontal, q);
   splitter->setObjectName("AstroVOSplitter");
   splitter->setChildrenCollapsible(false);
 
-  // searches
-  QWidget* history = new QWidget(splitter);
+  // results: the title of the search with its history, the archives (chips),
+  // the list or the cards
+  QWidget* results = new QWidget(splitter);
+  QVBoxLayout* resultsLayout = new QVBoxLayout(results);
+  resultsLayout->setContentsMargins(0, 0, 0, 0);
+  resultsLayout->setSpacing(6);
+  QHBoxLayout* resultsHeader = new QHBoxLayout();
+  resultsHeader->setSpacing(8);
+  this->SearchTitle = new QLabel(results);
+  qSlicerAstroTheme::setLabelRole(this->SearchTitle, "section");
+  this->SearchTitle->setObjectName("AstroVOSearchTitle");
+  resultsHeader->addWidget(this->SearchTitle);
+  // the searches made: a list under the History button (search again, remove
+  // from the menu of a row)
+  this->HistoryButton = new QToolButton(results);
+  this->HistoryButton->setObjectName("AstroVOHistoryButton");
+  this->HistoryButton->setText(Tr("History"));
+  this->HistoryButton->setIcon(qSlicerAstroTheme::instance()->icon("clock", "muted"));
+  this->HistoryButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  this->HistoryButton->setPopupMode(QToolButton::InstantPopup);
+  this->HistoryButton->setAutoRaise(true);
+  this->HistoryButton->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }");
+  this->HistoryButton->setToolTip(Tr("The searches made: show one, search again, remove"));
+  QMenu* historyMenu = new QMenu(this->HistoryButton);
+  historyMenu->setObjectName("AstroVOHistoryMenu");
+  QWidget* history = new QWidget(historyMenu);
   QVBoxLayout* historyLayout = new QVBoxLayout(history);
-  historyLayout->setContentsMargins(0, 0, 0, 0);
+  historyLayout->setContentsMargins(8, 8, 8, 8);
   historyLayout->setSpacing(6);
   historyLayout->addWidget(Overline(Tr("Searches"), history));
   this->SearchesView = new QListView(history);
@@ -1913,19 +2174,15 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->SearchesView->setContextMenuPolicy(Qt::CustomContextMenu);
   // the menu of a search (right-click) also from a button on the row
   qSlicerAstroRowMenuButton::attach(this->SearchesView);
-  historyLayout->addWidget(this->SearchesView, 1);
-  history->setMinimumWidth(170);
-
-  // results
-  QWidget* results = new QWidget(splitter);
-  QVBoxLayout* resultsLayout = new QVBoxLayout(results);
-  resultsLayout->setContentsMargins(0, 0, 0, 0);
-  resultsLayout->setSpacing(6);
-  QHBoxLayout* resultsHeader = new QHBoxLayout();
-  this->SearchTitle = new QLabel(results);
-  qSlicerAstroTheme::setLabelRole(this->SearchTitle, "section");
-  this->SearchTitle->setObjectName("AstroVOSearchTitle");
-  resultsHeader->addWidget(this->SearchTitle, 1);
+  this->SearchesView->setFixedSize(340, 320);
+  historyLayout->addWidget(this->SearchesView);
+  QWidgetAction* historyAction = new QWidgetAction(historyMenu);
+  historyAction->setDefaultWidget(history);
+  historyMenu->addAction(historyAction);
+  this->HistoryButton->setMenu(historyMenu);
+  QObject::connect(this->SearchesView, &QListView::clicked, historyMenu, &QMenu::close);
+  resultsHeader->addWidget(this->HistoryButton);
+  resultsHeader->addStretch(1);
   this->ListButton = new QToolButton(results);
   this->ListButton->setObjectName("AstroVOListButton");
   this->ListButton->setIcon(qSlicerAstroTheme::instance()->icon("list", "text"));
@@ -1943,8 +2200,11 @@ void qSlicerAstroVOBrowserPrivate::init()
                                          "(e.g. TOPCAT)"));
   this->SendResultsButton->setVisible(false);
   resultsHeader->addWidget(this->SendResultsButton);
-  resultsHeader->addWidget(this->ListButton);
-  resultsHeader->addWidget(this->CardsButton);
+  qSlicerAstroSegmentedButton* views = new qSlicerAstroSegmentedButton(results);
+  views->setObjectName("AstroVOResultsViews");
+  views->layout()->addWidget(this->ListButton);
+  views->layout()->addWidget(this->CardsButton);
+  resultsHeader->addWidget(views);
   resultsLayout->addLayout(resultsHeader);
   this->SearchStatus = new QWidget(results);
   this->SearchStatus->setObjectName("AstroVOSearchStatus");
@@ -1984,75 +2244,101 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->ResultsStack->addWidget(this->ResultsCards);
   resultsLayout->addWidget(this->ResultsStack, 1);
 
-  QScrollArea* detailsArea = new QScrollArea(splitter);
+  // the details of the result chosen: a panel of its own
+  QFrame* detailsCard = new QFrame(splitter);
+  detailsCard->setObjectName("AstroVODetailsPanel");
+  detailsCard->setProperty("astroRole", "voPanel");
+  QVBoxLayout* detailsCardLayout = new QVBoxLayout(detailsCard);
+  detailsCardLayout->setContentsMargins(6, 8, 2, 8);
+  QScrollArea* detailsArea = new QScrollArea(detailsCard);
   detailsArea->setObjectName("AstroVODetailsArea");
   detailsArea->setWidgetResizable(true);
   detailsArea->setFrameShape(QFrame::NoFrame);
   detailsArea->setWidget(this->createDetails());
-  detailsArea->setMinimumWidth(320);
+  detailsCardLayout->addWidget(detailsArea);
+  detailsCard->setMinimumWidth(340);
 
-  splitter->addWidget(history);
   splitter->addWidget(results);
-  splitter->addWidget(detailsArea);
-  splitter->setStretchFactor(0, 0);
-  splitter->setStretchFactor(1, 1);
-  splitter->setStretchFactor(2, 0);
-  splitter->setSizes(QList<int>() << 220 << 700 << 360);
-  // the results, or the archives in their place (a page, not a dialog)
+  splitter->addWidget(detailsCard);
+  splitter->setStretchFactor(0, 1);
+  splitter->setStretchFactor(1, 0);
+  splitter->setSizes(QList<int>() << 860 << 400);
+
+  // the pages of the tabs
   this->MainStack = new QStackedWidget(q);
   this->MainStack->setObjectName("AstroVOMainStack");
   this->MainStack->addWidget(splitter);
-  this->ServicesPage = new qSlicerAstroVOServicesPage(this->MainStack);
+  // activity: the jobs, a card on its own background
+  this->MainStack->addWidget(this->createJobsPanel());
+  // archives, and the VO folder (storage) under them
+  QWidget* archives = new QWidget(this->MainStack);
+  archives->setObjectName("AstroVOArchivesPage");
+  QVBoxLayout* archivesLayout = new QVBoxLayout(archives);
+  archivesLayout->setContentsMargins(0, 0, 0, 0);
+  archivesLayout->setSpacing(10);
+  this->ServicesPage = new qSlicerAstroVOServicesPage(archives);
   this->ServicesPage->setDatabase(this->Database);
   this->ServicesPage->setJobManager(this->Jobs);
-  this->MainStack->addWidget(this->ServicesPage);
-  layout->addWidget(this->MainStack, 1);
-  layout->addWidget(this->createJobsPanel());
-  QObject::connect(this->ServicesButton, &QToolButton::toggled, q, [this](bool checked)
+  archivesLayout->addWidget(this->ServicesPage, 1);
+  // (the results are a tab: no button back to them)
+  if (QWidget* back = this->ServicesPage->findChild<QWidget*>("AstroVOServicesBackButton"))
     {
-    this->MainStack->setCurrentIndex(checked ? 1 : 0);
-    if (checked)
-      {
-      this->ServicesPage->refresh();
-      }
-    });
-  QObject::connect(this->ServicesPage, &qSlicerAstroVOServicesPage::closeRequested, q,
-                   [this]() { this->ServicesButton->setChecked(false); });
-
-  // status bar
-  QHBoxLayout* status = new QHBoxLayout();
-  status->setSpacing(8);
-  this->StatusLabel = Note(QString(), q);
+    back->setVisible(false);
+    }
+  QFrame* storage = new QFrame(archives);
+  storage->setObjectName("AstroVOStorageCard");
+  storage->setProperty("astroRole", "card");
+  QHBoxLayout* storageLayout = new QHBoxLayout(storage);
+  storageLayout->setContentsMargins(14, 10, 14, 10);
+  storageLayout->setSpacing(12);
+  QVBoxLayout* storageText = new QVBoxLayout();
+  storageText->setSpacing(4);
+  storageText->addWidget(Overline(Tr("Storage"), storage));
+  this->StatusLabel = Note(QString(), storage);
   this->StatusLabel->setObjectName("AstroVOStatusLabel");
   this->StatusLabel->setWordWrap(false);
   this->StatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  status->addWidget(this->StatusLabel, 1);
-  QPushButton* settings = new QPushButton(qSlicerAstroTheme::instance()->icon("settings", "text"), Tr("Settings"), q);
+  storageText->addWidget(this->StatusLabel);
+  this->StorageBar = new QProgressBar(storage);
+  this->StorageBar->setObjectName("AstroVOStorageBar");
+  this->StorageBar->setTextVisible(false);
+  this->StorageBar->setRange(0, 1000);
+  this->StorageBar->setFixedHeight(6);
+  storageText->addWidget(this->StorageBar);
+  storageLayout->addLayout(storageText, 1);
+  QPushButton* openFolder = new QPushButton(qSlicerAstroTheme::instance()->icon("folder", "text"),
+                                            Tr("Open the folder"), storage);
+  openFolder->setObjectName("AstroVOOpenFolderButton");
+  openFolder->setToolTip(Tr("Show the VO folder in the file manager"));
+  storageLayout->addWidget(openFolder);
+  QPushButton* settings = new QPushButton(qSlicerAstroTheme::instance()->icon("settings", "text"), Tr("Settings"),
+                                          storage);
   settings->setObjectName("AstroVOSettingsButton");
   settings->setToolTip(Tr("Settings of SlicerAstro: VO folder, its maximum size, parallel queries"));
-  status->addWidget(settings);
-  this->JobsButton = new QToolButton(q);
-  this->JobsButton->setObjectName("AstroVOJobsButton");
-  this->JobsButton->setCheckable(true);
-  this->JobsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  this->JobsButton->setIcon(qSlicerAstroTheme::instance()->icon("list", "text"));
-  this->JobsButton->setText(Tr("Jobs"));
-  this->JobsButton->setToolTip(Tr("Show the jobs: searches, products, downloads"));
-  // what is running, next to the button (opens the jobs)
-  this->ActivityButton = new QPushButton(q);
-  this->ActivityButton->setObjectName("AstroVOActivityButton");
-  this->ActivityButton->setProperty("astroRole", "ghost");
-  this->ActivityButton->setVisible(false);
-  QObject::connect(this->ActivityButton, &QPushButton::clicked, q, [this]() { this->JobsButton->setChecked(true); });
-  status->insertWidget(status->count() - 1, this->ActivityButton);
-  status->addWidget(this->JobsButton);
-  this->JobsBadge = new QLabel(this->JobsButton);
-  this->JobsBadge->setObjectName("AstroVOJobsBadge");
-  this->JobsBadge->setAlignment(Qt::AlignCenter);
-  this->JobsBadge->setVisible(false);
-  this->JobsBadge->setAttribute(Qt::WA_TransparentForMouseEvents);
-  this->JobsButton->installEventFilter(q);
-  layout->addLayout(status);
+  storageLayout->addWidget(settings);
+  archivesLayout->addWidget(storage);
+  QObject::connect(openFolder, &QPushButton::clicked, q, [this]()
+    {
+    if (this->Database->isOpen())
+      {
+      QDesktopServices::openUrl(QUrl::fromLocalFile(this->Database->directory()));
+      }
+    });
+  this->MainStack->addWidget(archives);
+  // SAMP: a card on its own background
+  this->SampCard = new QFrame(this->MainStack);
+  this->SampCard->setObjectName("AstroVOSampCard");
+  this->SampCard->setProperty("astroRole", "card");
+  QVBoxLayout* sampLayout = new QVBoxLayout(this->SampCard);
+  sampLayout->setContentsMargins(16, 14, 16, 14);
+  qSlicerAstroVOSampPanel* sampPanel = new qSlicerAstroVOSampPanel(this->SampCard);
+  sampPanel->setOrientation(Qt::Horizontal);
+  sampLayout->addWidget(sampPanel, 1);
+  this->MainStack->addWidget(this->SampCard);
+  layout->addWidget(this->MainStack, 1);
+  QObject::connect(this->TabGroup, &QButtonGroup::idClicked, q, [this](int id) { this->showTab(id); });
+  QObject::connect(this->ServicesPage, &qSlicerAstroVOServicesPage::closeRequested, q,
+                   [this]() { this->showTab(0); });
 
   // connections
   QObject::connect(this->SearchesView->selectionModel(), &QItemSelectionModel::currentChanged, q,
@@ -2125,7 +2411,6 @@ void qSlicerAstroVOBrowserPrivate::init()
       QSettings().setValue("SlicerAstro/VOResultsView", "cards");
       }
     });
-  QObject::connect(this->JobsButton, &QToolButton::toggled, this->JobsPanel, &QWidget::setVisible);
   QObject::connect(settings, &QPushButton::clicked, q, [this]()
     {
     Q_Q(qSlicerAstroVOBrowser);
@@ -2157,6 +2442,8 @@ void qSlicerAstroVOBrowserPrivate::init()
     this->Searches->clearRows();
     });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::searchesChanged, q, [this]() { this->SearchesTimer->start(); });
+  QObject::connect(this->Database, &qSlicerAstroVODatabase::servicesChanged, q, [this]() { this->updateTabs(); });
+  QObject::connect(this->Database, &qSlicerAstroVODatabase::opened, q, [this]() { this->updateTabs(); });
   QObject::connect(this->Database, &qSlicerAstroVODatabase::resultsChanged, q, [this](int search)
     {
     if (search == this->CurrentSearch)
@@ -2189,7 +2476,11 @@ void qSlicerAstroVOBrowserPrivate::init()
     this->updateStatusBar();
     this->updateSearchStatus();
     });
-  QObject::connect(this->Jobs, &QAbstractItemModel::dataChanged, q, [this]() { this->updateActivity(); });
+  QObject::connect(this->Jobs, &QAbstractItemModel::dataChanged, q, [this]()
+    {
+    this->updateActivity();
+    this->updateProductProgress();
+    });
   QObject::connect(this->JobsButton, &QToolButton::toggled, q, [this]() { this->updateActivity(); });
   QObject::connect(this->Jobs, &qSlicerAstroVOJobManager::packagesMissing, q,
                    [this](const QStringList& packages) { this->showPackagesMessage(packages); });
@@ -2203,10 +2494,11 @@ void qSlicerAstroVOBrowserPrivate::init()
     this->ResultsCards->viewport()->update();
     this->ResultsHeaderWidget->update();
     this->updateDetails();
+    // (the chips of the archives: their colours set when made)
+    this->updateSearchStatus();
     });
   // SAMP
   qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
-  QObject::connect(this->SampButton, &QToolButton::toggled, this->SampCard, &QWidget::setVisible);
   QObject::connect(samp, &qSlicerAstroVOSamp::stateChanged, q, [this]() { this->updateSamp(); });
   QObject::connect(samp, &qSlicerAstroVOSamp::clientsChanged, q, [this]() { this->updateSamp(); });
   QObject::connect(this->SendResultsButton, &QToolButton::clicked, q, [this]() { this->sendResults(); });
@@ -2230,7 +2522,7 @@ void qSlicerAstroVOBrowserPrivate::init()
       }
     });
   this->updateSamp();
-  this->JobsPanel->setVisible(false);
+  this->updateTabs();
   q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "list").toString());
   qSlicerAstroTheme::instance()->applyTo(q);
   q->resize(1320, 820);
@@ -2252,34 +2544,6 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   layout->setContentsMargins(14, 12, 14, 12);
   layout->setSpacing(8);
 
-  QHBoxLayout* titleRow = new QHBoxLayout();
-  QLabel* icon = new QLabel(bar);
-  icon->setPixmap(qSlicerAstroTheme::instance()->icon("module-sky-search-vo", "accent").pixmap(22, 22));
-  titleRow->addWidget(icon);
-  QLabel* title = new QLabel(Tr("Sky search"), bar);
-  qSlicerAstroTheme::setLabelRole(title, "section");
-  titleRow->addWidget(title);
-  QLabel* subtitle = Note(Tr("Data of the Virtual Observatory archives (IVOA ObsCore): cubes, images and spectra "
-                             "around an object or a position."), bar);
-  subtitle->setWordWrap(false);
-  titleRow->addWidget(subtitle, 1);
-  this->ServicesButton = new QToolButton(bar);
-  this->ServicesButton->setObjectName("AstroVOServicesButton");
-  this->ServicesButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  this->ServicesButton->setIcon(qSlicerAstroTheme::instance()->icon("dish", "text"));
-  this->ServicesButton->setText(Tr("Archives"));
-  this->ServicesButton->setToolTip(Tr("The archives searched: choose them, see how they answer, test, edit and "
-                                      "add them"));
-  this->ServicesButton->setCheckable(true);
-  this->SampButton = new QToolButton(bar);
-  this->SampButton->setObjectName("AstroVOSampButton");
-  this->SampButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  this->SampButton->setCheckable(true);
-  this->SampButton->setToolTip(Tr("SAMP: TOPCAT, Aladin, DS9 and the other applications of the Virtual "
-                                  "Observatory (connection, sending data, messages)"));
-  titleRow->addWidget(this->SampButton);
-  titleRow->addWidget(this->ServicesButton);
-  layout->addLayout(titleRow);
 
   QGridLayout* grid = new QGridLayout();
   grid->setHorizontalSpacing(10);
@@ -2288,6 +2552,8 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   this->TargetEdit->setObjectName("AstroVOTargetEdit");
   this->TargetEdit->setPlaceholderText(Tr("Object name or coordinates, e.g. NGC 4636 or 190.708 2.688"));
   this->TargetEdit->setClearButtonEnabled(true);
+  this->TargetEdit->addAction(qSlicerAstroTheme::instance()->icon("search", "subtle"), QLineEdit::LeadingPosition);
+  this->TargetEdit->setMinimumHeight(34);
   this->TargetEdit->setToolTip(Tr(
     "A name (resolved by Sesame: SIMBAD, NED, VizieR; then NED) or ICRS coordinates: degrees (190.708 2.688) or "
     "sexagesimal (12:42:49.8 +02:41:16)."));
@@ -2329,7 +2595,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   this->StopButton->setToolTip(Tr("Stop the queries of the search shown."));
   this->StopButton->setEnabled(false);
   grid->addWidget(Overline(Tr("Object or position"), bar), 0, 0);
-  grid->addWidget(Overline(Tr("Radius"), bar), 0, 1);
+  grid->addWidget(Overline(Tr("Within"), bar), 0, 1);
   grid->addWidget(Overline(Tr("Data"), bar), 0, 2);
   grid->addWidget(Overline(Tr("Spectral range"), bar), 0, 3, 1, 3);
   grid->addWidget(this->TargetEdit, 1, 0);
@@ -2339,7 +2605,8 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
   grid->addWidget(this->SpectralMinimumField, 1, 4);
   grid->addWidget(this->SpectralMaximumField, 1, 5);
   grid->addWidget(this->SearchButton, 1, 6);
-  grid->addWidget(this->StopButton, 1, 7);
+  // (Search becomes Stop while the search runs: one button)
+  this->StopButton->setVisible(false);
   grid->setColumnStretch(0, 3);
   grid->setColumnStretch(3, 1);
   layout->addLayout(grid);
@@ -2349,8 +2616,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
 
   QObject::connect(this->SpectralCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), q,
                    [this](int) { this->updateSpectralFields(); });
-  QObject::connect(this->TargetEdit, &QLineEdit::returnPressed, this->SearchButton, &QPushButton::click);
-  QObject::connect(this->SearchButton, &QPushButton::clicked, q, [this]()
+  std::function<void()> startSearch = [this]()
     {
     Q_Q(qSlicerAstroVOBrowser);
     const QString mode = this->SpectralCombo->currentData().toString();
@@ -2383,6 +2649,18 @@ QWidget* qSlicerAstroVOBrowserPrivate::createSearchBar()
       }
     q->search(this->TargetEdit->text(), this->RadiusField->value(), this->TypeCombo->currentData().toString(),
               emMinimum, emMaximum, spectral);
+    };
+  QObject::connect(this->TargetEdit, &QLineEdit::returnPressed, q, startSearch);
+  QObject::connect(this->SearchButton, &QPushButton::clicked, q, [this, startSearch]()
+    {
+    if (this->StopButton->isEnabled())
+      {
+      this->StopButton->click();
+      }
+    else
+      {
+      startSearch();
+      }
     });
   QObject::connect(this->StopButton, &QPushButton::clicked, q, [this]()
     {
@@ -2544,7 +2822,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   signInFields->addRow(userLabel, this->SignInUser);
   signInFields->addRow(passwordLabel, this->SignInPassword);
   signIn->addLayout(signInFields);
-  this->SignInRemember = new QCheckBox(Tr("Remember the password (keyring of the system)"), this->SignInForm);
+  this->SignInRemember = new qSlicerAstroSwitch(Tr("Remember the password (keyring of the system)"), this->SignInForm);
   this->SignInRemember->setObjectName("AstroVOSignInRemember");
   this->SignInRemember->setChecked(true);
   this->SignInRemember->setToolTip(Tr("Kept by the system (e.g. Keychain, Windows Credential Manager, Secret "
@@ -2612,7 +2890,24 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->ProductsTable = new QListWidget(this->Details);
   this->ProductsTable->setObjectName("AstroVOProductsList");
   StyleItemView(this->ProductsTable);
-  this->ProductsTable->setItemDelegate(new EntryDelegate(this->ProductsTable));
+  EntryDelegate* productsDelegate = new EntryDelegate(this->ProductsTable);
+  productsDelegate->Action = [this](const QModelIndex& index, const QString& action)
+    {
+    const int product = index.data(Qt::UserRole).toInt();
+    if (action == "cancel")
+      {
+      this->Jobs->cancel(this->ProductJobs.value(product, -1));
+      return;
+      }
+    // the card chosen, then its download as from the button (large data,
+    // pages of the archive)
+    this->ProductsTable->setCurrentRow(index.row());
+    if (this->DownloadButton->isEnabled())
+      {
+      this->DownloadButton->click();
+      }
+    };
+  this->ProductsTable->setItemDelegate(productsDelegate);
   this->ProductsTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   layout->addWidget(this->ProductsTable);
   // one bar for the row chosen: Download (and import) a product; Import,
@@ -2624,10 +2919,39 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->DownloadButton->setObjectName("AstroVODownloadButton");
   this->DownloadButton->setProperty("astroRole", "primary");
   this->DownloadButton->setToolTip(Tr("Download the product chosen into the VO folder."));
-  this->ImportCheckBox = new QCheckBox(Tr("and import"), this->Details);
+  // (not a child of the details: their children are shown with a result)
+  this->ImportCheckBox = new QCheckBox(Tr("and import"), q);
   this->ImportCheckBox->setObjectName("AstroVOImportCheckBox");
   this->ImportCheckBox->setToolTip(Tr("Import into the scene when downloaded"));
   this->ImportCheckBox->setChecked(QSettings().value(ImportKey, true).toBool());
+  // (chosen from the menu of the Download button: Download and open, or only
+  // download)
+  this->ImportCheckBox->setVisible(false);
+  QToolButton* downloadMenuButton = new QToolButton(this->Details);
+  downloadMenuButton->setObjectName("AstroVODownloadMenuButton");
+  downloadMenuButton->setIcon(qSlicerAstroTheme::instance()->icon("chevronDown", "text"));
+  downloadMenuButton->setPopupMode(QToolButton::InstantPopup);
+  downloadMenuButton->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }");
+  downloadMenuButton->setToolTip(Tr("Open the data when downloaded, or only download them"));
+  QMenu* downloadMenu = new QMenu(downloadMenuButton);
+  QAction* openAction = downloadMenu->addAction(Tr("Download and open"));
+  openAction->setCheckable(true);
+  QAction* onlyAction = downloadMenu->addAction(Tr("Only download (into the VO folder)"));
+  onlyAction->setCheckable(true);
+  QActionGroup* downloadGroup = new QActionGroup(downloadMenu);
+  downloadGroup->addAction(openAction);
+  downloadGroup->addAction(onlyAction);
+  openAction->setChecked(this->ImportCheckBox->isChecked());
+  onlyAction->setChecked(!this->ImportCheckBox->isChecked());
+  QObject::connect(openAction, &QAction::triggered, this->ImportCheckBox, [this]() { this->ImportCheckBox->setChecked(true); });
+  QObject::connect(onlyAction, &QAction::triggered, this->ImportCheckBox, [this]() { this->ImportCheckBox->setChecked(false); });
+  QObject::connect(this->ImportCheckBox, &QCheckBox::toggled, downloadMenu, [this, openAction, onlyAction](bool open)
+    {
+    openAction->setChecked(open);
+    onlyAction->setChecked(!open);
+    this->updateProducts();
+    });
+  downloadMenuButton->setMenu(downloadMenu);
   this->ImportButton = new QPushButton(qSlicerAstroTheme::instance()->icon("fileData", "on-accent"),
                                        Tr("Import into the scene"), this->Details);
   this->ImportButton->setObjectName("AstroVOImportButton");
@@ -2641,7 +2965,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->RemoveFileButton->setObjectName("AstroVORemoveFileButton");
   this->RemoveFileButton->setToolTip(Tr("Remove the file from the VO folder"));
   productButtons->addWidget(this->DownloadButton);
-  productButtons->addWidget(this->ImportCheckBox);
+  productButtons->addWidget(downloadMenuButton);
   productButtons->addWidget(this->ImportButton);
   this->SendSampButton = new QPushButton(qSlicerAstroTheme::instance()->icon("share", "text"), Tr("Send via SAMP"),
                                          this->Details);
@@ -2709,7 +3033,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->CutoutRadiusField->setUnit("arcmin");
   this->CutoutRadiusField->setDecimals(1);
   this->CutoutRadiusField->setRange(0.1, 600.);
-  this->CutoutSpectralCheckBox = new QCheckBox(Tr("Spectral range"), this->CutoutFrame);
+  this->CutoutSpectralCheckBox = new qSlicerAstroSwitch(Tr("Spectral range"), this->CutoutFrame);
   this->CutoutSpectralCheckBox->setObjectName("AstroVOCutoutSpectralCheckBox");
   this->CutoutMinimumField = new qSlicerAstroValueField(this->CutoutFrame);
   this->CutoutMinimumField->setObjectName("AstroVOCutoutMinimumField");
@@ -2898,14 +3222,19 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
 QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
 {
   Q_Q(qSlicerAstroVOBrowser);
-  this->JobsPanel = new QWidget(q);
+  // a card on its own background (as SAMP)
+  QFrame* card = new QFrame(q);
+  card->setProperty("astroRole", "card");
+  this->JobsPanel = card;
   this->JobsPanel->setObjectName("AstroVOJobsPanel");
   QVBoxLayout* layout = new QVBoxLayout(this->JobsPanel);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(6);
+  layout->setContentsMargins(16, 14, 16, 14);
+  layout->setSpacing(10);
   QHBoxLayout* header = new QHBoxLayout();
   header->setSpacing(8);
-  header->addWidget(Overline(Tr("Jobs"), this->JobsPanel));
+  QLabel* title = new QLabel(Tr("Activity"), this->JobsPanel);
+  qSlicerAstroTheme::setLabelRole(title, "section");
+  header->addWidget(title);
   this->JobsSummary = new QLabel(this->JobsPanel);
   this->JobsSummary->setObjectName("AstroVOJobsSummary");
   this->JobsSummary->setProperty("astroRole", "note");
@@ -2944,8 +3273,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
       }
     };
   this->JobsView->setItemDelegate(delegate);
-  this->JobsView->setFixedHeight(4 * 54 + 6);
-  layout->addWidget(this->JobsView);
+  layout->addWidget(this->JobsView, 1);
   QObject::connect(this->Jobs, &QAbstractItemModel::rowsInserted, this->JobsView, &QListView::scrollToBottom);
   // a job chosen: its result shown (in its search), in the list and the cards
   QObject::connect(this->JobsView->selectionModel(), &QItemSelectionModel::currentChanged, q,
@@ -3042,21 +3370,24 @@ void qSlicerAstroVOBrowserPrivate::updateStatusBar()
     }
   else
     {
-    this->StatusLabel->setText(Tr("VO folder %1 · retrieved data %2 of %3")
+    this->StatusLabel->setText(Tr("VO folder %1 · %2 of %3 retrieved")
                                  .arg(QDir::toNativeSeparators(this->Database->directory()),
                                       SizeText(static_cast<double>(this->Database->filesSize())).isEmpty() ?
                                         QString("0 kB") :
                                         SizeText(static_cast<double>(this->Database->filesSize())),
                                       SizeText(qSlicerAstroSettingsPage::voMaximumGigabytes() * 1.e9)));
     }
+  const double maximum = qSlicerAstroSettingsPage::voMaximumGigabytes() * 1.e9;
+  const double used = this->Database->isOpen() ? static_cast<double>(this->Database->filesSize()) : 0.;
+  this->StorageBar->setValue(maximum > 0. ? static_cast<int>(std::min(1000., 1000. * used / maximum)) : 0);
   this->updateActivity();
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::updateActivity()
 {
-  // the jobs running (a badge on the button, accent) or failed (red), and
-  // what they do next to it
+  // the jobs running (a badge on the Activity tab, accent) or failed (red,
+  // until the activity is shown); what the busiest one does in its tooltip
   int running = 0;
   int failed = 0;
   int best = -1;
@@ -3080,50 +3411,75 @@ void qSlicerAstroVOBrowserPrivate::updateActivity()
       failed++;
       }
     }
-  this->JobsButton->setText(Tr("Jobs"));
-  const bool badge = running > 0 || (failed > 0 && !this->JobsButton->isChecked());
-  this->JobsBadge->setVisible(badge);
-  if (badge)
+  TabButton* tab = static_cast<TabButton*>(this->JobsButton);
+  if (running > 0)
     {
-    const QColor background = running > 0 ? Token("accent") : Token("err");
-    this->JobsBadge->setText(running > 0 ? QString::number(running) : QString("!"));
-    this->JobsBadge->setStyleSheet(QString("QLabel { background: %1; color: %2; border-radius: 8px; "
-                                           "font-size: 10px; font-weight: 700; padding: 0 4px; }")
-                                     .arg(background.name(), Token("bg").name()));
-    this->JobsBadge->adjustSize();
-    this->JobsBadge->resize(std::max(16, this->JobsBadge->width()), 16);
-    this->JobsBadge->move(this->JobsButton->width() - this->JobsBadge->width() - 2, 1);
-    this->JobsBadge->raise();
-    this->JobsButton->setToolTip(running > 0 ? Tr("%1 job(s) running: show them").arg(running) :
-                                               Tr("%1 job(s) failed: show them").arg(failed));
+    tab->setBadge(QString::number(running), "accent");
+    }
+  else if (failed > 0 && !this->JobsButton->isChecked())
+    {
+    tab->setBadge("!", "err");
     }
   else
     {
-    this->JobsButton->setToolTip(Tr("Show the jobs: searches, products, downloads"));
+    tab->setBadge(QString());
     }
+  QString tip = Tr("The activity: searches, products, downloads");
   if (best >= 0)
     {
     const QModelIndex index = this->Jobs->index(best, 0);
-    QString text = index.data(Qt::DisplayRole).toString();
+    tip = index.data(Qt::DisplayRole).toString();
     const QString message = this->Jobs->index(best, qSlicerAstroVOJobManager::MessageColumn).data().toString();
     if (bestProgress > 0)
       {
-      text += QString(" · %1 %").arg(bestProgress);
+      tip += QString(" · %1 %").arg(bestProgress);
       }
     else if (!message.isEmpty())
       {
-      text += " · " + message;
+      tip += " · " + message;
       }
     if (running > 1)
       {
-      text += " " + Tr("(+%1)").arg(running - 1);
+      tip += " " + Tr("(+%1)").arg(running - 1);
       }
-    const QFontMetrics metrics(this->ActivityButton->font());
-    this->ActivityButton->setText(metrics.elidedText(text, Qt::ElideMiddle, 420));
-    this->ActivityButton->setToolTip(text);
-    this->ActivityButton->setIcon(qSlicerAstroTheme::instance()->icon("download", "accent"));
     }
-  this->ActivityButton->setVisible(best >= 0);
+  else if (failed > 0)
+    {
+    tip = Tr("%1 job(s) failed: show them").arg(failed);
+    }
+  this->JobsButton->setToolTip(tip);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::showTab(int index)
+{
+  QAbstractButton* button = this->TabGroup->button(index);
+  if (button && !button->isChecked())
+    {
+    button->setChecked(true);
+    }
+  this->MainStack->setCurrentIndex(index);
+  if (index == 2)
+    {
+    this->ServicesPage->refresh();
+    }
+  this->updateActivity();
+  this->updateTabs();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::updateTabs()
+{
+  // the number of results of the search shown, of the archives searched
+  const int results = this->CurrentSearch > 0 ? this->Database->resultCount(this->CurrentSearch) : 0;
+  static_cast<TabButton*>(this->ResultsTab)->setBadge(results > 0 ? QString::number(results) : QString());
+  int enabled = 0;
+  const QVariantList services = this->Database->isOpen() ? this->Database->services() : QVariantList();
+  for (const QVariant& service : services)
+    {
+    enabled += service.toMap().value("enabled").toBool() ? 1 : 0;
+    }
+  static_cast<TabButton*>(this->ServicesButton)->setBadge(enabled > 0 ? QString::number(enabled) : QString());
 }
 
 //-----------------------------------------------------------------------------
@@ -3173,6 +3529,7 @@ void qSlicerAstroVOBrowserPrivate::refreshResults()
   this->SendResultsButton->setEnabled(
     this->Results->rowCount() > 0 && !qSlicerAstroVOSamp::instance()->clientsAccepting("table.load.votable").isEmpty());
   this->updateSearchStatus();
+  this->updateTabs();
 }
 
 //-----------------------------------------------------------------------------
@@ -3182,6 +3539,11 @@ void qSlicerAstroVOBrowserPrivate::updateSearchStatus()
   const QVariantMap search = this->Database->search(this->CurrentSearch);
   const bool running = search.value("status").toString() == "running" && !this->SearchJobs.value(this->CurrentSearch).isEmpty();
   this->StopButton->setEnabled(running);
+  this->SearchButton->setText(running ? Tr("Stop") : Tr("Search"));
+  this->SearchButton->setIcon(qSlicerAstroTheme::instance()->icon(running ? "stop" : "search", "on-accent"));
+  this->SearchButton->setToolTip(running ? Tr("Stop the queries of the search shown.") :
+                                           Tr("Search the archives (in parallel; the results come in as they "
+                                              "answer)."));
   if (this->ChipsSearch != this->CurrentSearch)
     {
     // another search: all its archives shown
@@ -3708,6 +4070,7 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
     this->DetailsMessage->showMessage("warning", result.value("products_message").toString());
     }
   this->fillProducts();
+  this->updateProductProgress();
   const QVariantList products = this->Database->products(this->CurrentResult);
   if (products.isEmpty() && !(status == "failed" && this->isStaged(result) &&
                               this->accountParameters(result.value("service_id").toInt()).isEmpty()))
@@ -3865,6 +4228,60 @@ int qSlicerAstroVOBrowserPrivate::selectedProduct() const
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::updateProductProgress()
+{
+  const QVariantMap result = this->Database->result(this->CurrentResult);
+  // (staged and survey data: the whole result, from the buttons below)
+  const bool perProduct = !result.isEmpty() && !this->isStaged(result) && !this->isSurvey(result);
+  for (int row = 0; row < this->ProductsTable->count(); ++row)
+    {
+    QListWidgetItem* item = this->ProductsTable->item(row);
+    const int productId = item->data(Qt::UserRole).toInt();
+    int progress = -1;
+    QString amount;
+    QString action;
+    if (productId > 0 && perProduct)
+      {
+      const QVariantMap job = this->Jobs->job(this->ProductJobs.value(productId, -1));
+      const QString state = job.value("state").toString();
+      if (state == "running" || state == "queued")
+        {
+        progress = std::max(0, job.value("progress").toInt());
+        amount = state == "queued" ? Tr("waiting") : Tr("downloading");
+        const QString message = job.value("message").toString();
+        if (job.value("progress").toInt() > 0)
+          {
+          amount = QString("%1 %").arg(job.value("progress").toInt());
+          }
+        if (!message.isEmpty())
+          {
+          amount += QString("  ·  ") + message;
+          }
+        action = "cancel";
+        }
+      else if (item->data(FileRole).toInt() <= 0)
+        {
+        const QVariantMap product = this->Database->product(productId);
+        const bool page = product.value("content_type").toString().toLower().startsWith("text/html");
+        if (!page && !product.value("access_url").toString().isEmpty() &&
+            product.value("service_def").toString().isEmpty() && product.value("error_message").toString().isEmpty())
+          {
+          action = "download";
+          }
+        }
+      }
+    if (item->data(ProgressRole).toInt() != progress || item->data(AmountRole).toString() != amount ||
+        item->data(ActionRole).toString() != action || !item->data(ProgressRole).isValid())
+      {
+      const QSignalBlocker blocker(this->ProductsTable);
+      item->setData(ProgressRole, progress);
+      item->setData(AmountRole, amount);
+      item->setData(ActionRole, action);
+      }
+    }
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::updateProducts()
 {
   const QVariantMap sampItem = this->sampItem();
@@ -3882,7 +4299,10 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
   this->FolderButton->setVisible(retrieved);
   this->RemoveFileButton->setVisible(retrieved);
   this->DownloadButton->setVisible(!retrieved);
-  this->ImportCheckBox->setVisible(!retrieved);
+  if (QToolButton* menu = this->Details->findChild<QToolButton*>("AstroVODownloadMenuButton"))
+    {
+    menu->setVisible(!retrieved);
+    }
   if (retrieved)
     {
     const QString path = this->Database->file(this->selectedFile()).value("absolute_path").toString();
@@ -3907,9 +4327,9 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
     }
   const QVariantMap product = this->Database->product(this->selectedProduct());
   const bool page = product.value("content_type").toString().toLower().startsWith("text/html");
-  this->DownloadButton->setText(page ? Tr("Open in the web browser") : Tr("Download"));
+  this->DownloadButton->setText(page ? Tr("Open in the web browser") :
+                                       this->ImportCheckBox->isChecked() ? Tr("Download && open") : Tr("Download"));
   this->DownloadButton->setIcon(qSlicerAstroTheme::instance()->icon(page ? "link" : "download", "on-accent"));
-  this->ImportCheckBox->setVisible(!page);
   if (page)
     {
     // a page of the archive about the data (e.g. Subaru at CADC: the data
@@ -3938,8 +4358,12 @@ void qSlicerAstroVOBrowserPrivate::updateSamp()
   qSlicerAstroVOSamp* samp = qSlicerAstroVOSamp::instance();
   const bool connected = samp->isConnected();
   const int clients = samp->clients().size();
-  this->SampButton->setText(connected ? Tr("SAMP · %1").arg(clients) : Tr("SAMP"));
-  this->SampButton->setIcon(qSlicerAstroTheme::instance()->icon("share", connected ? "ok" : "text"));
+  TabButton* sampTab = static_cast<TabButton*>(this->SampButton);
+  sampTab->setBadge(connected && clients > 0 ? QString::number(clients) : QString());
+  sampTab->setDot(connected ? "ok" : "subtle");
+  this->SampButton->setToolTip(connected ? Tr("SAMP: connected, %1 other application(s)").arg(clients) :
+                                           Tr("SAMP: not connected (TOPCAT, Aladin, DS9 and the other "
+                                              "applications of the Virtual Observatory)"));
   this->SendResultsButton->setVisible(connected);
   this->SendResultsButton->setEnabled(!samp->clientsAccepting("table.load.votable").isEmpty() &&
                                       this->Results->rowCount() > 0);
@@ -4249,6 +4673,7 @@ void qSlicerAstroVOBrowserPrivate::updateFiles()
 {
   // the retrieved files are rows of the products (a green check)
   this->fillProducts();
+  this->updateProductProgress();
   this->updateProducts();
   this->updateCutout();
 }
@@ -4594,7 +5019,7 @@ int qSlicerAstroVOBrowser::search(const QString& target, double radiusArcmin, co
   Q_D(qSlicerAstroVOBrowser);
   d->SearchMessage->clearMessage();
   // the results of the search, not the archives
-  d->ServicesButton->setChecked(false);
+  d->showTab(0);
   if (target.trimmed().isEmpty())
     {
     d->SearchMessage->showMessage("warning", tr("Type a name (e.g. NGC 4636) or coordinates (e.g. 190.708 2.688)."));
@@ -4788,7 +5213,7 @@ int qSlicerAstroVOBrowser::downloadProduct(int productId, bool import)
   const QString folder = QDir(d->Database->dataDirectory()).absoluteFilePath(SafeName(result.value("service").toString()));
   const QString path = UniquePath(QDir(folder).absoluteFilePath(name));
   const QString title = tr("Download %1").arg(QFileInfo(path).fileName());
-  return d->track(d->Jobs->download(
+  const int job = d->track(d->Jobs->download(
     url, path, title,
     [d, resultId, productId, import](const QVariantMap& download)
     {
@@ -4801,6 +5226,13 @@ int qSlicerAstroVOBrowser::downloadProduct(int productId, bool import)
         d->DetailsMessage->showMessage("error", message);
         }
     }), resultId);
+  if (job > 0)
+    {
+    // its progress on its card
+    d->ProductJobs.insert(productId, job);
+    d->updateProductProgress();
+    }
+  return job;
 }
 
 //-----------------------------------------------------------------------------
@@ -5393,7 +5825,7 @@ void qSlicerAstroVOBrowser::setOverlayTarget(QWidget* target)
 void qSlicerAstroVOBrowser::showArchives(bool show)
 {
   Q_D(qSlicerAstroVOBrowser);
-  d->ServicesButton->setChecked(show);
+  d->showTab(show ? 2 : 0);
 }
 
 //-----------------------------------------------------------------------------
@@ -5417,10 +5849,6 @@ bool qSlicerAstroVOBrowser::eventFilter(QObject* watched, QEvent* event)
   if (watched == d->OverlayTarget && event->type() == QEvent::Resize)
     {
     this->setGeometry(d->OverlayTarget->rect());
-    }
-  if (watched == d->JobsButton && event->type() == QEvent::Resize && d->JobsBadge)
-    {
-    d->JobsBadge->move(d->JobsButton->width() - d->JobsBadge->width() - 2, 1);
     }
   return this->QWidget::eventFilter(watched, event);
 }
