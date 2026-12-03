@@ -163,13 +163,11 @@ class HeaderBar(qt.QFrame):
         self.navigateButton = iconButton("pointer", "Navigate: pan, zoom, scroll through the channels", checkable=True)
         self.navigateButton.checked = True
         self.crosshairButton = iconButton("target", "Crosshair: the same position in all the views", checkable=True)
-        # slice intersections: on or off (not a tool: navigation and the
-        # other tools stay), with their handles to move and rotate the slices
+        # slice intersections: a tool as the crosshair (the lines of the
+        # slices of the other views, shown while it is checked)
         self.intersectionsButton = iconButton(
-            "sliceIntersections", "Slice intersections: the lines of the slices of the other views; drag a line "
-                                  "to move its slice, its handles to rotate it", checkable=True)
+            "sliceIntersections", "Slice intersections: the lines of the slices of the other views", checkable=True)
         self.intersectionsButton.setObjectName("WorkbenchSliceIntersections")
-        self.intersectionsButton.connect("toggled(bool)", self.workbench.setSliceIntersections)
         self.colorFunctionButton = iconButton(
             "colormap", "<b>Colour function</b><br>"
                         "Click this button, then left-drag in a view:<br>"
@@ -192,18 +190,17 @@ class HeaderBar(qt.QFrame):
                              ("WorkbenchToolClosedCurve", self.closedCurveButton)):
             button.setObjectName(name)
         for button, separator in ((self.navigateButton, False), (self.crosshairButton, False),
-                                  (self.colorFunctionButton, True),
+                                  (self.intersectionsButton, False), (self.colorFunctionButton, True),
                                   (self.pointsButton, False), (self.lineButton, False), (self.curveButton, False),
                                   (self.closedCurveButton, False), (self.angleButton, False),
                                   (self.roiButton, False)):
             self.toolGroup.addButton(button)
             layout.addWidget(button)
-            if button is self.crosshairButton:
-                layout.addWidget(self.intersectionsButton)
             if separator:
                 layout.addWidget(self.separator())
         self.navigateButton.connect("clicked()", lambda: self.workbench.setInteraction("navigate"))
         self.crosshairButton.connect("clicked()", lambda: self.workbench.setInteraction("crosshair"))
+        self.intersectionsButton.connect("clicked()", lambda: self.workbench.setInteraction("intersections"))
         self.colorFunctionButton.connect("clicked()", lambda: self.workbench.setInteraction("colorFunction"))
         self.lineButton.connect("clicked()", lambda: self.workbench.setInteraction("line"))
         self.pointsButton.connect("clicked()", lambda: self.workbench.setInteraction("points"))
@@ -245,7 +242,6 @@ class HeaderBar(qt.QFrame):
         self.layoutButton.enabled = enabled
         for button in self.toolGroup.buttons():
             button.enabled = enabled
-        self.intersectionsButton.enabled = enabled
 
     def separator(self):
         line = qt.QFrame()
@@ -1194,6 +1190,7 @@ class Workbench:
     def toolButtons(self):
         header = self.header
         return {"navigate": header.navigateButton, "crosshair": header.crosshairButton,
+                "intersections": header.intersectionsButton,
                 "colorFunction": header.colorFunctionButton,
                 "points": header.pointsButton, "line": header.lineButton, "curve": header.curveButton,
                 "closedCurve": header.closedCurveButton, "angle": header.angleButton, "roi": header.roiButton}
@@ -1230,6 +1227,7 @@ class Workbench:
         if crosshair is not None:
             crosshair.SetCrosshairMode(slicer.vtkMRMLCrosshairNode.ShowSmallBasic if mode == "crosshair"
                                        else slicer.vtkMRMLCrosshairNode.NoCrosshair)
+        self.setSliceIntersections(mode == "intersections")
         placeClasses = self.PLACE_CLASSES
         if mode in placeClasses:
             selection = slicer.app.applicationLogic().GetSelectionNode()
@@ -1247,16 +1245,11 @@ class Workbench:
     INTERSECTION_OPERATIONS = ("IntersectingSlicesVisibility", "IntersectingSlicesInteractive")
 
     def setSliceIntersections(self, shown):
-        """The slice intersections in the views, interactive (Slicer's Interaction
-        option on): drag a line to move a slice, its handles to rotate it."""
+        """The slice intersections in the views (the intersections tool), not
+        interactive: the lines only, no handles to move or rotate the slices."""
         logic = slicer.app.applicationLogic()
-        logic.SetIntersectingSlicesEnabled(slicer.vtkMRMLApplicationLogic.IntersectingSlicesInteractive, True)
+        logic.SetIntersectingSlicesEnabled(slicer.vtkMRMLApplicationLogic.IntersectingSlicesInteractive, False)
         logic.SetIntersectingSlicesEnabled(slicer.vtkMRMLApplicationLogic.IntersectingSlicesVisibility, bool(shown))
-        button = self.header.intersectionsButton if getattr(self, "header", None) is not None else None
-        if button is not None and button.checked != bool(shown):
-            button.blockSignals(True)
-            button.checked = bool(shown)
-            button.blockSignals(False)
 
     def styleViews(self):
         """Views on the ink background, with the view bars of the Workbench
@@ -1407,7 +1400,7 @@ class Workbench:
         # the tool buttons follow the interaction mode (placement ended by a
         # right click), the developer button the Python console
         self.tool = "navigate"
-        # slice intersections off at the start (the button shows them, interactive)
+        # slice intersections off at the start (their tool shows them)
         self.setSliceIntersections(False)
         interaction = slicer.app.applicationLogic().GetInteractionNode()
         self.interactionObserver = interaction.AddObserver(interaction.InteractionModeChangedEvent,
