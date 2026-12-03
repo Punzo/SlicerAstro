@@ -25,6 +25,7 @@
 #include <QVariant>
 
 #include "qSlicerAstroSegmentedButton.h"
+#include "qSlicerAstroSlidingSelection.h"
 
 //-----------------------------------------------------------------------------
 qSlicerAstroSegmentedButton::qSlicerAstroSegmentedButton(QWidget* parent)
@@ -70,6 +71,8 @@ int qSlicerAstroSegmentedButton::addButton(const QString& text, const QString& t
     {
     button->setChecked(true);
     }
+  // the selection slides from a choice to the next
+  qSlicerAstroSlidingSelection::attach(this->Group, "segmented");
   return index;
 }
 

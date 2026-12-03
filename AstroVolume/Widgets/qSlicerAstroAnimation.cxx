@@ -30,9 +30,7 @@
 
 namespace
 {
-const char* ExpandAnimationName = "AstroExpandAnimation";
 const char* FadeAnimationName = "AstroFadeAnimation";
-const char* ExpandedProperty = "astroExpanded";
 
 /// Stops (and deletes) a running animation of the widget
 void StopAnimation(QWidget* widget, const char* name)
@@ -59,64 +57,6 @@ bool qSlicerAstroAnimation::enabled()
 int qSlicerAstroAnimation::duration(int milliseconds)
 {
   return qSlicerAstroAnimation::enabled() ? milliseconds : 0;
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroAnimation::setExpanded(QWidget* widget, bool expanded, int milliseconds)
-{
-  if (!widget)
-    {
-    return;
-    }
-  const bool wasShown = !widget->isHidden();
-  StopAnimation(widget, ExpandAnimationName);
-  widget->setProperty(ExpandedProperty, expanded);
-  const int start = wasShown ? widget->height() : 0;
-  if (milliseconds <= 0 || !qSlicerAstroAnimation::enabled() || !widget->window()->isVisible())
-    {
-    widget->setMaximumHeight(QWIDGETSIZE_MAX);
-    widget->setVisible(expanded);
-    return;
-    }
-  int end = 0;
-  if (expanded)
-    {
-    widget->setMaximumHeight(QWIDGETSIZE_MAX);
-    end = widget->sizeHint().height();
-    widget->setMaximumHeight(start);
-    widget->setVisible(true);
-    }
-  else if (!wasShown)
-    {
-    return;
-    }
-  QPropertyAnimation* animation = new QPropertyAnimation(widget, "maximumHeight", widget);
-  animation->setObjectName(ExpandAnimationName);
-  animation->setDuration(milliseconds);
-  // opening: a little overshoot (a lively panel); closing: eased
-  animation->setEasingCurve(expanded ? QEasingCurve::OutBack : QEasingCurve::InCubic);
-  animation->setStartValue(start);
-  animation->setEndValue(end);
-  QPointer<QWidget> guarded(widget);
-  QObject::connect(animation, &QPropertyAnimation::finished, widget, [guarded, expanded]()
-    {
-    if (!guarded)
-      {
-      return;
-      }
-    guarded->setMaximumHeight(QWIDGETSIZE_MAX);
-    if (!expanded)
-      {
-      guarded->setVisible(false);
-      }
-    });
-  animation->start(QAbstractAnimation::DeleteWhenStopped);
-}
-
-//-----------------------------------------------------------------------------
-bool qSlicerAstroAnimation::isExpanded(QWidget* widget)
-{
-  return widget && widget->property(ExpandedProperty).toBool();
 }
 
 //-----------------------------------------------------------------------------

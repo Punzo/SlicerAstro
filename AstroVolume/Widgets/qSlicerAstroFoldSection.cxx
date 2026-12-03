@@ -18,11 +18,16 @@
 
 // Qt includes
 #include <QHBoxLayout>
+#include <QEasingCurve>
 #include <QLabel>
+#include <QPainter>
 #include <QSettings>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
+#include "qSlicerAstroAnimation.h"
+#include "qSlicerAstroExpander.h"
 #include "qSlicerAstroFoldSection.h"
 #include "qSlicerAstroTheme.h"
 
@@ -63,8 +68,9 @@ qSlicerAstroFoldSection::qSlicerAstroFoldSection(QWidget* parent)
   layout->addWidget(this->Header);
   this->ContentLayout->setContentsMargins(0, 2, 0, 0);
   this->ContentLayout->setSpacing(10);
-  layout->addWidget(this->Content);
-  this->Content->hide();
+  this->Expander = new qSlicerAstroExpander(this);
+  this->Expander->setWidget(this->Content);
+  layout->addWidget(this->Expander);
   this->setTitle(tr("Advanced"));
   QObject::connect(this->Header, SIGNAL(clicked()), this, SLOT(toggle()));
   QObject::connect(qSlicerAstroTheme::instance(), SIGNAL(themeChanged()), this, SLOT(updateIcon()));
@@ -103,7 +109,7 @@ void qSlicerAstroFoldSection::setSummary(const QString& summary)
 //-----------------------------------------------------------------------------
 bool qSlicerAstroFoldSection::isCollapsed() const
 {
-  return this->Content->isHidden();
+  return this->Collapsed;
 }
 
 //-----------------------------------------------------------------------------
@@ -113,8 +119,38 @@ void qSlicerAstroFoldSection::setCollapsed(bool collapsed)
     {
     return;
     }
-  this->Content->setVisible(!collapsed);
-  this->updateIcon();
+  this->Collapsed = collapsed;
+  // the content slides open or closed, the chevron turns
+  this->Expander->setExpanded(!collapsed);
+  const double angle = collapsed ? 0. : 90.;
+  const int duration = this->isVisible() ? qSlicerAstroAnimation::duration(200) : 0;
+  if (duration > 0)
+    {
+    if (!this->IconAnimation)
+      {
+      this->IconAnimation = new QVariantAnimation(this);
+      this->IconAnimation->setEasingCurve(QEasingCurve::OutBack);
+      QObject::connect(this->IconAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value)
+        {
+        this->IconAngle = value.toDouble();
+        this->updateIcon();
+        });
+      }
+    this->IconAnimation->stop();
+    this->IconAnimation->setDuration(duration);
+    this->IconAnimation->setStartValue(this->IconAngle);
+    this->IconAnimation->setEndValue(angle);
+    this->IconAnimation->start();
+    }
+  else
+    {
+    if (this->IconAnimation)
+      {
+      this->IconAnimation->stop();
+      }
+    this->IconAngle = angle;
+    this->updateIcon();
+    }
   if (!this->SettingsKey.isEmpty())
     {
     QSettings settings;
@@ -162,8 +198,20 @@ QVBoxLayout* qSlicerAstroFoldSection::contentLayout() const
 void qSlicerAstroFoldSection::updateIcon()
 {
   const qreal ratio = this->devicePixelRatioF();
-  QPixmap pixmap = qSlicerAstroTheme::instance()->icon(this->isCollapsed() ? "chevronRight" : "chevronDown",
-                                                       "subtle").pixmap(QSize(14 * ratio, 14 * ratio));
+  const int size = qRound(14 * ratio);
+  QPixmap chevron = qSlicerAstroTheme::instance()->icon("chevronRight", "subtle").pixmap(QSize(size, size));
+  chevron.setDevicePixelRatio(1.);
+  // the chevron turned (0: right, 90: down)
+  QPixmap pixmap(size, size);
+  pixmap.fill(Qt::transparent);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform);
+  painter.translate(size / 2., size / 2.);
+  painter.rotate(this->IconAngle);
+  painter.translate(-size / 2., -size / 2.);
+  painter.drawPixmap(QRectF(0., 0., size, size), chevron, QRectF(chevron.rect()));
+  painter.end();
   pixmap.setDevicePixelRatio(ratio);
   this->IconLabel->setPixmap(pixmap);
 }

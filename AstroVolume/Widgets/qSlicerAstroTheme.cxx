@@ -55,7 +55,9 @@
 #include <QVariant>
 #include <QWidget>
 
+#include "qSlicerAstroAnimation.h"
 #include "qSlicerAstroScrollAreaFitter.h"
+#include "qSlicerAstroSlidingSelection.h"
 #include "qSlicerAstroTheme.h"
 
 // Segmentations includes
@@ -1084,4 +1086,28 @@ void qSlicerAstroTheme::setLabelRole(QLabel* label, const QString& role)
     }
   label->style()->unpolish(label);
   label->style()->polish(label);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroTheme::slideSelection(QButtonGroup* group, const QString& style)
+{
+  qSlicerAstroSlidingSelection::attach(group, style);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroTheme::fadeIn(QWidget* widget)
+{
+  qSlicerAstroAnimation::fadeIn(widget);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroTheme::fadePages(QStackedWidget* stack)
+{
+  qSlicerAstroAnimation::fadePages(stack);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroTheme::animationsEnabled() const
+{
+  return qSlicerAstroAnimation::enabled();
 }

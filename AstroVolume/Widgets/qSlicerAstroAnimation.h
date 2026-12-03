@@ -25,8 +25,9 @@ class QStackedWidget;
 class QWidget;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
-/// Short animations of the interface: panels that slide open and closed,
-/// pages and messages that fade in. Brief (120-220 ms) and eased, for what
+/// Short animations of the interface: pages and messages that fade in (the
+/// panels that slide open and closed: qSlicerAstroExpander; the selection
+/// of a group of buttons: qSlicerAstroSlidingSelection). Brief (120-220 ms) and eased, for what
 /// appears or changes place; off with the setting SlicerAstro/Animations
 /// (false) or the environment variable SLICERASTRO_ANIMATIONS=0 (then the
 /// changes are immediate).
@@ -37,12 +38,6 @@ public:
   static bool enabled();
   /// The duration of an animation: milliseconds, 0 when they are off
   static int duration(int milliseconds);
-
-  /// Shows (its height growing from 0) or hides (shrinking, then hidden) a
-  /// widget; its state (isExpanded) changes at once
-  static void setExpanded(QWidget* widget, bool expanded, int milliseconds = 180);
-  /// The state given to the widget by setExpanded (false: never expanded)
-  static bool isExpanded(QWidget* widget);
 
   /// Fades a widget in (e.g. a page shown, a message)
   static void fadeIn(QWidget* widget, int milliseconds = 180);

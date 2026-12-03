@@ -202,6 +202,8 @@ class HeaderBar(qt.QFrame):
         self.closedCurveButton.connect("clicked()", lambda: self.workbench.setInteraction("closedCurve"))
         self.angleButton.connect("clicked()", lambda: self.workbench.setInteraction("angle"))
         self.roiButton.connect("clicked()", lambda: self.workbench.setInteraction("roi"))
+        # the checked tool: a background that slides from tool to tool
+        theme().slideSelection(self.toolGroup, "toolbar")
         layout.addStretch(1)
         self.themeButton = iconButton("sun", "Light or dark theme")
         self.themeButton.setObjectName("WorkbenchThemeButton")
@@ -287,6 +289,7 @@ class LayoutSwitch(qt.QWidget):
             layout.addWidget(button)
             self.buttons.append(button)
         self.group.connect("idClicked(int)", self.setCurrentIndex)
+        theme().slideSelection(self.group, "toolbar")
 
     def count(self):
         return len(self.buttons)
@@ -389,6 +392,8 @@ class Rail(qt.QFrame):
         layout.addWidget(self.skyButton, 0, qt.Qt.AlignHCenter)
         self.buttons["sky"] = self.skyButton
         self.buttons["data"].checked = True
+        # the activity chosen: its background and accent bar slide along the rail
+        theme().slideSelection(self.group, "rail")
         layout.addStretch(1)
 
 
@@ -429,6 +434,8 @@ class DatasetDrawer(qt.QFrame):
         layout.setSpacing(0)
         self.stack = qt.QStackedWidget()
         layout.addWidget(self.stack)
+        # (datasets, scenes: the page shown fades in)
+        theme().fadePages(self.stack)
 
         # datasets
         page = qt.QWidget()

@@ -24,6 +24,7 @@
 #include <QStyle>
 #include <QVariant>
 
+#include "qSlicerAstroAnimation.h"
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroTheme.h"
 
@@ -118,7 +119,13 @@ void qSlicerAstroMessageWidget::showMessage(const QString& kind, const QString& 
     }
   this->Actions->hide();
   this->updateIcon();
+  // (a message that appears fades in; one that changes is replaced at once)
+  const bool appearing = this->isHidden() && !text.isEmpty();
   this->setVisible(!text.isEmpty());
+  if (appearing)
+    {
+    qSlicerAstroAnimation::fadeIn(this, 200);
+    }
 }
 
 //-----------------------------------------------------------------------------

@@ -505,3 +505,14 @@ QFrame[astroRole="sceneEntry"]:hover { border-color: @line-strong@; }
 QMainWindow[astroWorkbench="true"] { background: @bg@; }
 QMainWindow[astroWorkbench="true"]::separator { background: @bg@; width: 6px; height: 6px; }
 QMainWindow[astroWorkbench="true"]::separator:hover { background: @line-strong@; }
+
+/* Buttons whose selection slides under them (qSlicerAstroSlidingSelection):
+   no checked background of their own (the text and icons keep their colours) */
+QToolButton[astroSliding="true"]:checked,
+QToolButton[astroSliding="true"]:checked:hover { background: transparent; border-color: transparent; }
+QToolButton[astroRole="rail"][astroSliding="true"]:checked { border-left: 3px solid transparent; }
+QFrame[astroRole="segmented"] QToolButton[astroSliding="true"]:checked,
+QFrame[astroRole="segmented"] QToolButton[astroSliding="true"]:checked:hover {
+  background: transparent;
+  border-color: transparent;
+}

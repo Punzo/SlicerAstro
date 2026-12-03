@@ -26,6 +26,8 @@
 
 class QLabel;
 class QToolButton;
+class QVariantAnimation;
+class qSlicerAstroExpander;
 class QVBoxLayout;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
@@ -74,6 +76,13 @@ protected:
   QLabel* TitleLabel{nullptr};
   QLabel* SummaryLabel;
   QWidget* Content;
+  /// The content slides open and closed in it
+  qSlicerAstroExpander* Expander{nullptr};
+  /// (the content slides closed after the state changed)
+  bool Collapsed{true};
+  /// The chevron: 0 (folded, pointing right) to 90 degrees (open), turning
+  double IconAngle{0.};
+  QVariantAnimation* IconAnimation{nullptr};
   QVBoxLayout* ContentLayout;
   QString Title;
   QString SettingsKey;

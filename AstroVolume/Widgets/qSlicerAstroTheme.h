@@ -33,7 +33,9 @@
 
 class QFileIconProvider;
 
+class QButtonGroup;
 class QLabel;
+class QStackedWidget;
 class qSlicerAstroThemePrivate;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
@@ -133,6 +135,16 @@ public:
   /// returns the visible ones, to show again with resumeProgressDialogs
   static QList<QWidget*> suspendProgressDialogs(QWidget* except = nullptr);
   static void resumeProgressDialogs(const QList<QWidget*>& dialogs);
+
+  /// Motion (qSlicerAstroAnimation, qSlicerAstroSlidingSelection), for the
+  /// Python of the Workbench: the selection of an exclusive group of buttons
+  /// slides under them (style: segmented, toolbar, rail, tab)
+  Q_INVOKABLE void slideSelection(QButtonGroup* group, const QString& style);
+  /// A widget that fades in; the pages of a stacked widget fading in
+  Q_INVOKABLE void fadeIn(QWidget* widget);
+  Q_INVOKABLE void fadePages(QStackedWidget* stack);
+  /// The animations are on (setting SlicerAstro/Animations)
+  Q_INVOKABLE bool animationsEnabled() const;
 
   /// A label with a text role: "overline", "label", "unit", "mono",
   /// "section", "title" (font and colour of the role)

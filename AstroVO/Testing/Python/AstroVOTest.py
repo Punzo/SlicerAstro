@@ -1380,6 +1380,15 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
                                       "AstroVOSampButton")):
             slicer.util.findChild(browser, name).click()
             self.assertEqual(stack.currentIndex, index)
+        # the selection slides under the tab chosen (then stays under it)
+        tabs = slicer.util.findChild(browser, "AstroVOTabs")
+        selection = slicer.util.findChild(tabs, "AstroSlidingSelection")
+        sampTab = slicer.util.findChild(browser, "AstroVOSampButton")
+        self.assertEqual(sampTab.property("astroSliding"), True)
+        start = time.time()
+        while selection.geometry != sampTab.geometry and time.time() - start < 5:
+            slicer.app.processEvents()
+        self.assertEqual(selection.geometry, sampTab.geometry)
         self.assertEqual(slicer.util.findChild(browser, "AstroVOJobsPanel").property("astroRole"), "card")
         self.assertEqual(slicer.util.findChild(browser, "AstroVOSampCard").property("astroRole"), "card")
         # (an archive searched or not from the switch of its row)
@@ -1390,7 +1399,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         # the searches in a panel under the title (no popup), opened and
         # closed by the History button, closed when a search is chosen
         historyButton = slicer.util.findChild(browser, "AstroVOHistoryButton")
-        historyPanel = slicer.util.findChild(browser, "AstroVOHistoryPanel")
+        historyPanel = slicer.util.findChild(browser, "AstroVOHistoryExpander")
         self.assertIsNone(historyButton.menu())
         self.assertTrue(historyPanel.isHidden())
         historyButton.click()

@@ -27,6 +27,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QEasingCurve>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -75,6 +76,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+#include <QVariantAnimation>
 #include <QUrlQuery>
 #include <QVBoxLayout>
 
@@ -105,10 +107,12 @@
 
 // AstroVolume includes
 #include <qSlicerAstroAnimation.h>
+#include <qSlicerAstroExpander.h>
 #include <qSlicerAstroMessageWidget.h>
 #include <qSlicerAstroPackagePage.h>
 #include <qSlicerAstroRowMenuButton.h>
 #include <qSlicerAstroSettingsPage.h>
+#include <qSlicerAstroSlidingSelection.h>
 #include <qSlicerAstroSegmentedButton.h>
 #include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
@@ -1746,10 +1750,33 @@ public:
   {
     if (badge != this->Badge || token != this->BadgeToken)
       {
+      // a new count: the badge pops (grows a little, then settles)
+      const bool pop = !badge.isEmpty() && !this->Badge.isEmpty() && badge != this->Badge;
       this->Badge = badge;
       this->BadgeToken = token;
       this->updateGeometry();
       this->update();
+      const int duration = this->isVisible() ? qSlicerAstroAnimation::duration(320) : 0;
+      if (pop && duration > 0)
+        {
+        if (!this->BadgeAnimation)
+          {
+          this->BadgeAnimation = new QVariantAnimation(this);
+          this->BadgeAnimation->setStartValue(0.);
+          this->BadgeAnimation->setEndValue(1.);
+          QObject::connect(this->BadgeAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value)
+            {
+            // up to 1.22 at a third of the way, back to 1 with a small bounce
+            const double t = value.toDouble();
+            this->BadgeScale = t < 0.3 ? 1. + 0.22 * QEasingCurve(QEasingCurve::OutQuad).valueForProgress(t / 0.3) :
+                               1. + 0.22 * (1. - QEasingCurve(QEasingCurve::OutBack).valueForProgress((t - 0.3) / 0.7));
+            this->update();
+            });
+          }
+        this->BadgeAnimation->stop();
+        this->BadgeAnimation->setDuration(duration);
+        this->BadgeAnimation->start();
+        }
       }
   }
   void setDot(const QString& token)
@@ -1791,12 +1818,14 @@ protected:
     const QRectF frame = QRectF(this->rect()).adjusted(1., 1., -1., -1.);
     const bool checked = this->isChecked();
     const bool hover = this->underMouse();
-    if (checked || hover)
+    // (the checked background: the selection sliding under the tabs)
+    const bool sliding = this->property("astroSliding").toBool();
+    if ((checked && !sliding) || (hover && !checked))
       {
       QPainterPath path;
       path.addRoundedRect(frame, 8., 8.);
       QColor fill = Token("accent");
-      fill.setAlpha(checked ? 40 : 0);
+      fill.setAlpha(40);
       painter.fillPath(path, checked ? fill : Token("hover"));
       }
     if (this->hasFocus() && this->focusPolicy() != Qt::NoFocus)
@@ -1814,12 +1843,17 @@ protected:
       {
       const QRectF pill(x, this->height() / 2. - 9., this->badgeWidth(), 18.);
       const bool strong = this->BadgeToken != "muted";
+      painter.save();
+      painter.translate(pill.center());
+      painter.scale(this->BadgeScale, this->BadgeScale);
+      painter.translate(-pill.center());
       QPainterPath path;
       path.addRoundedRect(pill, 9., 9.);
       painter.fillPath(path, strong ? Token(this->BadgeToken.toUtf8().constData()) : Token("hover"));
       painter.setFont(ThemeFont("body", 11, QFont::Bold));
       painter.setPen(strong ? Token("on-accent") : Token("muted"));
       painter.drawText(pill, Qt::AlignCenter, this->Badge);
+      painter.restore();
       x += pill.width() + 8.;
       }
     if (!this->DotToken.isEmpty())
@@ -1833,6 +1867,8 @@ protected:
   QString Badge;
   QString BadgeToken{"muted"};
   QString DotToken;
+  double BadgeScale{1.};
+  QVariantAnimation* BadgeAnimation{nullptr};
 };
 
 /// A picture with rounded corners (the details of a result), with a caption
@@ -2038,6 +2074,7 @@ public:
   QToolButton* ResultsTab{nullptr};
   QToolButton* HistoryButton{nullptr};
   QFrame* HistoryPanel{nullptr};
+  qSlicerAstroExpander* HistoryExpander{nullptr};
   /// the page of a tab (0 results, 1 activity, 2 archives, 3 SAMP)
   void showTab(int index);
   void updateTabs();
@@ -2129,6 +2166,7 @@ void qSlicerAstroVOBrowserPrivate::init()
     tabsLayout->addWidget(tab);
     }
   resultsTab->setChecked(true);
+  qSlicerAstroSlidingSelection::attach(this->TabGroup, "tab");
   QHBoxLayout* tabsRow = new QHBoxLayout();
   tabsRow->addWidget(tabs);
   tabsRow->addStretch(1);
@@ -2187,11 +2225,12 @@ void qSlicerAstroVOBrowserPrivate::init()
   QObject::connect(this->Searches, &QAbstractItemModel::rowsInserted, this->SearchesView, fitSearches);
   QObject::connect(this->Searches, &QAbstractItemModel::rowsRemoved, this->SearchesView, fitSearches);
   QObject::connect(this->Searches, &QAbstractItemModel::modelReset, this->SearchesView, fitSearches);
-  this->HistoryPanel->setVisible(false);
-  QObject::connect(this->HistoryButton, &QToolButton::toggled, this->HistoryPanel, [this](bool shown)
-    {
-    qSlicerAstroAnimation::setExpanded(this->HistoryPanel, shown);
-    });
+  // (it slides open under the title)
+  this->HistoryExpander = new qSlicerAstroExpander(results);
+  this->HistoryExpander->setObjectName("AstroVOHistoryExpander");
+  this->HistoryExpander->setWidget(this->HistoryPanel);
+  QObject::connect(this->HistoryButton, &QToolButton::toggled, this->HistoryExpander,
+                   [this](bool shown) { this->HistoryExpander->setExpanded(shown); });
   // a search chosen: its results, the panel closes
   QObject::connect(this->SearchesView, &QListView::clicked, this->HistoryButton, [this]()
     {
@@ -2222,7 +2261,7 @@ void qSlicerAstroVOBrowserPrivate::init()
   views->layout()->addWidget(this->CardsButton);
   resultsHeader->addWidget(views);
   resultsLayout->addLayout(resultsHeader);
-  resultsLayout->addWidget(this->HistoryPanel);
+  resultsLayout->addWidget(this->HistoryExpander);
   this->SearchStatus = new QWidget(results);
   this->SearchStatus->setObjectName("AstroVOSearchStatus");
   QHBoxLayout* chips = new QHBoxLayout(this->SearchStatus);
@@ -2287,6 +2326,8 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->MainStack = new QStackedWidget(q);
   this->MainStack->setObjectName("AstroVOMainStack");
   this->MainStack->addWidget(splitter);
+  // (the page of a tab fades in)
+  qSlicerAstroAnimation::fadePages(this->MainStack);
   // activity: the jobs, a card on its own background
   this->MainStack->addWidget(this->createJobsPanel());
   // archives, and the VO folder (storage) under them
@@ -3023,16 +3064,18 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   cutoutLayout->addWidget(this->CutoutNote);
   QWidget* cutoutBody = new QWidget(this->CutoutFrame);
   cutoutBody->setObjectName("AstroVOCutoutBody");
-  cutoutBody->setVisible(false);
   QGridLayout* cutout = new QGridLayout(cutoutBody);
   cutout->setContentsMargins(0, 4, 0, 0);
   cutout->setHorizontalSpacing(8);
   cutout->setVerticalSpacing(4);
-  cutoutLayout->addWidget(cutoutBody);
-  QObject::connect(cutoutToggle, &QToolButton::toggled, cutoutBody, [this, cutoutBody, cutoutToggle](bool open)
+  // (folded: only its title; it slides open and closed)
+  qSlicerAstroExpander* cutoutExpander = new qSlicerAstroExpander(this->CutoutFrame);
+  cutoutExpander->setObjectName("AstroVOCutoutExpander");
+  cutoutExpander->setWidget(cutoutBody);
+  cutoutLayout->addWidget(cutoutExpander);
+  QObject::connect(cutoutToggle, &QToolButton::toggled, cutoutExpander, [this, cutoutExpander, cutoutToggle](bool open)
     {
-    // (folded: only its title)
-    cutoutBody->setVisible(open);
+    cutoutExpander->setExpanded(open);
     this->CutoutNote->setVisible(open);
     cutoutToggle->setIcon(qSlicerAstroTheme::instance()->icon(open ? "chevronDown" : "chevronRight", "text"));
     });

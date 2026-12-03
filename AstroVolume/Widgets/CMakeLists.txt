@@ -83,6 +83,8 @@ set(${KIT}_SRCS
   qSlicerAstroDatasetCard.h
   qSlicerAstroDatasetSelector.cxx
   qSlicerAstroDatasetSelector.h
+  qSlicerAstroExpander.cxx
+  qSlicerAstroExpander.h
   qSlicerAstroFoldSection.cxx
   qSlicerAstroFoldSection.h
   qSlicerAstroHistogramWidget.cxx
@@ -103,6 +105,8 @@ set(${KIT}_SRCS
   qSlicerAstroScrollAreaFitter.h
   qSlicerAstroSegmentedButton.cxx
   qSlicerAstroSegmentedButton.h
+  qSlicerAstroSlidingSelection.cxx
+  qSlicerAstroSlidingSelection.h
   qSlicerAstroSpectrumPlot.cxx
   qSlicerAstroSpectrumPlot.h
   qSlicerAstroSpectrumRangeWidget.cxx
@@ -149,6 +153,7 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroPage.h
   qSlicerAstroRowMenuButton.h
   qSlicerAstroSettingsPage.h
+  qSlicerAstroExpander.h
   qSlicerAstroFoldSection.h
   qSlicerAstroHistogramWidget.h
   qSlicerAstroMapPreview.h
@@ -159,6 +164,7 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroRunButton.h
   qSlicerAstroScrollAreaFitter.h
   qSlicerAstroSegmentedButton.h
+  qSlicerAstroSlidingSelection.h
   qSlicerAstroSpectrumPlot.h
   qSlicerAstroSpectrumRangeWidget.h
   qSlicerAstroTheme.h
