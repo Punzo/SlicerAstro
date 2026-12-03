@@ -35,8 +35,9 @@ page.
 
 The **Measure** tab of the inspector measures on the sky. Its tools (the same
 as the header's) place a **Distance** (angular separation and velocity
-difference), an **Angle**, **Points**, a **Path** (length and velocity range,
-with arrows along it for its direction), a **Region** (perimeter and area) or
+difference), an **Angle**, **Points**, a **Path** (length, the separation of
+its two points farthest apart and the range of their velocities, with arrows
+along it for its direction), a **Region** (perimeter and area) or
 a **Box**. The list shows each markup with its values; a click shows them
 below with what is measured (Slicer's measurements panel of the Markups
 module), a double click moves the views to it, and the eye and the bin hide

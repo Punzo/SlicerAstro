@@ -399,7 +399,8 @@ void vtkSlicerAstroVolumeLogic::UpdateAstroMeasurements(vtkMRMLMarkupsNode* mark
     }
   else if (markupsNode->IsA("vtkMRMLMarkupsCurveNode"))
     {
-    quantities = {vtkMRMLAstroMeasurement::SkyLength, vtkMRMLAstroMeasurement::VelocityDifference};
+    quantities = {vtkMRMLAstroMeasurement::SkyLength, vtkMRMLAstroMeasurement::Separation,
+                  vtkMRMLAstroMeasurement::VelocityDifference};
     geometric = {"length"};
     }
   else if (markupsNode->IsA("vtkMRMLMarkupsAngleNode"))

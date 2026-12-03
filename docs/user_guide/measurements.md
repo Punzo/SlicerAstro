@@ -8,7 +8,7 @@ millimetres and the angles in the plane of the slice of 3D Slicer:
 | Markups | Measurements |
 |---|---|
 | Line | **separation**: angular distance of the two points on the sky (great circle); **velocity difference** of the two points (km/s, with the velocity definition of the data), when they are in different channels |
-| Open curve | **sky length**: length of the curve on the sky; **velocity difference** of its first and last points |
+| Open curve | **sky length**: length of the curve on the sky; **separation** of its two control points farthest apart on the sky; **velocity difference**: the range of the velocities of its control points (highest minus lowest) |
 | Closed curve | **sky length** (perimeter) and **sky area**: solid angle enclosed by the curve, when it lies in one channel |
 | Angle | **sky angle**: angle at the vertex between the great circles to the two other points, when the three points lie in one channel |
 

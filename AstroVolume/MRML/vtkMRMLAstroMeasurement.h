@@ -35,10 +35,12 @@ class vtkMRMLAstroVolumeNode;
 /// Astronomical measurements of markups with the WCS of the active volume
 /// (selection node), in place of the geometric ones (millimetres, angles in
 /// the plane of the slice):
-/// - Separation (lines): angular distance of the two points on the sky
-///   (great circle; arcsec, arcmin or degrees);
-/// - VelocityDifference (lines; curves: first and last point): difference of
-///   the velocities (km/s), only for points in different channels;
+/// - Separation (lines; open curves: the two control points farthest apart):
+///   angular distance of the two points on the sky (great circle; arcsec,
+///   arcmin or degrees);
+/// - VelocityDifference (lines: last minus first point; open curves: the
+///   range, highest minus lowest velocity of the control points): difference
+///   of the velocities (km/s), only for points in different channels;
 /// - SkyLength (open and closed curves): length of the curve on the sky (sum
 ///   of the great circle distances of the points of the curve);
 /// - SkyArea (closed curves in one channel): solid angle enclosed by the curve

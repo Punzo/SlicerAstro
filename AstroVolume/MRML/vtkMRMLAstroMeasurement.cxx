@@ -77,6 +77,42 @@ double PositionAngle(const double world1[3], const double world2[3])
 }
 
 //----------------------------------------------------------------------------
+/// The two points farthest apart on the sky (indices; world: degrees): their
+/// unit vectors once, then the pair with the smallest scalar product (the
+/// largest angle), N (N - 1) / 2 products without trigonometry
+void FarthestPoints(const std::vector<double>& world, std::size_t& first, std::size_t& second)
+{
+  const std::size_t count = world.size() / 3;
+  std::vector<double> unit(3 * count);
+  for (std::size_t point = 0; point < count; point++)
+    {
+    const double lon = vtkMath::RadiansFromDegrees(world[3 * point]);
+    const double lat = vtkMath::RadiansFromDegrees(world[3 * point + 1]);
+    unit[3 * point] = std::cos(lat) * std::cos(lon);
+    unit[3 * point + 1] = std::cos(lat) * std::sin(lon);
+    unit[3 * point + 2] = std::sin(lat);
+    }
+  first = 0;
+  second = count - 1;
+  double smallest = 2.;
+  for (std::size_t point = 0; point + 1 < count; point++)
+    {
+    const double* u = &unit[3 * point];
+    for (std::size_t other = point + 1; other < count; other++)
+      {
+      const double* v = &unit[3 * other];
+      const double dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+      if (dot < smallest)
+        {
+        smallest = dot;
+        first = point;
+        second = other;
+        }
+      }
+    }
+}
+
+//----------------------------------------------------------------------------
 /// Points (world RAS) to IJK of the volume and to WCS; false if a point has
 /// no world coordinates
 bool PointsToWCS(vtkMRMLAstroVolumeNode* volume, const std::vector<double>& positions,
@@ -267,9 +303,14 @@ void vtkMRMLAstroMeasurement::Compute()
     }
   else
     {
+    // the placed control points (not the one being placed)
     const int count = markupsNode->GetNumberOfControlPoints();
     for (int point = 0; point < count; point++)
       {
+      if (markupsNode->GetNthControlPointPositionStatus(point) != vtkMRMLMarkupsNode::PositionDefined)
+        {
+        continue;
+        }
       double position[3] = {0., 0., 0.};
       markupsNode->GetNthControlPointPositionWorld(point, position);
       positions.insert(positions.end(), position, position + 3);
@@ -287,19 +328,37 @@ void vtkMRMLAstroMeasurement::Compute()
   switch (this->Quantity)
     {
     case Separation:
-      this->SetAngularValue(GreatCircleDistance(&world[0], &world[3 * last]));
+      {
+      // lines: the two points; paths: the two points farthest apart
+      std::size_t first = 0, second = last;
+      if (count > 2)
+        {
+        FarthestPoints(world, first, second);
+        }
+      this->SetAngularValue(GreatCircleDistance(&world[3 * first], &world[3 * second]));
       break;
+      }
     case VelocityDifference:
       {
-      // data cubes, end points in different channels; display velocities in m/s
+      // data cubes, points in different channels; display velocities in m/s.
+      // Lines: last minus first point; paths: the range (highest minus lowest)
       int dims[3] = {1, 1, 1};
       volume->GetImageData()->GetDimensions(dims);
-      if (dims[2] < 2 || closed || std::fabs(ijk[3 * last + 2] - ijk[2]) < 0.5)
+      std::size_t lowest = 0, highest = last;
+      if (count > 2)
+        {
+        for (std::size_t point = 0; point < count; point++)
+          {
+          lowest = world[3 * point + 2] < world[3 * lowest + 2] ? point : lowest;
+          highest = world[3 * point + 2] > world[3 * highest + 2] ? point : highest;
+          }
+        }
+      if (dims[2] < 2 || closed || std::fabs(ijk[3 * highest + 2] - ijk[3 * lowest + 2]) < 0.5)
         {
         this->ClearValue(vtkMRMLMeasurement::InsufficientInput);
         return;
         }
-      this->SetValue(world[3 * last + 2] - world[2]);
+      this->SetValue(world[3 * highest + 2] - world[3 * lowest + 2]);
       const std::string definition = display->GetVelocityDefinition();
       this->SetUnits(definition.empty() ? std::string("km/s") : "km/s (" + definition + ")");
       this->SetDisplayCoefficient(0.001);

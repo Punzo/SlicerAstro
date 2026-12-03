@@ -348,15 +348,44 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
                                separation(world(start), world((130., 95., 1.))), delta=1.e-9)
 
         # open curve: length on the sky along the curve (2 points: the
-        # separation), velocity difference of its ends
+        # separation), velocity range of its points
         curve = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsCurveNode", "C")
         curve.AddControlPointWorld(vtk.vtkVector3d(*ras(start)))
         curve.AddControlPointWorld(vtk.vtkVector3d(*ras(end)))
         self.assertAlmostEqual(curve.GetMeasurement("sky length").GetValue() / separation(world(start), world(end)), 1.,
                                delta=1.e-6)
-        self.assertAlmostEqual(curve.GetMeasurement("velocity difference").GetValue(), world(end)[2] - world(start)[2],
-                               delta=1.e-6)
+        self.assertAlmostEqual(curve.GetMeasurement("separation").GetValue(), separation(world(start), world(end)),
+                               delta=1.e-9)
+        self.assertAlmostEqual(curve.GetMeasurement("velocity difference").GetValue(),
+                               abs(world(end)[2] - world(start)[2]), delta=1.e-6)
         self.assertFalse(curve.GetMeasurement("length").GetEnabled())
+
+        # more points: the separation of the two farthest apart and the range
+        # of the velocities, whatever their order along the curve (not the
+        # first and last points)
+        points = [(60., 60., 3.), (20., 30., 1.), (90., 70., 4.), (130., 95., 6.), (70., 50., 2.)]
+        path = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsCurveNode", "P")
+        for point in points:
+            path.AddControlPointWorld(vtk.vtkVector3d(*ras(point)))
+        farthest = max(separation(world(a), world(b)) for a in points for b in points)
+        self.assertAlmostEqual(path.GetMeasurement("separation").GetValue(), farthest, delta=1.e-9)
+        self.assertGreater(farthest, separation(world(points[0]), world(points[-1])))
+        velocities = [world(point)[2] for point in points]
+        self.assertAlmostEqual(path.GetMeasurement("velocity difference").GetValue(),
+                               max(velocities) - min(velocities), delta=1.e-6)
+        # a point moved: updated
+        path.SetNthControlPointPositionWorld(3, ras((100., 80., 5.)))
+        points[3] = (100., 80., 5.)
+        velocities = [world(point)[2] for point in points]
+        self.assertAlmostEqual(path.GetMeasurement("separation").GetValue(),
+                               max(separation(world(a), world(b)) for a in points for b in points), delta=1.e-9)
+        self.assertAlmostEqual(path.GetMeasurement("velocity difference").GetValue(),
+                               max(velocities) - min(velocities), delta=1.e-6)
+        # all the points in one channel: no velocity difference
+        for index, point in enumerate(points):
+            path.SetNthControlPointPositionWorld(index, ras((point[0], point[1], 2.)))
+        self.assertFalse(path.GetMeasurement("velocity difference").GetValueDefined())
+        slicer.mrmlScene.RemoveNode(path)
 
         # closed curve (square of 40 pixels in one channel): perimeter and solid angle
         pixel = 0.000833333
