@@ -561,12 +561,14 @@ def actionQuery(context, search=None, service=None, maximumRows=500, timeout=120
         raise queryFailed(database, search, service, friendlyError(error, timeout), started)
     send(id=context.requestId, event="progress", progress=80, message=f"Reading the results of {serviceRow['name']}")
     names = {name.lower(): name for name in table.fieldnames}
+    links = datalinkService(table)
     rows = list(table)
     truncated = len(rows) > maximumRows
     rows = rows[:maximumRows]
     database.execute("DELETE FROM results WHERE search_id = ? AND service_id = ?", (search, service))
     for row in rows:
         values = {column: plain(row[names[column]]) if column in names else None for column in OBSCORE_COLUMNS}
+        values["access_url"] = datalinkUrl(values["access_url"], links, lambda column: plain(row[column]))
         for column in ("s_ra", "s_dec", "s_fov", "s_resolution", "em_min", "em_max", "em_res_power", "t_min",
                        "t_max", "t_exptime"):
             values[column] = number(values[column])
@@ -613,6 +615,74 @@ def insertResult(database, search, service, values):
         f"VALUES (?, ?, {', '.join('?' for _ in columns)})",
         [search, service] + [values[column] for column in columns])
     return cursor.lastrowid
+
+
+def isWebAddress(url):
+    return isinstance(url, str) and url.strip().lower().startswith(("http://", "https://"))
+
+
+def datalinkService(table):
+    """The DataLink service that query results describe (a service
+    descriptor of the response; CADC gives the identifiers of its data, not
+    addresses, as access_url): (address, parameter, column of its value) or
+    None."""
+    try:
+        resources = list(table.votable.resources)
+        fields = table.resultstable.fields
+    except Exception:
+        return None
+    for resource in resources:
+        if resource.type != "meta" or (resource.utype or "").lower() != "adhoc:service":
+            continue
+        description = describeService(resource)
+        if not (description.get("standardID") or "").startswith("ivo://ivoa.net/std/DataLink#links") or \
+                not isWebAddress(description.get("accessURL")):
+            continue
+        for entry in description["parameters"]:
+            field = next((field for field in fields if entry["ref"] and field.ID == entry["ref"]), None)
+            if field is not None:
+                return description["accessURL"], entry["name"], field.name
+    return None
+
+
+def datalinkUrl(accessUrl, service, value):
+    """The address of the DataLink of a result whose access_url is not an
+    address (e.g. ivo://cadc.nrc.ca/JCMT?...), from the DataLink service of
+    the results; value(column): the value of a column of the result."""
+    if isWebAddress(accessUrl) or not accessUrl or service is None:
+        return accessUrl
+    address, parameter, column = service
+    identifier = value(column)
+    if not identifier:
+        return accessUrl
+    separator = "&" if "?" in address else "?"
+    return address + separator + urllib.parse.urlencode({parameter: identifier})
+
+
+def resolveAccessUrl(context, serviceRow, row, timeout):
+    """The access URL of a result found before its archive's DataLink
+    service was read (results kept from an earlier search): the service from
+    a query of one row."""
+    accessUrl = row["access_url"]
+    if isWebAddress(accessUrl) or not accessUrl or serviceRow is None or serviceRow["mode"] == "hips":
+        return accessUrl
+    import pyvo
+    context.session.timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
+    try:
+        table = pyvo.dal.TAPService(serviceRow["url"], session=context.session).run_sync(
+            "SELECT TOP 1 * FROM ivoa.obscore")
+    except Exception as error:
+        sys.stderr.write(f"DataLink service of {serviceRow['url']}: {error}\n")
+        return accessUrl
+    try:
+        columns = json.loads(row["columns"] or "{}")
+    except ValueError:
+        columns = {}
+    resolved = datalinkUrl(accessUrl, datalinkService(table), lambda column: columns.get(column))
+    if resolved != accessUrl:
+        context.database.execute("UPDATE results SET access_url = ? WHERE id = ?", (resolved, row["id"]))
+        context.database.commit()
+    return resolved
 
 
 def describeService(resource):
@@ -872,10 +942,18 @@ def actionDatalink(context, result=None, timeout=60, username="", password="", *
         raise WorkerError("The result is not in the database.", "input")
     serviceRow = database.execute("SELECT * FROM services WHERE id = ?", (row["service_id"],)).fetchone()
     auth = credentials(serviceAccount(serviceRow), username, password)
+    accessUrl = resolveAccessUrl(context, serviceRow, row, timeout)
     products = []
-    if isDatalink(row["access_format"], row["access_url"]):
+    if accessUrl and not isWebAddress(accessUrl):
+        failure = WorkerError(f"The archive gives no address for the data, only their identifier ({accessUrl}).",
+                              "service")
+        database.execute("UPDATE results SET products_status = 'failed', products_message = ? WHERE id = ?",
+                         (str(failure), result))
+        database.commit()
+        raise failure
+    if isDatalink(row["access_format"], accessUrl):
         try:
-            products = readDatalink(context, row["access_url"], timeout, auth)
+            products = readDatalink(context, accessUrl, timeout, auth)
         except Exception as error:
             failure = friendlyError(error, timeout)
             database.execute("UPDATE results SET products_status = 'failed', products_message = ? WHERE id = ?",
@@ -885,11 +963,11 @@ def actionDatalink(context, result=None, timeout=60, username="", password="", *
         products, expanded = expandPackages(context, products, timeout, auth)
         if expanded:
             products.sort(key=lambda product: -productRank(product, row))
-    elif row["access_url"]:
+    elif accessUrl:
         products.append({
             "semantics": "#this", "description": "The data", "content_type": row["access_format"],
             "content_length": row["access_estsize"] * 1024 if row["access_estsize"] else None,
-            "access_url": row["access_url"], "service_def": None, "error_message": None, "token": None,
+            "access_url": accessUrl, "service_def": None, "error_message": None, "token": None,
             "service": None})
     database.execute("DELETE FROM products WHERE result_id = ?", (result,))
     for product in products:

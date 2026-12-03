@@ -217,6 +217,22 @@ class Archive:
                              190.7077, 2.6878, 1.0, 30.0, "", 0.2108, 0.2131, f"{base}/casda/datalink?ID=cube-9",
                              "application/x-votable+xml;content=datalink", 2000)]
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, rows))
+                # an archive whose access_url is the identifier of the data,
+                # its DataLink service in a descriptor of the response (as CADC)
+                if path == "/cadc/tap/sync":
+                    rows = [("ivo://fixture/cadc?cube-5", "Fixture JCMT", "JCMT", "HARP", "NGC 4636", "cube", 2,
+                             190.7077, 2.6878, 0.3, 10.0, "", 0.000866, 0.000869, "ivo://fixture/cadc?cube-5",
+                             "application/x-votable+xml;content=datalink", None)]
+                    table = votable(OBSCORE_FIELDS, rows).decode("utf-8").replace(
+                        '<FIELD name="obs_publisher_did"', '<FIELD ID="publisherID" name="obs_publisher_did"').replace(
+                        "</VOTABLE>",
+                        '<RESOURCE type="meta" utype="adhoc:service">'
+                        '<PARAM name="standardID" datatype="char" arraysize="*" '
+                        'value="ivo://ivoa.net/std/DataLink#links-1.1"/>'
+                        f'<PARAM name="accessURL" datatype="char" arraysize="*" value="{base}/datalink"/>'
+                        '<GROUP name="inputParams"><PARAM name="ID" datatype="char" arraysize="*" '
+                        'ref="publisherID" value=""/></GROUP></RESOURCE></VOTABLE>')
+                    return self.send(200, "application/x-votable+xml", table.encode("utf-8"))
                 if path == "/casda/datalink":
                     if not self.signedIn():
                         return self.send(401, "text/html", b"<html>401</html>")
@@ -633,6 +649,25 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         with self.assertRaises(worker.WorkerError):
             worker.actionCutout(context, product=database.execute(
                 "SELECT id FROM products WHERE result_id = ?", (direct,)).fetchone()[0], circle=[190.7, 2.69, 0.05])
+
+        # an archive whose access_url is the identifier of the data (as CADC):
+        # the address of its DataLink from the service descriptor of the
+        # results, also for a result kept from before (its identifier)
+        cadc = database.execute("INSERT INTO services (name, url) VALUES ('CADC', ?)",
+                                (self.archive.url + "/cadc/tap",)).lastrowid
+        database.commit()
+        worker.actionQuery(context, search=search, service=cadc, timeout=20)
+        identified, address = database.execute("SELECT id, access_url FROM results WHERE service_id = ?",
+                                               (cadc,)).fetchone()
+        self.assertEqual(address, self.archive.url + "/datalink?ID=ivo%3A%2F%2Ffixture%2Fcadc%3Fcube-5")
+        self.assertEqual(worker.actionDatalink(context, result=identified, timeout=20)["products"], 3)
+        self.assertEqual([parameters for route, parameters in self.archive.requests if route == "/datalink"][-1],
+                         {"ID": "ivo://fixture/cadc?cube-5"})
+        database.execute("UPDATE results SET access_url = 'ivo://fixture/cadc?cube-5' WHERE id = ?", (identified,))
+        database.commit()
+        self.assertEqual(worker.actionDatalink(context, result=identified, timeout=20)["products"], 3)
+        self.assertEqual(database.execute("SELECT access_url FROM results WHERE id = ?", (identified,)).fetchone()[0],
+                         address)
 
         # an archive with accounts that stages its files (as CASDA)
         account = {"kind": "casda", "title": "Fixture account", "login": self.archive.url + "/casda/login"}
