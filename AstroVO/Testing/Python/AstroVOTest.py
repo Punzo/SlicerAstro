@@ -1518,6 +1518,21 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         soda = [parameters for route, parameters in self.archive.requests if route == "/soda"]
         self.assertEqual(soda[-1]["ID"], "cube-1")
         self.assertIn("BAND", soda[-1])
+        # a job double clicked in Activity: the results, with its result and
+        # the file it retrieved chosen
+        productsList.setCurrentRow(0)
+        slicer.util.findChild(browser, "AstroVOJobsButton").click()
+        mainStack = slicer.util.findChild(browser, "AstroVOMainStack")
+        self.assertEqual(mainStack.currentIndex, 1)
+        jobsView = slicer.util.findChild(browser, "AstroVOJobsView")
+        jobsModel = jobsView.model()
+        cutoutJobs = [jobsModel.index(row, 0) for row in range(jobsModel.rowCount())
+                      if "Download the cutout" in str(jobsModel.index(row, 0).data())]
+        self.assertTrue(cutoutJobs)
+        jobsView.doubleClicked(cutoutJobs[-1])
+        self.assertEqual(mainStack.currentIndex, 0)
+        self.assertEqual(browser.currentResult(), result)
+        self.assertEqual(productsList.currentItem().data(qt.Qt.UserRole + 9), cutout["id"])
         self.assertEqual(len(slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")), 2)
 
         # a picture of the archive: an AstroVolume (its 2D FITS image, the

@@ -56,10 +56,10 @@ a row, or a right click: search again, remove).
 
 ## Results
 
-The results are a table (collection, telescope and instrument, target, type,
+The results are cards with a picture (the default) or a table (collection, telescope and instrument, target, type,
 spectral range, resolution, size, distance from the position searched,
-archive) or cards with a picture: the preview of the archive when it has
-one, otherwise the sky at the position (DSS2 colour, from the
+archive). The picture is the preview of the archive when it has one,
+otherwise the sky at the position (DSS2 colour, from the
 [hips2fits](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
 service of the CDS).
 
@@ -186,7 +186,8 @@ PYTHONPATH=AstroVO/Python python -m AstroVOLib.network
 The *Activity* tab shows the queries, products and downloads with their
 progress; they can be cancelled and tried again (a download goes on from
 where it stopped when the archive allows it). A job chosen in the list shows
-its result (in its search).
+its result (in its search); double clicked, the results open with its result
+and the file it retrieved chosen.
 
 ## The VO folder
 

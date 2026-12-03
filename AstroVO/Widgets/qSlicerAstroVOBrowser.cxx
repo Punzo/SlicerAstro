@@ -2064,6 +2064,12 @@ public:
   /// the result of each job (downloads, cutouts, products, unpacking): a
   /// job chosen in the list shows its result
   QHash<int, int> JobResults;
+  /// the file retrieved by each job (a download, a cutout); the job that
+  /// finishes (its callbacks run then)
+  QHash<int, int> JobFiles;
+  int FinishingJob{-1};
+  /// a job double clicked: the results, its result and its file or product
+  void openJob(int job);
   int track(int job, int result)
   {
     if (job > 0 && result > 0)
@@ -2608,7 +2614,7 @@ void qSlicerAstroVOBrowserPrivate::init()
     });
   this->updateSamp();
   this->updateTabs();
-  q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "list").toString());
+  q->setResultsView(QSettings().value("SlicerAstro/VOResultsView", "cards").toString());
   qSlicerAstroTheme::instance()->applyTo(q);
   q->resize(1320, 820);
   const QByteArray geometry = KeepChoices() ? QSettings().value(GeometryKey).toByteArray() : QByteArray();
@@ -3390,6 +3396,13 @@ QWidget* qSlicerAstroVOBrowserPrivate::createJobsPanel()
       q->showResult(result);
       }
     });
+  // double clicked: the results, with its result and its file chosen
+  QObject::connect(this->JobsView, &QAbstractItemView::doubleClicked, q, [this](const QModelIndex& index)
+    {
+    this->openJob(index.data(qSlicerAstroVOJobManager::IdRole).toInt());
+    });
+  QObject::connect(this->Jobs, &qSlicerAstroVOJobManager::jobFinished, q,
+                   [this](int id) { this->FinishingJob = id; });
   // the spinners turn while jobs run and the panel is shown
   this->JobsAnimation = new QTimer(q);
   this->JobsAnimation->setInterval(50);
@@ -4960,6 +4973,46 @@ void qSlicerAstroVOBrowserPrivate::updateAccount(const QVariantMap& result)
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::openJob(int job)
+{
+  Q_Q(qSlicerAstroVOBrowser);
+  const int result = this->JobResults.value(job, -1);
+  if (result <= 0 || this->Database->result(result).isEmpty())
+    {
+    return;
+    }
+  this->ResultsTab->click();
+  if (result != this->CurrentResult)
+    {
+    q->showResult(result);
+    }
+  // its row in the products: the file it retrieved, the product it downloads
+  // or the cutout it makes
+  int product = -1;
+  for (auto entry = this->ProductJobs.constBegin(); entry != this->ProductJobs.constEnd(); ++entry)
+    {
+    if (entry.value() == job)
+      {
+      product = entry.key();
+      }
+    }
+  const int file = this->JobFiles.value(job, -1);
+  for (int row = 0; row < this->ProductsTable->count(); ++row)
+    {
+    QListWidgetItem* item = this->ProductsTable->item(row);
+    const int pending = item->data(PendingRole).toInt();
+    if ((file > 0 && item->data(FileRole).toInt() == file) ||
+        (file <= 0 && product > 0 && item->data(Qt::UserRole).toInt() == product) ||
+        (pending > 0 && this->PendingCutouts.value(pending).Job == job))
+      {
+      this->ProductsTable->setCurrentRow(row);
+      this->ProductsTable->scrollToItem(item);
+      break;
+      }
+    }
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroVOBrowserPrivate::showProductsFailure(const QVariantMap& result)
 {
   // the products could not be read: no data to download (the picture, when
@@ -5071,6 +5124,10 @@ void qSlicerAstroVOBrowserPrivate::downloadFinished(int resultId, int productId,
   file.insert("service", result.value("service"));
   file.insert("collection", result.value("obs_collection"));
   const int fileId = this->Database->addFile(file);
+  if (fileId > 0 && this->FinishingJob > 0)
+    {
+    this->JobFiles.insert(this->FinishingJob, fileId);
+    }
   // the VO folder within its maximum size (not the data of the scene, not this file)
   QStringList kept = this->keptFiles();
   kept << path;
