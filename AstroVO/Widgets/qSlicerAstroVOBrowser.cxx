@@ -1946,6 +1946,7 @@ public:
   QVariantMap accountParameters(int serviceId) const;
   void updateAccount(const QVariantMap& result);
   void requestProducts(int result);
+  void showProductsFailure(const QVariantMap& result);
   QString accountKey(int serviceId) const;
   void showPackagesMessage(const QStringList& packages);
 
@@ -3230,6 +3231,11 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
       {
       this->DetailsMessage->clearMessage();
       }
+    else if (name == "products-retry" && this->CurrentResult > 0)
+      {
+      this->DetailsMessage->showMessage("info", Tr("Reading the products…"));
+      this->requestProducts(this->CurrentResult);
+      }
     });
   QObject::connect(this->SignInButton, &QPushButton::clicked, q, [this]()
     {
@@ -4131,18 +4137,15 @@ void qSlicerAstroVOBrowserPrivate::updateDetails()
   this->updateAccount(result);
   if (status == "failed" && !(this->isStaged(result) && this->accountParameters(result.value("service_id").toInt()).isEmpty()))
     {
-    this->DetailsMessage->showMessage("warning", result.value("products_message").toString());
+    this->showProductsFailure(result);
     }
   this->fillProducts();
   this->updateProductProgress();
   const QVariantList products = this->Database->products(this->CurrentResult);
-  if (products.isEmpty() && !(status == "failed" && this->isStaged(result) &&
-                              this->accountParameters(result.value("service_id").toInt()).isEmpty()))
+  if (products.isEmpty() && status != "failed")
     {
-    this->DetailsMessage->showMessage(status == "failed" ? "warning" : "info",
-                                      status == "failed" ? result.value("products_message").toString() :
-                                                           (status.isEmpty() ? Tr("Reading the products…") :
-                                                                               Tr("The archive lists no products.")));
+    this->DetailsMessage->showMessage("info", status.isEmpty() ? Tr("Reading the products…") :
+                                                                 Tr("The archive lists no products."));
     }
   this->updateProducts();
   this->updateCutout();
@@ -4819,6 +4822,22 @@ void qSlicerAstroVOBrowserPrivate::updateAccount(const QVariantMap& result)
     this->SignInForm->setVisible(false);
     this->SignInService = -1;
     }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::showProductsFailure(const QVariantMap& result)
+{
+  // the products could not be read: no data to download (the picture, when
+  // it is the sky at the position, is not the data)
+  const QString archive = this->Database->service(result.value("service_id").toInt()).value("name").toString();
+  QString text = Tr("No data to download: %1 does not give the products of this result now. %2")
+                   .arg(archive.isEmpty() ? Tr("the archive") : archive, result.value("products_message").toString());
+  if (result.value("thumbnail_kind").toString() == "sky")
+    {
+    text += " " + Tr("The picture is the sky at the position (DSS2), not the data.");
+    }
+  this->DetailsMessage->showMessage("warning", text);
+  this->DetailsMessage->addAction("products-retry", Tr("Try again"), true);
 }
 
 //-----------------------------------------------------------------------------

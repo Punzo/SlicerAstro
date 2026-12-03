@@ -184,6 +184,8 @@ class Archive:
         self.picture = picture
         self.requests = []
         self.polls = 0
+        # an HTTP status of the DataLink service (an archive down), or None
+        self.datalinkStatus = None
         archive = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -318,6 +320,8 @@ class Archive:
                     time.sleep(20)
                     return self.send(200, "application/x-votable+xml", votable(OBSCORE_FIELDS, ()))
                 if path == "/datalink":
+                    if archive.datalinkStatus:
+                        return self.send(archive.datalinkStatus, "text/html", b"<html>down</html>")
                     return self.send(200, "application/x-votable+xml;content=datalink", archive.datalink())
                 if path == "/soda":
                     return self.send(200, "application/fits", archive.cube,
@@ -1366,6 +1370,8 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         browser.show()
         database = browser.database()
         jobs = browser.jobManager()
+        # the DataLink service of the archive down at first
+        self.archive.datalinkStatus = 503
         search = browser.search("190.7077 2.6878", 10., "cube")
         self.assertGreater(search, 0)
         self.assertTrue(self.wait(jobs, 120), jobs.workerLog())
@@ -1377,8 +1383,21 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         # the nearest first
         self.assertEqual(ids[0], result)
 
+        # products not given: no data to download (said so), and try again
         browser.selectResult(result)
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        self.assertEqual(database.result(result)["products_status"], "failed")
+        message = slicer.util.findChild(browser, "AstroVODetailsMessage")
+        text = " ".join(label.text for label in message.findChildren("QLabel"))
+        self.assertIn("No data to download: Fixture does not give the products", text)
+        self.assertIn("HTTP 503", text)
+        self.assertFalse(slicer.util.findChild(browser, "AstroVODownloadButton").enabled)
+        retry = [button for button in message.findChildren("QPushButton") if button.text == "Try again"]
+        self.assertEqual(len(retry), 1)
+        self.archive.datalinkStatus = None
+        retry[0].click()
+        self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
+        self.assertEqual(database.result(result)["products_status"], "done")
         products = {product["semantics"]: product for product in database.products(result)}
         self.assertEqual(set(products), {"#this", "#thumbnail", "#cutout"})
         cutoutFrame = slicer.util.findChild(browser, "AstroVOCutoutFrame")
