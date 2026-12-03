@@ -73,6 +73,7 @@
         <file alias="Icons/viewOrientation.svg">Icons/Astro/viewOrientation.svg</file>
         <file alias="Icons/viewCamera.svg">Icons/Astro/viewCamera.svg</file>
         <file alias="Icons/sliceIn3D.svg">Icons/Astro/sliceIn3D.svg</file>
+        <file alias="Icons/sliceIntersections.svg">Icons/Astro/sliceIntersections.svg</file>
         <file alias="Icons/wcsAxes.svg">Icons/Astro/wcsAxes.svg</file>
         <file alias="Icons/exitWorkbench.svg">Icons/Astro/exitWorkbench.svg</file>
         <file alias="Icons/link.svg">Icons/Astro/link.svg</file>

@@ -163,6 +163,13 @@ class HeaderBar(qt.QFrame):
         self.navigateButton = iconButton("pointer", "Navigate: pan, zoom, scroll through the channels", checkable=True)
         self.navigateButton.checked = True
         self.crosshairButton = iconButton("target", "Crosshair: the same position in all the views", checkable=True)
+        # slice intersections: on or off (not a tool: navigation and the
+        # other tools stay), with their handles to move and rotate the slices
+        self.intersectionsButton = iconButton(
+            "sliceIntersections", "Slice intersections: the lines of the slices of the other views; drag a line "
+                                  "to move its slice, its handles to rotate it", checkable=True)
+        self.intersectionsButton.setObjectName("WorkbenchSliceIntersections")
+        self.intersectionsButton.connect("toggled(bool)", self.workbench.setSliceIntersections)
         self.colorFunctionButton = iconButton(
             "colormap", "<b>Colour function</b><br>"
                         "Click this button, then left-drag in a view:<br>"
@@ -191,6 +198,8 @@ class HeaderBar(qt.QFrame):
                                   (self.roiButton, False)):
             self.toolGroup.addButton(button)
             layout.addWidget(button)
+            if button is self.crosshairButton:
+                layout.addWidget(self.intersectionsButton)
             if separator:
                 layout.addWidget(self.separator())
         self.navigateButton.connect("clicked()", lambda: self.workbench.setInteraction("navigate"))
@@ -236,6 +245,7 @@ class HeaderBar(qt.QFrame):
         self.layoutButton.enabled = enabled
         for button in self.toolGroup.buttons():
             button.enabled = enabled
+        self.intersectionsButton.enabled = enabled
 
     def separator(self):
         line = qt.QFrame()
@@ -1218,7 +1228,7 @@ class Workbench:
         self.checkTool(mode)
         crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
         if crosshair is not None:
-            crosshair.SetCrosshairMode(slicer.vtkMRMLCrosshairNode.ShowBasic if mode == "crosshair"
+            crosshair.SetCrosshairMode(slicer.vtkMRMLCrosshairNode.ShowSmallBasic if mode == "crosshair"
                                        else slicer.vtkMRMLCrosshairNode.NoCrosshair)
         placeClasses = self.PLACE_CLASSES
         if mode in placeClasses:
@@ -1233,6 +1243,20 @@ class Workbench:
         else:
             interaction.SetCurrentInteractionMode(slicer.vtkMRMLInteractionNode.ViewTransform)
         self.colorFunctionDrag.setEnabled(mode == "colorFunction")
+
+    INTERSECTION_OPERATIONS = ("IntersectingSlicesVisibility", "IntersectingSlicesInteractive")
+
+    def setSliceIntersections(self, shown):
+        """The slice intersections in the views, interactive (Slicer's Interaction
+        option on): drag a line to move a slice, its handles to rotate it."""
+        logic = slicer.app.applicationLogic()
+        logic.SetIntersectingSlicesEnabled(slicer.vtkMRMLApplicationLogic.IntersectingSlicesInteractive, True)
+        logic.SetIntersectingSlicesEnabled(slicer.vtkMRMLApplicationLogic.IntersectingSlicesVisibility, bool(shown))
+        button = self.header.intersectionsButton if getattr(self, "header", None) is not None else None
+        if button is not None and button.checked != bool(shown):
+            button.blockSignals(True)
+            button.checked = bool(shown)
+            button.blockSignals(False)
 
     def styleViews(self):
         """Views on the ink background, with the view bars of the Workbench
@@ -1303,6 +1327,9 @@ class Workbench:
             "layout": layoutManager.layout,
             "views": [(node.GetID(), node.GetBackgroundColor(), node.GetBackgroundColor2(), node.GetBoxVisible())
                       for node in slicer.util.getNodesByClass("vtkMRMLViewNode")],
+            # Slicer's slice intersections (the Workbench has its own button)
+            "intersections": [(operation, slicer.app.applicationLogic().GetIntersectingSlicesEnabled(
+                getattr(slicer.vtkMRMLApplicationLogic, operation))) for operation in self.INTERSECTION_OPERATIONS],
         }
         mainWindow.menuBar().visible = False
         mainWindow.statusBar().visible = False
@@ -1380,6 +1407,8 @@ class Workbench:
         # the tool buttons follow the interaction mode (placement ended by a
         # right click), the developer button the Python console
         self.tool = "navigate"
+        # slice intersections off at the start (the button shows them, interactive)
+        self.setSliceIntersections(False)
         interaction = slicer.app.applicationLogic().GetInteractionNode()
         self.interactionObserver = interaction.AddObserver(interaction.InteractionModeChangedEvent,
                                                            self.onInteractionModeChanged)
@@ -1697,6 +1726,10 @@ class Workbench:
             slicer.mrmlScene.AddDefaultNode(previousDefault)
         else:
             slicer.mrmlScene.AddDefaultNode(slicer.vtkMRMLViewNode())
+        # Slicer's slice intersections as they were
+        for operation, enabled in self.saved.get("intersections", []):
+            slicer.app.applicationLogic().SetIntersectingSlicesEnabled(
+                getattr(slicer.vtkMRMLApplicationLogic, operation), enabled)
         # backgrounds and boxes of the 3D views (after the view decorator)
         for nodeID, color, color2, boxVisible in self.saved["views"]:
             node = slicer.mrmlScene.GetNodeByID(nodeID)

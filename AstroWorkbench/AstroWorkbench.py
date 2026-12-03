@@ -882,13 +882,37 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
     def test_HeaderTools(self):
         """Placement tools: clicked again, placement ends; placement ended in
-        the views (right click), navigation is checked again. The developer
-        button follows the Python console. No toolbar menu on a right click."""
+        the views (right click), navigation is checked again. The crosshair:
+        the small basic one. Slice intersections: off at the start, shown
+        interactive by their button (navigation stays), Slicer's settings back
+        at the exit. The developer button follows the Python console. No
+        toolbar menu on a right click."""
         self.cube()
+        logic = slicer.app.applicationLogic()
+        visibility = slicer.vtkMRMLApplicationLogic.IntersectingSlicesVisibility
+        interactive = slicer.vtkMRMLApplicationLogic.IntersectingSlicesInteractive
+        logic.SetIntersectingSlicesEnabled(interactive, False)
+        logic.SetIntersectingSlicesEnabled(visibility, True)
         workbench().enter()
         self.process()
         header = workbench().header
         interaction = slicer.app.applicationLogic().GetInteractionNode()
+        self.assertFalse(logic.GetIntersectingSlicesEnabled(visibility))
+        self.assertFalse(header.intersectionsButton.checked)
+        header.intersectionsButton.click()
+        self.process()
+        self.assertTrue(logic.GetIntersectingSlicesEnabled(visibility))
+        self.assertTrue(logic.GetIntersectingSlicesEnabled(interactive))
+        self.assertTrue(header.navigateButton.checked)
+        header.crosshairButton.click()
+        self.process()
+        crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
+        self.assertEqual(crosshair.GetCrosshairMode(), slicer.vtkMRMLCrosshairNode.ShowSmallBasic)
+        self.assertTrue(header.intersectionsButton.checked)
+        header.navigateButton.click()
+        header.intersectionsButton.click()
+        self.process()
+        self.assertFalse(logic.GetIntersectingSlicesEnabled(visibility))
         for button in (header.pointsButton, header.lineButton, header.closedCurveButton):
             button.click()
             self.process()
@@ -921,6 +945,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         workbench().exit()
         self.process()
         self.assertNotEqual(mainWindow.contextMenuPolicy, qt.Qt.PreventContextMenu)
+        self.assertTrue(logic.GetIntersectingSlicesEnabled(visibility))
+        self.assertFalse(logic.GetIntersectingSlicesEnabled(interactive))
+        logic.SetIntersectingSlicesEnabled(visibility, False)
+        logic.SetIntersectingSlicesEnabled(interactive, True)
 
     def checkColorFunctionTool(self, header, interaction):
         """Colour-function tool: window/level of Slicer in the 2D views; a
