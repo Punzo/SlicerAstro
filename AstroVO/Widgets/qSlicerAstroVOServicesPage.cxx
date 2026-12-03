@@ -33,6 +33,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -242,6 +243,8 @@ public:
 
   void init();
   /// The values of the editor
+  /// Searched or not: saved at once, the switch of the editor and the list follow
+  void setServiceEnabled(int id, bool enabled);
   QVariantMap editorValues() const;
   /// The editor shows a service (or a new one: id 0)
   void showService(int id);
@@ -340,12 +343,10 @@ void qSlicerAstroVOServicesPagePrivate::init()
   this->List->setStyleSheet("QListWidget { background: transparent; border: none; outline: 0; }");
   this->List->viewport()->setAutoFillBackground(false);
   ServiceDelegate* delegate = new ServiceDelegate(this->List);
-  delegate->Toggle = [this](int id, bool enabled)
+  delegate->Toggle = [this, q](int id, bool enabled)
     {
-    if (this->Database)
-      {
-      this->Database->setServiceEnabled(id, enabled);
-      }
+    // (after the click: the list is filled again)
+    QTimer::singleShot(0, q, [this, id, enabled]() { this->setServiceEnabled(id, enabled); });
     };
   this->List->setItemDelegate(delegate);
   this->List->setFixedWidth(330);
@@ -603,7 +604,15 @@ void qSlicerAstroVOServicesPagePrivate::init()
     QObject::connect(field, &QLineEdit::textChanged, q, [this]() { this->updateButtons(); });
     }
   QObject::connect(this->NoteEdit, &QPlainTextEdit::textChanged, q, [this]() { this->updateButtons(); });
-  QObject::connect(this->EnabledCheckBox, &QCheckBox::toggled, q, [this]() { this->updateButtons(); });
+  // searched or not: saved at once (as the switch of its row)
+  QObject::connect(this->EnabledCheckBox, &QCheckBox::toggled, q, [this](bool enabled)
+    {
+    if (this->Current > 0 && !this->Updating)
+      {
+      this->setServiceEnabled(this->Current, enabled);
+      }
+    this->updateButtons();
+    });
   QObject::connect(this->ModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), q, [this]()
     {
     // a MocServer has no ObsCore query on the sky
@@ -704,6 +713,23 @@ void qSlicerAstroVOServicesPagePrivate::confirm(const QString& kind, const QStri
   this->Message->showMessage(kind, text);
   this->Message->addAction("yes", actionText, true);
   this->Message->addAction("no", keepText);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOServicesPagePrivate::setServiceEnabled(int id, bool enabled)
+{
+  if (!this->Database || id <= 0)
+    {
+    return;
+    }
+  if (id == this->Current && this->EnabledCheckBox->isChecked() != enabled)
+    {
+    const QSignalBlocker blocker(this->EnabledCheckBox);
+    this->EnabledCheckBox->setChecked(enabled);
+    }
+  // saved (the settings), the list and the editor follow
+  this->Database->setServiceEnabled(id, enabled);
+  this->updateButtons();
 }
 
 //-----------------------------------------------------------------------------
@@ -911,6 +937,8 @@ void qSlicerAstroVOServicesPage::refresh()
     {
     return;
     }
+  // (the registry, when shown, stays: the list changes beside it)
+  const bool registryShown = this->isRegistryShown();
   d->Updating = true;
   d->List->clear();
   const QVariantList services = d->Database->services();
@@ -956,8 +984,17 @@ void qSlicerAstroVOServicesPage::refresh()
     }
   else
     {
-    d->updateStatus(d->Database->service(id));
+    // the changes being made stay; searched or not follows the saved value
+    const QVariantMap service = d->Database->service(id);
+    const QSignalBlocker enabledBlocker(d->EnabledCheckBox);
+    d->EnabledCheckBox->setChecked(service.value("enabled").toInt() != 0);
+    d->updateStatus(service);
     d->updateButtons();
+    }
+  if (registryShown)
+    {
+    d->Editor->setVisible(false);
+    d->RegistryCard->setVisible(true);
     }
 }
 
@@ -1028,7 +1065,8 @@ bool qSlicerAstroVOServicesPage::hasChanges() const
       return true;
       }
     }
-  return values.value("enabled").toBool() != (service.value("enabled").toInt() != 0);
+  // (searched or not: saved at once by its switch, not a change to save)
+  return false;
 }
 
 //-----------------------------------------------------------------------------
@@ -1276,13 +1314,7 @@ int qSlicerAstroVOServicesPage::addFromRegistry(int row)
   d->RegistryMessage->showMessage("success", tr("%1 added: it is searched with the other archives (Test checks "
                                                 "that it answers).").arg(entry.value("title").toString()));
   // (the list shows it; the registry stays for more)
-  const bool shown = this->isRegistryShown();
   d->Current = id;
   this->refresh();
-  if (shown)
-    {
-    d->Editor->setVisible(false);
-    d->RegistryCard->setVisible(true);
-    }
   return id;
 }

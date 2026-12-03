@@ -688,7 +688,8 @@ QVariantList qSlicerAstroVODatabase::services() const
 {
   Q_D(const qSlicerAstroVODatabase);
   return const_cast<qSlicerAstroVODatabasePrivate*>(d)->rows(
-    "SELECT * FROM services ORDER BY builtin DESC, enabled DESC, name COLLATE NOCASE");
+    // (searched or not, an archive keeps its place in the lists)
+    "SELECT * FROM services ORDER BY builtin DESC, name COLLATE NOCASE");
 }
 
 //-----------------------------------------------------------------------------

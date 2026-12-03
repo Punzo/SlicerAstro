@@ -56,7 +56,6 @@
 #include <QMouseEvent>
 #include <QButtonGroup>
 #include <QProgressBar>
-#include <QWidgetAction>
 #include <QFontMetricsF>
 #include <QPointer>
 #include <QProcess>
@@ -100,10 +99,12 @@
 // MRML and Slicer logic includes
 #include <vtkMRMLSelectionNode.h>
 #include <vtkSlicerApplicationLogic.h>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 
 // AstroVolume includes
+#include <qSlicerAstroAnimation.h>
 #include <qSlicerAstroMessageWidget.h>
 #include <qSlicerAstroPackagePage.h>
 #include <qSlicerAstroRowMenuButton.h>
@@ -2036,6 +2037,7 @@ public:
   QButtonGroup* TabGroup{nullptr};
   QToolButton* ResultsTab{nullptr};
   QToolButton* HistoryButton{nullptr};
+  QFrame* HistoryPanel{nullptr};
   /// the page of a tab (0 results, 1 activity, 2 archives, 3 SAMP)
   void showTab(int index);
   void updateTabs();
@@ -2148,25 +2150,24 @@ void qSlicerAstroVOBrowserPrivate::init()
   qSlicerAstroTheme::setLabelRole(this->SearchTitle, "section");
   this->SearchTitle->setObjectName("AstroVOSearchTitle");
   resultsHeader->addWidget(this->SearchTitle);
-  // the searches made: a list under the History button (search again, remove
-  // from the menu of a row)
+  // the searches made: a panel that opens under the title (search again,
+  // remove from the menu of a row)
   this->HistoryButton = new QToolButton(results);
   this->HistoryButton->setObjectName("AstroVOHistoryButton");
   this->HistoryButton->setText(Tr("History"));
   this->HistoryButton->setIcon(qSlicerAstroTheme::instance()->icon("clock", "muted"));
   this->HistoryButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  this->HistoryButton->setPopupMode(QToolButton::InstantPopup);
+  this->HistoryButton->setCheckable(true);
   this->HistoryButton->setAutoRaise(true);
-  this->HistoryButton->setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }");
   this->HistoryButton->setToolTip(Tr("The searches made: show one, search again, remove"));
-  QMenu* historyMenu = new QMenu(this->HistoryButton);
-  historyMenu->setObjectName("AstroVOHistoryMenu");
-  QWidget* history = new QWidget(historyMenu);
-  QVBoxLayout* historyLayout = new QVBoxLayout(history);
+  this->HistoryPanel = new QFrame(results);
+  this->HistoryPanel->setObjectName("AstroVOHistoryPanel");
+  this->HistoryPanel->setProperty("astroRole", "card");
+  QVBoxLayout* historyLayout = new QVBoxLayout(this->HistoryPanel);
   historyLayout->setContentsMargins(8, 8, 8, 8);
   historyLayout->setSpacing(6);
-  historyLayout->addWidget(Overline(Tr("Searches"), history));
-  this->SearchesView = new QListView(history);
+  historyLayout->addWidget(Overline(Tr("Searches"), this->HistoryPanel));
+  this->SearchesView = new QListView(this->HistoryPanel);
   this->SearchesView->setObjectName("AstroVOSearchesView");
   this->SearchesView->setModel(this->Searches);
   StyleItemView(this->SearchesView);
@@ -2174,13 +2175,28 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->SearchesView->setContextMenuPolicy(Qt::CustomContextMenu);
   // the menu of a search (right-click) also from a button on the row
   qSlicerAstroRowMenuButton::attach(this->SearchesView);
-  this->SearchesView->setFixedSize(340, 320);
   historyLayout->addWidget(this->SearchesView);
-  QWidgetAction* historyAction = new QWidgetAction(historyMenu);
-  historyAction->setDefaultWidget(history);
-  historyMenu->addAction(historyAction);
-  this->HistoryButton->setMenu(historyMenu);
-  QObject::connect(this->SearchesView, &QListView::clicked, historyMenu, &QMenu::close);
+  // as tall as its searches, up to four (then it scrolls)
+  auto fitSearches = [this]()
+    {
+    const int rows = std::max(1, std::min(4, this->Searches->rowCount()));
+    const int rowHeight = this->Searches->rowCount() > 0 ? this->SearchesView->sizeHintForRow(0) : 48;
+    this->SearchesView->setFixedHeight(rows * rowHeight + 2 * this->SearchesView->frameWidth() + 4);
+    };
+  fitSearches();
+  QObject::connect(this->Searches, &QAbstractItemModel::rowsInserted, this->SearchesView, fitSearches);
+  QObject::connect(this->Searches, &QAbstractItemModel::rowsRemoved, this->SearchesView, fitSearches);
+  QObject::connect(this->Searches, &QAbstractItemModel::modelReset, this->SearchesView, fitSearches);
+  this->HistoryPanel->setVisible(false);
+  QObject::connect(this->HistoryButton, &QToolButton::toggled, this->HistoryPanel, [this](bool shown)
+    {
+    qSlicerAstroAnimation::setExpanded(this->HistoryPanel, shown);
+    });
+  // a search chosen: its results, the panel closes
+  QObject::connect(this->SearchesView, &QListView::clicked, this->HistoryButton, [this]()
+    {
+    this->HistoryButton->setChecked(false);
+    });
   resultsHeader->addWidget(this->HistoryButton);
   resultsHeader->addStretch(1);
   this->ListButton = new QToolButton(results);
@@ -2206,6 +2222,7 @@ void qSlicerAstroVOBrowserPrivate::init()
   views->layout()->addWidget(this->CardsButton);
   resultsHeader->addWidget(views);
   resultsLayout->addLayout(resultsHeader);
+  resultsLayout->addWidget(this->HistoryPanel);
   this->SearchStatus = new QWidget(results);
   this->SearchStatus->setObjectName("AstroVOSearchStatus");
   QHBoxLayout* chips = new QHBoxLayout(this->SearchStatus);
@@ -2254,6 +2271,8 @@ void qSlicerAstroVOBrowserPrivate::init()
   detailsArea->setObjectName("AstroVODetailsArea");
   detailsArea->setWidgetResizable(true);
   detailsArea->setFrameShape(QFrame::NoFrame);
+  // (the details fit the width of the panel: no sideways scrolling)
+  detailsArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   detailsArea->setWidget(this->createDetails());
   detailsCardLayout->addWidget(detailsArea);
   detailsCard->setMinimumWidth(340);
@@ -2953,10 +2972,11 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
     });
   downloadMenuButton->setMenu(downloadMenu);
   this->ImportButton = new QPushButton(qSlicerAstroTheme::instance()->icon("fileData", "on-accent"),
-                                       Tr("Import into the scene"), this->Details);
+                                       Tr("Import"), this->Details);
   this->ImportButton->setObjectName("AstroVOImportButton");
   this->ImportButton->setProperty("astroRole", "primary");
   this->ImportButton->setToolTip(Tr("Import the retrieved file into the scene (double click on its row)"));
+  // (short labels and icons: the bar fits the narrowest details panel)
   this->FolderButton = new QPushButton(qSlicerAstroTheme::instance()->icon("folder", "text"), QString(), this->Details);
   this->FolderButton->setObjectName("AstroVOFolderButton");
   this->FolderButton->setToolTip(Tr("Show the folder of the file"));
@@ -2967,12 +2987,13 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   productButtons->addWidget(this->DownloadButton);
   productButtons->addWidget(downloadMenuButton);
   productButtons->addWidget(this->ImportButton);
-  this->SendSampButton = new QPushButton(qSlicerAstroTheme::instance()->icon("share", "text"), Tr("Send via SAMP"),
+  productButtons->addStretch(1);
+  this->SendSampButton = new QPushButton(qSlicerAstroTheme::instance()->icon("share", "text"), QString(),
                                          this->Details);
   this->SendSampButton->setObjectName("AstroVOSendSampButton");
+  this->SendSampButton->setAccessibleName(Tr("Send via SAMP"));
   this->SendSampButton->setVisible(false);
   productButtons->addWidget(this->SendSampButton);
-  productButtons->addStretch(1);
   productButtons->addWidget(this->FolderButton);
   productButtons->addWidget(this->RemoveFileButton);
   layout->addLayout(productButtons);
@@ -4289,7 +4310,7 @@ void qSlicerAstroVOBrowserPrivate::updateProducts()
   this->SendSampButton->setEnabled(
     !qSlicerAstroVOSamp::instance()->clientsAccepting(sampItem.value("mtype").toString()).isEmpty());
   this->SendSampButton->setToolTip(this->SendSampButton->isEnabled() ?
-                                     Tr("Send it to the applications connected by SAMP (%1)")
+                                     Tr("Send via SAMP: to the applications connected (%1)")
                                        .arg(sampItem.value("mtype").toString()) :
                                      Tr("No application connected by SAMP takes it"));
   const QVariantMap result = this->Database->result(this->CurrentResult);

@@ -1237,6 +1237,47 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             self.assertTrue(page.save())
             self.assertEqual(database.service(fixture)["title"], "Local fixture archive")
             self.assertFalse(page.hasChanges())
+            # searched or not: the switch of the editor and the one of the row
+            # save at once, each follows the other, the row keeps its place
+            servicesList = slicer.util.findChild(browser, "AstroVOServicesList")
+            enabledSwitch = slicer.util.findChild(browser, "AstroVOServiceEnabled")
+            order = [service["id"] for service in database.services()]
+
+            def rowOf(serviceId):
+                return [row for row in range(servicesList.count)
+                        if servicesList.item(row).data(qt.Qt.UserRole + 1) == serviceId][0]
+
+            self.assertTrue(enabledSwitch.checked)
+            enabledSwitch.click()
+            self.assertEqual(database.service(fixture)["enabled"], 0)
+            self.assertFalse(page.hasChanges())
+            self.assertEqual([service["id"] for service in database.services()], order)
+            stored = json.loads(qt.QSettings(settings, qt.QSettings.IniFormat).value("SlicerAstro/VOServices"))
+            self.assertFalse([service for service in stored["added"] if service["name"] == "Fixture"][0]["enabled"])
+            row = rowOf(fixture)
+            rect = servicesList.visualItemRect(servicesList.item(row))
+            point = qt.QPointF(rect.right() - 1 - 46 + 17, rect.top() + 2 + 8 + 9)
+            for kind in (qt.QEvent.MouseButtonPress, qt.QEvent.MouseButtonRelease):
+                globalPoint = qt.QPointF(servicesList.viewport().mapToGlobal(point.toPoint()))
+                qt.QApplication.sendEvent(servicesList.viewport(), qt.QMouseEvent(
+                    kind, point, point, globalPoint, qt.Qt.LeftButton,
+                    qt.Qt.LeftButton if kind == qt.QEvent.MouseButtonPress else qt.Qt.NoButton, qt.Qt.NoModifier))
+            slicer.app.processEvents()
+            self.assertEqual(database.service(fixture)["enabled"], 1)
+            self.assertTrue(enabledSwitch.checked)
+            self.assertEqual(rowOf(fixture), row)
+            self.assertEqual(page.currentService(), fixture)
+            # (switched elsewhere, e.g. by a search on one archive: the editor
+            # follows, nothing to save)
+            database.setServiceEnabled(fixture, False)
+            self.assertFalse(enabledSwitch.checked)
+            self.assertFalse(page.hasChanges())
+            title.text = "Being edited"
+            database.setServiceEnabled(fixture, True)
+            self.assertTrue(enabledSwitch.checked)
+            self.assertEqual(title.text, "Being edited")
+            title.text = "Local fixture archive"
+            self.assertFalse(page.hasChanges())
             job = page.test()
             self.assertGreater(job, 0)
             self.assertTrue(self.wait(browser.jobManager(), 60, job), browser.jobManager().workerLog())
@@ -1346,9 +1387,23 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertGreater(servicesList.count, 0)
         browser.showArchives(False)
         self.assertEqual(stack.currentIndex, 0)
-        # the searches under the History button
-        self.assertIsNotNone(slicer.util.findChild(browser, "AstroVOHistoryButton").menu())
-        self.assertEqual(slicer.util.findChild(browser, "AstroVOSearchesView").model().rowCount(), 1)
+        # the searches in a panel under the title (no popup), opened and
+        # closed by the History button, closed when a search is chosen
+        historyButton = slicer.util.findChild(browser, "AstroVOHistoryButton")
+        historyPanel = slicer.util.findChild(browser, "AstroVOHistoryPanel")
+        self.assertIsNone(historyButton.menu())
+        self.assertTrue(historyPanel.isHidden())
+        historyButton.click()
+        self.assertFalse(historyPanel.isHidden())
+        searchesView = slicer.util.findChild(browser, "AstroVOSearchesView")
+        self.assertEqual(searchesView.model().rowCount(), 1)
+        # (a click on the row: its signal)
+        searchesView.clicked(searchesView.model().index(0, 0))
+        self.assertFalse(historyButton.checked)
+        start = time.time()
+        while not historyPanel.isHidden() and time.time() - start < 5:
+            slicer.app.processEvents()
+        self.assertTrue(historyPanel.isHidden())
         # SAMP messages: newest first, the empty note hidden
         sampPanel = slicer.util.findChild(browser, "AstroVOSampPanel")
         sampPanel.addActivity("TOPCAT sent a table", "received")

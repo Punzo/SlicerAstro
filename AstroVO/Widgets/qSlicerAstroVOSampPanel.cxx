@@ -44,6 +44,7 @@
 #include <vtkMRMLScene.h>
 
 // AstroVolume includes
+#include <qSlicerAstroDatasetSelector.h>
 #include <qSlicerAstroMessageWidget.h>
 #include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
@@ -187,27 +188,6 @@ public:
 };
 
 //-----------------------------------------------------------------------------
-/// The nodes of the scene, listed again when the list opens (no observer of
-/// the scene: the browser that shows the panel lives until the end)
-class NodeComboBox : public QComboBox
-{
-public:
-  explicit NodeComboBox(QWidget* parent)
-    : QComboBox(parent)
-  {
-  }
-  void showPopup() override
-  {
-    if (this->Refresh)
-      {
-      this->Refresh();
-      }
-    QComboBox::showPopup();
-  }
-  std::function<void()> Refresh;
-};
-
-//-----------------------------------------------------------------------------
 /// The chips of the applications, wrapped on several rows
 class FlowLayout : public QLayout
 {
@@ -305,7 +285,7 @@ public:
   FlowLayout* AppsLayout{nullptr};
   QLabel* AppsNote{nullptr};
   QWidget* SendColumn{nullptr};
-  NodeComboBox* NodeCombo{nullptr};
+  qSlicerAstroDatasetSelector* NodeSelector{nullptr};
   QComboBox* RecipientCombo{nullptr};
   QPushButton* SendButton{nullptr};
   QCheckBox* CrosshairCheck{nullptr};
@@ -383,13 +363,25 @@ void qSlicerAstroVOSampPanelPrivate::init()
   sendLayout->setContentsMargins(0, 0, 0, 0);
   sendLayout->setSpacing(6);
   sendLayout->addWidget(Overline(Tr("Send to the applications"), this->SendColumn));
-  this->NodeCombo = new NodeComboBox(this->SendColumn);
-  this->NodeCombo->setObjectName("AstroVOSampNodeCombo");
-  this->NodeCombo->Refresh = [q]() { q->updateNodes(); };
-  this->NodeCombo->setToolTip(Tr(
+  // the selector of the data of the panels (previews of the data, icons of
+  // the tables and point lists)
+  this->NodeSelector = new qSlicerAstroDatasetSelector(this->SendColumn);
+  this->NodeSelector->setObjectName("AstroVOSampNodeSelector");
+  this->NodeSelector->setNodeTypes(QStringList() << "vtkMRMLAstroVolumeNode" << "vtkMRMLTableNode"
+                                                 << "vtkMRMLMarkupsFiducialNode");
+  this->NodeSelector->setTypeIcon("vtkMRMLTableNode", "table");
+  this->NodeSelector->setTypeIcon("vtkMRMLMarkupsFiducialNode", "pin");
+  this->NodeSelector->setNoneText(Tr("Choose the data, a table or a point list"));
+  this->NodeSelector->setMRMLScene(qSlicerCoreApplication::application() ?
+                                   qSlicerCoreApplication::application()->mrmlScene() : nullptr);
+  // (the browser showing the panel lives until the end: its observers of the
+  // scene go before)
+  QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this->NodeSelector,
+                   [this]() { this->NodeSelector->setMRMLScene(nullptr); });
+  this->NodeSelector->setToolTip(Tr(
     "A data cube or image (as a FITS file), a table (e.g. a catalogue of sources) or a point list (the sky "
     "positions of its points on the active data)."));
-  sendLayout->addWidget(this->NodeCombo);
+  sendLayout->addWidget(this->NodeSelector);
   QHBoxLayout* recipientRow = new QHBoxLayout();
   recipientRow->setSpacing(6);
   this->RecipientCombo = new QComboBox(this->SendColumn);
@@ -455,8 +447,8 @@ void qSlicerAstroVOSampPanelPrivate::init()
       }
     });
   QObject::connect(this->SendButton, &QPushButton::clicked, q, [q]() { q->send(); });
-  QObject::connect(this->NodeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), q,
-                   [q](int) { q->updateRecipients(); });
+  QObject::connect(this->NodeSelector, &qSlicerAstroDatasetSelector::currentNodeChanged, q,
+                   [q](vtkMRMLNode*) { q->updateRecipients(); });
   QObject::connect(this->CrosshairCheck, &QCheckBox::toggled, this->Samp, &qSlicerAstroVOSamp::setShareCrosshair);
   QObject::connect(this->AutoConnectCheck, &QCheckBox::toggled, this->Samp, &qSlicerAstroVOSamp::setAutoConnect);
   QObject::connect(this->Samp, &qSlicerAstroVOSamp::stateChanged, q, &qSlicerAstroVOSampPanel::updateState);
@@ -480,10 +472,7 @@ void qSlicerAstroVOSampPanelPrivate::init()
 //-----------------------------------------------------------------------------
 vtkMRMLNode* qSlicerAstroVOSampPanelPrivate::currentNode() const
 {
-  vtkMRMLScene* scene = qSlicerCoreApplication::application() ? qSlicerCoreApplication::application()->mrmlScene()
-                                                                : nullptr;
-  const QString id = this->NodeCombo->currentData().toString();
-  return (scene && !id.isEmpty()) ? scene->GetNodeByID(id.toUtf8().constData()) : nullptr;
+  return this->NodeSelector->currentNode();
 }
 
 //-----------------------------------------------------------------------------
@@ -544,19 +533,14 @@ Qt::Orientation qSlicerAstroVOSampPanel::orientation() const
 void qSlicerAstroVOSampPanel::setNodeToSend(const QString& nodeID)
 {
   Q_D(qSlicerAstroVOSampPanel);
-  this->updateNodes();
-  const int index = d->NodeCombo->findData(nodeID);
-  if (index >= 0)
-    {
-    d->NodeCombo->setCurrentIndex(index);
-    }
+  d->NodeSelector->setCurrentNodeID(nodeID);
 }
 
 //-----------------------------------------------------------------------------
 QString qSlicerAstroVOSampPanel::nodeToSend() const
 {
   Q_D(const qSlicerAstroVOSampPanel);
-  return d->NodeCombo->currentData().toString();
+  return d->NodeSelector->currentNodeID();
 }
 
 //-----------------------------------------------------------------------------
@@ -591,33 +575,15 @@ int qSlicerAstroVOSampPanel::send()
 void qSlicerAstroVOSampPanel::updateNodes()
 {
   Q_D(qSlicerAstroVOSampPanel);
-  vtkMRMLScene* scene = qSlicerCoreApplication::application() ? qSlicerCoreApplication::application()->mrmlScene()
-                                                                : nullptr;
-  const QString current = d->NodeCombo->currentData().toString();
-  const QSignalBlocker blocker(d->NodeCombo);
-  d->NodeCombo->clear();
-  if (scene)
+  // the first data when none is chosen (the selector lists the scene)
+  if (!d->NodeSelector->currentNode())
     {
-    for (const char* className : {"vtkMRMLAstroVolumeNode", "vtkMRMLTableNode", "vtkMRMLMarkupsFiducialNode"})
+    const QList<vtkMRMLNode*> nodes = d->NodeSelector->nodes();
+    if (!nodes.isEmpty())
       {
-      std::vector<vtkMRMLNode*> nodes;
-      scene->GetNodesByClass(className, nodes);
-      for (vtkMRMLNode* node : nodes)
-        {
-        if (node && node->GetID() && !node->GetHideFromEditors())
-          {
-          d->NodeCombo->addItem(QString::fromUtf8(node->GetName() ? node->GetName() : node->GetID()),
-                                QString::fromUtf8(node->GetID()));
-          }
-        }
+      d->NodeSelector->setCurrentNode(nodes.first());
       }
     }
-  if (d->NodeCombo->count() == 0)
-    {
-    d->NodeCombo->addItem(Tr("No data, table or point list"), QString());
-    }
-  const int index = d->NodeCombo->findData(current);
-  d->NodeCombo->setCurrentIndex(index >= 0 ? index : 0);
   this->updateRecipients();
 }
 

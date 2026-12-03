@@ -29,8 +29,10 @@
 #include <vtkImageData.h>
 
 // MRML includes
+#include <vtkMRMLMarkupsNode.h>
 #include <vtkMRMLScene.h>
 #include <vtkMRMLSegmentationNode.h>
+#include <vtkMRMLTableNode.h>
 #include <vtkMRMLVolumeNode.h>
 #include <vtkSegmentation.h>
 
@@ -289,8 +291,42 @@ void qSlicerAstroDatasetSelector::addExtraAction(QAction* action)
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroDatasetSelector::setTypeIcon(const QString& type, const QString& iconName)
+{
+  this->TypeIcons[type] = iconName;
+  this->update();
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroDatasetSelector::iconNameOf(vtkMRMLNode* node) const
+{
+  if (!node || vtkMRMLVolumeNode::SafeDownCast(node))
+    {
+    return QString();
+    }
+  for (auto it = this->TypeIcons.constBegin(); it != this->TypeIcons.constEnd(); ++it)
+    {
+    if (node->IsA(it.key().toUtf8().constData()))
+      {
+      return it.value();
+      }
+    }
+  return this->NodeIcon;
+}
+
+//-----------------------------------------------------------------------------
 QString qSlicerAstroDatasetSelector::defaultSubtitle(vtkMRMLNode* node) const
 {
+  if (vtkMRMLTableNode* table = vtkMRMLTableNode::SafeDownCast(node))
+    {
+    const int rows = table->GetNumberOfRows();
+    return rows == 1 ? tr("table · 1 row") : tr("table · %1 rows").arg(rows);
+    }
+  if (vtkMRMLMarkupsNode* markups = vtkMRMLMarkupsNode::SafeDownCast(node))
+    {
+    const int points = markups->GetNumberOfControlPoints();
+    return points == 1 ? tr("point list · 1 point") : tr("point list · %1 points").arg(points);
+    }
   vtkMRMLSegmentationNode* segmentation = vtkMRMLSegmentationNode::SafeDownCast(node);
   if (segmentation && segmentation->GetSegmentation())
     {
@@ -361,7 +397,7 @@ void qSlicerAstroDatasetSelector::paintEvent(QPaintEvent* event)
     painter.drawPixmap(x, top, thumbnail);
     x += ThumbnailWidth + 9;
     }
-  else if (node && !this->NodeIcon.isEmpty())
+  else if (node && !this->iconNameOf(node).isEmpty())
     {
     // no preview: the icon of the kind of node in a tile of the same size
     QPainterPath tile;
@@ -370,7 +406,7 @@ void qSlicerAstroDatasetSelector::paintEvent(QPaintEvent* event)
     painter.setPen(QPen(theme->color("line"), 1.));
     painter.drawPath(tile);
     const int iconSize = 18;
-    theme->icon(this->NodeIcon, "muted").paint(&painter, QRect(x + (ThumbnailWidth - iconSize) / 2,
+    theme->icon(this->iconNameOf(node), "muted").paint(&painter, QRect(x + (ThumbnailWidth - iconSize) / 2,
       top + (ThumbnailHeight - iconSize) / 2, iconSize, iconSize));
     x += ThumbnailWidth + 9;
     }
@@ -428,14 +464,34 @@ void qSlicerAstroDatasetSelector::showMenu()
     {
     vtkMRMLVolumeNode* volume = vtkMRMLVolumeNode::SafeDownCast(node);
     QAction* action = menu.addAction(QString::fromUtf8(node->GetName()));
-    if (volume || this->NodeIcon.isEmpty())
+    const QString iconName = this->iconNameOf(node);
+    if (volume || iconName.isEmpty())
       {
       action->setIcon(QIcon(qSlicerAstroThumbnails::instance()->roundedPixmap(
         volume, 32, 24, 4., this->devicePixelRatioF())));
       }
+    else if (this->NodeIcon.isEmpty())
+      {
+      // among the previews of the data: the icon in a tile of their size
+      const qreal ratio = this->devicePixelRatioF();
+      QPixmap tile(QSize(32, 24) * ratio);
+      tile.setDevicePixelRatio(ratio);
+      tile.fill(Qt::transparent);
+      QPainter tilePainter(&tile);
+      tilePainter.setRenderHint(QPainter::Antialiasing);
+      QPainterPath tilePath;
+      tilePath.addRoundedRect(QRectF(0.5, 0.5, 31., 23.), 4., 4.);
+      qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
+      tilePainter.fillPath(tilePath, theme->color("panel"));
+      tilePainter.setPen(QPen(theme->color("line"), 1.));
+      tilePainter.drawPath(tilePath);
+      theme->icon(iconName, "muted").paint(&tilePainter, QRect(9, 5, 14, 14));
+      tilePainter.end();
+      action->setIcon(QIcon(tile));
+      }
     else
       {
-      action->setIcon(qSlicerAstroTheme::instance()->icon(this->NodeIcon, "muted"));
+      action->setIcon(qSlicerAstroTheme::instance()->icon(iconName, "muted"));
       }
     action->setCheckable(true);
     action->setChecked(node == this->CurrentNode);

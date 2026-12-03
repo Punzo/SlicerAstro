@@ -39,6 +39,8 @@ set(${KIT}_SRCS
   qMRMLSliceAstroWidget.cxx
   qMRMLSliceAstroWidget.h
   qMRMLSliceAstroWidget_p.h
+  qSlicerAstroAnimation.cxx
+  qSlicerAstroAnimation.h
   qSlicerAstroAxisScrubber.cxx
   qSlicerAstroAxisScrubber.h
   qSlicerAstroBeam3DButton.cxx

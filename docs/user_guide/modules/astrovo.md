@@ -27,8 +27,9 @@ and the VO folder) and **SAMP** (a dot: green when connected).
 - **Data**: cubes, images, spectra or all types.
 - **Spectral range**: any, the HI line at a range of velocities (cz, optical
   convention), a range of frequencies or of wavelengths.
-- **Archives** (the tab): the services searched; the switch of each turns
-  it on or off. SlicerAstro lists CADC, CASDA, ALMA,
+- **Archives** (the tab): the services searched; the switch of each (on
+  its row, or *Search this archive* in its description) turns it on or off,
+  saved at once. SlicerAstro lists CADC, CASDA, ALMA,
   ESO, the Nobeyama 45 m telescope and the ALMA FITS files of the Japanese
   Virtual Observatory (JVO), and the surveys of the CDS (on); MAST, GAVO,
   ESA JWST and ASTRON are off (slower, less often useful for line data, or,
@@ -49,8 +50,9 @@ found; `+`: more than the 1000 kept), or why it failed. Click a chip to hide
 or show the results of that archive. While the search runs *Search* becomes
 *Stop*, which ends its queries.
 
-The searches made are under *History*, next to the title of the search
-(the menu of a row, or a right click: search again, remove).
+The searches made are under *History*, next to the title of the search: a
+panel that opens under it (choose a search to see its results; the menu of
+a row, or a right click: search again, remove).
 
 ## Results
 
@@ -155,9 +157,10 @@ direction (received, sent, an error) and its time.
   the other applications if they changed), tables and point lists (their
   sky positions on the active data, ICRS, and their velocities or
   frequencies) with *Send*; a product or retrieved file of the sky browser
-  with *Send via SAMP*; the results of a search as a table (the button next
-  to the list and cards views); the position of the crosshair (Shift + mouse
-  move in the views) with *Share the crosshair position*.
+  with its share button (*Send via SAMP*); the results of a search as a
+  table (the button next to the list and cards views); the position of the
+  crosshair (Shift + mouse move in the views) with *Share the crosshair
+  position*.
 - Selections: selecting sources of a table that came or went by SAMP selects
   their rows in the other application (`table.highlight.row`,
   `table.select.rowList`), and the other way round.

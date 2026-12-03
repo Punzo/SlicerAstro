@@ -22,6 +22,7 @@
 // Qt includes
 #include <QAbstractButton>
 #include <QList>
+#include <QMap>
 #include <QStringList>
 
 // CTK includes
@@ -71,6 +72,10 @@ public:
   /// Theme icon of the nodes that are not volumes (no preview), e.g. "lasso"
   QString nodeIcon() const;
   void setNodeIcon(const QString& iconName);
+  /// Theme icon of the nodes of a type (e.g. "table" for vtkMRMLTableNode),
+  /// when the selector takes several kinds of nodes; otherwise nodeIcon
+  Q_INVOKABLE void setTypeIcon(const QString& type, const QString& iconName);
+
   /// Actions at the end of the list, after a separator (e.g. "New mask")
   Q_INVOKABLE void addExtraAction(QAction* action);
   /// Only these nodes (IDs) can be selected (e.g. a dataset and its
@@ -106,6 +111,8 @@ protected:
   bool event(QEvent* event) override;
   bool accepts(vtkMRMLNode* node) const;
   QString defaultSubtitle(vtkMRMLNode* node) const;
+  /// Theme icon of a node that is not a volume (empty: none)
+  QString iconNameOf(vtkMRMLNode* node) const;
 
   vtkMRMLScene* Scene{nullptr};
   vtkMRMLNode* CurrentNode{nullptr};
@@ -115,6 +122,7 @@ protected:
   QString NoneText;
   QStringList NodeIDFilter;
   QString NodeIcon;
+  QMap<QString, QString> TypeIcons;
   QList<QAction*> ExtraActions;
 };
 
