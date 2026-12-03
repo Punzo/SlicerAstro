@@ -118,7 +118,8 @@ qSlicerAstroSlidingSelection::qSlicerAstroSlidingSelection(QButtonGroup* group, 
     this->setCurrentRect(rect);
     });
   QObject::connect(this->Animation, &QVariantAnimation::finished, this, [this]() { this->follow(false); });
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+  // (Qt 5 also has buttonToggled(int, bool))
   QObject::connect(group, &QButtonGroup::buttonToggled, this, [this](QAbstractButton*, bool checked)
 #else
   QObject::connect(group, QOverload<QAbstractButton*, bool>::of(&QButtonGroup::buttonToggled), this,
