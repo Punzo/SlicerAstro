@@ -78,7 +78,8 @@ auxiliary files, packages, cutout services.
   ([SODA](https://www.ivoa.net/documents/SODA/)), only the part of the data
   in a circle on the sky (and in a spectral range) is downloaded. The card
   is shown when the data are the product chosen (a preview or a thumbnail
-  cannot be cut).
+  cannot be cut). The cutout is a row of the products at once, with a bar
+  while the archive cuts the data and it downloads, then a green check.
 - **Import**: FITS data are loaded as
   datasets, pictures (PNG, JPEG, ...) as 2D datasets (the brightness of
   their colours, in pixel coordinates). Their nodes keep the provenance in the attributes

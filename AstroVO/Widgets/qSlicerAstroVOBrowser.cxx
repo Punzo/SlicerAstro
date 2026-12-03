@@ -102,6 +102,7 @@
 #include <vtkMRMLSelectionNode.h>
 #include <vtkSlicerApplicationLogic.h>
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <functional>
 
@@ -498,6 +499,8 @@ const int FileRole = Qt::UserRole + 9;
 const int ProgressRole = Qt::UserRole + 10;
 const int AmountRole = Qt::UserRole + 11;
 const int ActionRole = Qt::UserRole + 12;
+/// a cutout asked for, not retrieved yet (its key in PendingCutouts)
+const int PendingRole = Qt::UserRole + 13;
 
 //-----------------------------------------------------------------------------
 /// The searches, newest first: a few rows, read at once (no query left open)
@@ -1469,8 +1472,14 @@ public:
         }
       else
         {
-        // no size yet: a segment
-        bar.setWidth(track.width() * 0.25);
+        // no size yet (or a cutout cut by the archive): a segment that
+        // runs along the track, again and again
+        const double phase = (QDateTime::currentMSecsSinceEpoch() % 1400) / 1400.;
+        const double eased = phase < 0.5 ? 2. * phase * phase : 1. - 2. * (1. - phase) * (1. - phase);
+        const double segment = track.width() * 0.28;
+        const double start = track.left() - segment + (track.width() + segment) * eased;
+        bar = QRectF(std::max(track.left(), start), track.top(),
+                     std::min(track.right(), start + segment) - std::max(track.left(), start), track.height());
         }
       QPainterPath barPath;
       barPath.addRoundedRect(bar, 2., 2.);
@@ -2066,6 +2075,21 @@ public:
   QLabel* JobsSummary{nullptr};
   /// animates the spinners of the running jobs
   QTimer* JobsAnimation{nullptr};
+  /// the cutouts asked for: a row of the products at once, with a bar
+  /// (the archive cuts, then the download), until the file is retrieved
+  struct PendingCutout
+  {
+    int Result{-1};
+    int Job{-1};
+    QString Name;
+  };
+  QMap<int, PendingCutout> PendingCutouts;
+  int NextPendingCutout{1};
+  int addPendingCutout(int result, int job, const QString& name);
+  void setPendingCutoutJob(int key, int job);
+  void removePendingCutout(int key);
+  /// animates the bars of the products without a size (cyclic)
+  QTimer* ProductsAnimation{nullptr};
   void updateJobsSummary();
   QToolButton* JobsButton{nullptr};
   QLabel* StatusLabel{nullptr};
@@ -2955,6 +2979,12 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   productsDelegate->Action = [this](const QModelIndex& index, const QString& action)
     {
     const int product = index.data(Qt::UserRole).toInt();
+    const int pending = index.data(PendingRole).toInt();
+    if (action == "cancel" && pending > 0)
+      {
+      this->Jobs->cancel(this->PendingCutouts.value(pending).Job);
+      return;
+      }
     if (action == "cancel")
       {
       this->Jobs->cancel(this->ProductJobs.value(product, -1));
@@ -2969,6 +2999,10 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
       }
     };
   this->ProductsTable->setItemDelegate(productsDelegate);
+  this->ProductsAnimation = new QTimer(q);
+  this->ProductsAnimation->setInterval(40);
+  QObject::connect(this->ProductsAnimation, &QTimer::timeout, q,
+                   [this]() { this->ProductsTable->viewport()->update(); });
   this->ProductsTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   layout->addWidget(this->ProductsTable);
   // one bar for the row chosen: Download (and import) a product; Import,
@@ -4256,6 +4290,19 @@ void qSlicerAstroVOBrowserPrivate::fillProducts()
       preferred = list->count() - 1;
       }
     }
+  for (auto pending = this->PendingCutouts.constBegin(); pending != this->PendingCutouts.constEnd(); ++pending)
+    {
+    if (pending.value().Result != this->CurrentResult)
+      {
+      continue;
+      }
+    QListWidgetItem* item = new QListWidgetItem(qSlicerAstroTheme::instance()->icon("crop", "accent"), Tr("Cutout"), list);
+    item->setData(Qt::UserRole, -1);
+    item->setData(PendingRole, pending.key());
+    item->setData(SubtitleRole, pending.value().Name);
+    item->setData(FormatRole, QString("FITS"));
+    item->setToolTip(Tr("The cutout asked for: the archive cuts the data, then it is downloaded into the VO folder."));
+    }
   if (preferred < 0 && previousFile > 0)
     {
     // (the retrieved file chosen: now the row of its product)
@@ -4300,14 +4347,38 @@ void qSlicerAstroVOBrowserPrivate::updateProductProgress()
   const QVariantMap result = this->Database->result(this->CurrentResult);
   // (staged and survey data: the whole result, from the buttons below)
   const bool perProduct = !result.isEmpty() && !this->isStaged(result) && !this->isSurvey(result);
+  bool cyclic = false;
   for (int row = 0; row < this->ProductsTable->count(); ++row)
     {
     QListWidgetItem* item = this->ProductsTable->item(row);
     const int productId = item->data(Qt::UserRole).toInt();
+    const int pending = item->data(PendingRole).toInt();
     int progress = -1;
     QString amount;
     QString action;
-    if (productId > 0 && perProduct)
+    if (pending > 0)
+      {
+      // cut by the archive (no size: the cyclic bar), then downloaded
+      const QVariantMap job = this->Jobs->job(this->PendingCutouts.value(pending).Job);
+      const QString state = job.value("state").toString();
+      // (the cutout of an archive: its address, then the archive cuts while
+      // it is downloaded; a survey cutout: made from its tiles, measured)
+      const QString kind = job.value("kind").toString();
+      const bool measured = kind == "download" || kind == "survey";
+      progress = measured ? std::max(0, job.value("progress").toInt()) : 0;
+      amount = state == "queued" ? Tr("waiting") : kind == "download" ? Tr("downloading") : Tr("cutting the data");
+      if (measured && job.value("progress").toInt() > 0)
+        {
+        amount = QString("%1 %").arg(job.value("progress").toInt());
+        }
+      const QString message = job.value("message").toString();
+      if (!message.isEmpty())
+        {
+        amount += QString("  ·  ") + message;
+        }
+      action = "cancel";
+      }
+    else if (productId > 0 && perProduct)
       {
       const QVariantMap job = this->Jobs->job(this->ProductJobs.value(productId, -1));
       const QString state = job.value("state").toString();
@@ -4345,6 +4416,70 @@ void qSlicerAstroVOBrowserPrivate::updateProductProgress()
       item->setData(AmountRole, amount);
       item->setData(ActionRole, action);
       }
+    if (progress == 0)
+      {
+      cyclic = true;
+      }
+    }
+  if (cyclic && !this->ProductsAnimation->isActive() && qSlicerAstroAnimation::enabled())
+    {
+    this->ProductsAnimation->start();
+    }
+  else if (!cyclic && this->ProductsAnimation->isActive())
+    {
+    this->ProductsAnimation->stop();
+    }
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroVOBrowserPrivate::addPendingCutout(int result, int job, const QString& name)
+{
+  if (job <= 0)
+    {
+    return -1;
+    }
+  const int key = this->NextPendingCutout++;
+  PendingCutout pending;
+  pending.Result = result;
+  pending.Job = job;
+  pending.Name = name;
+  this->PendingCutouts.insert(key, pending);
+  if (result == this->CurrentResult)
+    {
+    this->fillProducts();
+    this->updateProductProgress();
+    this->updateProducts();
+    // the new row in sight
+    this->ProductsTable->scrollToBottom();
+    }
+  return key;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::setPendingCutoutJob(int key, int job)
+{
+  if (!this->PendingCutouts.contains(key))
+    {
+    return;
+    }
+  if (job <= 0)
+    {
+    this->removePendingCutout(key);
+    return;
+    }
+  this->PendingCutouts[key].Job = job;
+  this->updateProductProgress();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroVOBrowserPrivate::removePendingCutout(int key)
+{
+  const PendingCutout pending = this->PendingCutouts.take(key);
+  if (pending.Result == this->CurrentResult && pending.Result > 0)
+    {
+    this->fillProducts();
+    this->updateProductProgress();
+    this->updateProducts();
     }
 }
 
@@ -5355,9 +5490,11 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
     {
     base = SafeName(name);
     }
-  return d->track(d->Jobs->submit(
+  // its row in the products at once (key: set once the job is submitted)
+  std::shared_ptr<int> pending = std::make_shared<int>(-1);
+  const int job = d->track(d->Jobs->submit(
     "cutout", tr("Cutout of %1").arg(name), parameters,
-    [this, d, resultId, productId, import, name, base](const QVariantMap& answer)
+    [this, d, resultId, productId, import, name, base, pending](const QVariantMap& answer)
     {
       const QString cutout = QString::fromUtf8(
         QJsonDocument(QJsonObject::fromVariantMap(answer.value("cutout").toMap())).toJson(QJsonDocument::Compact));
@@ -5365,28 +5502,34 @@ int qSlicerAstroVOBrowser::downloadCutout(int productId, double ra, double dec, 
                                .absoluteFilePath(SafeName(d->Database->result(resultId).value("service").toString()) +
                                                  "/cutouts");
       const QString path = UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits"));
-      d->track(d->Jobs->download(
+      const int download = d->track(d->Jobs->download(
         QUrl(answer.value("url").toString()), path, tr("Download the cutout of %1").arg(name),
-        [d, resultId, productId, import, cutout](const QVariantMap& download)
+        [d, resultId, productId, import, cutout, pending](const QVariantMap& download)
         {
+          d->removePendingCutout(*pending);
           d->downloadFinished(resultId, productId, download, cutout, import);
         },
-        [d, resultId](const QString& message, const QString& kind)
+        [d, resultId, pending](const QString& message, const QString& kind)
         {
+          d->removePendingCutout(*pending);
           if (resultId == d->CurrentResult && kind != "cancelled")
             {
             d->DetailsMessage->showMessage("error", message);
             }
         }), resultId);
+      d->setPendingCutoutJob(*pending, download);
       Q_UNUSED(this);
     },
-    [d, resultId](const QString& message, const QString& kind)
+    [d, resultId, pending](const QString& message, const QString& kind)
     {
+      d->removePendingCutout(*pending);
       if (resultId == d->CurrentResult && kind != "cancelled")
         {
         d->DetailsMessage->showMessage("error", message);
         }
     }), resultId);
+  *pending = d->addPendingCutout(resultId, job, base + "-cutout.fits");
+  return job;
 }
 
 //-----------------------------------------------------------------------------
@@ -5482,22 +5625,29 @@ int qSlicerAstroVOBrowser::downloadSurveyCutout(int resultId, double ra, double 
     {
     parameters.insert("band", QVariantList() << std::min(emMinimum, emMaximum) << std::max(emMinimum, emMaximum));
     }
-  parameters.insert("path", UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits")));
-  return d->track(d->Jobs->submit(
+  const QString path = UniquePath(QDir(folder).absoluteFilePath(base + "-cutout.fits"));
+  parameters.insert("path", path);
+  // its row in the products at once (key: set once the job is submitted)
+  std::shared_ptr<int> pending = std::make_shared<int>(-1);
+  const int job = d->track(d->Jobs->submit(
     "survey", tr("Cutout of %1").arg(name), parameters,
-    [d, resultId, import](const QVariantMap& answer)
+    [d, resultId, import, pending](const QVariantMap& answer)
     {
+      d->removePendingCutout(*pending);
       const QString cutout = QString::fromUtf8(
         QJsonDocument(QJsonObject::fromVariantMap(answer.value("cutout").toMap())).toJson(QJsonDocument::Compact));
       d->downloadFinished(resultId, -1, answer, cutout, import);
     },
-    [d, resultId](const QString& message, const QString& kind)
+    [d, resultId, pending](const QString& message, const QString& kind)
     {
+      d->removePendingCutout(*pending);
       if (resultId == d->CurrentResult && kind != "cancelled")
         {
         d->DetailsMessage->showMessage(kind == "input" || kind == "not-found" ? "warning" : "error", message);
         }
     }), resultId);
+  *pending = d->addPendingCutout(resultId, job, QFileInfo(path).fileName());
+  return job;
 }
 
 //-----------------------------------------------------------------------------

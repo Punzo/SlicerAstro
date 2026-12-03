@@ -1492,10 +1492,25 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
         from AstroVOLib import worker
         low, high = worker.wavelengthsOfVelocities(1000., 2000.)
+        productsList = slicer.util.findChild(browser, "AstroVOProductsList")
+        rows = productsList.count
         browser.downloadCutout(products["#this"]["id"], 190.7, 2.69, 0.05, low, high, True)
+        # its row at once, with a bar and a cancel button, until retrieved
+        pendingRole = qt.Qt.UserRole + 13
+        self.assertEqual(productsList.count, rows + 1)
+        pending = productsList.item(productsList.count - 1)
+        self.assertEqual(pending.text(), "Cutout")
+        self.assertGreater(pending.data(pendingRole), 0)
+        self.assertEqual(pending.data(qt.Qt.UserRole + 10), 0)
+        self.assertEqual(pending.data(qt.Qt.UserRole + 12), "cancel")
         self.assertTrue(self.wait(jobs, 60), jobs.workerLog())
         files = database.files(result)
         self.assertEqual(len(files), 2)
+        # then the retrieved cutout (a green check), the pending row gone
+        self.assertEqual(productsList.count, rows + 1)
+        self.assertFalse([row for row in range(productsList.count) if productsList.item(row).data(pendingRole)])
+        self.assertTrue([row for row in range(productsList.count) if productsList.item(row).text() == "Cutout" and
+                         productsList.item(row).data(qt.Qt.UserRole + 9) == files[0]["id"]])
         cutout = files[0]
         # named after the data (not the name of the archive, cube1_cutout.fits)
         self.assertEqual(os.path.basename(cutout["absolute_path"]), "cube1-cutout.fits")
