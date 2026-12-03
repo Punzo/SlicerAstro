@@ -1212,6 +1212,12 @@ void qSlicerAstroVOSampPrivate::sendSelections()
       {
       continue;
       }
+    if (Attribute(owner, UrlAttribute).isEmpty())
+      {
+      // its table is being sent (no address yet): sent when it is done
+      this->PendingSelections.insert(pointsId);
+      continue;
+      }
     QList<int> selected;
     for (int index = 0; index < points->GetNumberOfControlPoints(); ++index)
       {
@@ -1751,7 +1757,12 @@ int qSlicerAstroVOSamp::sendPoints(vtkMRMLNode* node, const QString& recipient)
   if (id > 0)
     {
     points->SetAttribute(TableIdAttribute, tableId.toUtf8().constData());
+    // (a table sent again: its new address when it is done)
+    points->RemoveAttribute(UrlAttribute);
     d->Requests[id]["owner"] = QString::fromUtf8(points->GetID());
+    // the selection followed at once (a change made while the table is being
+    // sent goes when it is done)
+    d->observePoints(points);
     }
   return id;
 }
@@ -1804,7 +1815,15 @@ int qSlicerAstroVOSamp::sendColumns(const QString& name, const QVariantList& col
       if (ok && owner)
         {
         owner->SetAttribute(UrlAttribute, result.value("url").toString().toUtf8().constData());
-        d->observePoints(owner);
+        if (!d->ObservedPoints.values().contains(QString::fromUtf8(owner->GetID())))
+          {
+          d->observePoints(owner);
+          }
+        // the selections made while it was being sent
+        if (!d->PendingSelections.isEmpty())
+          {
+          d->SelectionTimer->start();
+          }
         }
       });
     }

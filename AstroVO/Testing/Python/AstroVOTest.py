@@ -1705,6 +1705,9 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             pointList.AddControlPoint(ijkToRAS.MultiplyPoint([4., 5., 2., 1.])[:3], "centre")
             pointList.AddControlPoint(ijkToRAS.MultiplyPoint([6., 5., 2., 1.])[:3], "east")
             self.assertGreater(sampClient.sendPoints(pointList, peerInfo["id"]), 0, sampClient.lastError())
+            # a point selected while its table is being sent: its row is
+            # highlighted in the peer once the table is there
+            pointList.SetNthControlPointSelected(0, False)
             self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.load.votable"]),
                             state("the peer receives the point list"))
             message = [m for m in peerReceived() if m.get("mtype") == "table.load.votable"][0]
@@ -1718,8 +1721,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             self.assertIn("v_rad", sent.colnames)
             self.assertAlmostEqual(sent["v_rad"][0], 11., delta=0.01)
 
-            # selecting a point in SlicerAstro highlights its row in the peer
-            pointList.SetNthControlPointSelected(0, False)
+            # (selecting a point in SlicerAstro highlights its row in the peer)
             self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"]),
                             state("the peer receives the selected point"))
             message = [m for m in peerReceived() if m.get("mtype") == "table.highlight.row"][0]
