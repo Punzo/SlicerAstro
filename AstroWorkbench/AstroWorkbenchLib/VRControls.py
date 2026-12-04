@@ -7,7 +7,8 @@ controls of the other controllers onto the same actions):
     A (right)      volume rendering on/off
     B (right)      masks on/off
     X (left)       markups (measurements) on/off
-    Y (left)       back to the start: the palantir in front of you
+    Y (left)       back to the start: the orb in front of you
+    left stick     channel by channel (left/right; held: on and on)
     menu (left)    the panel on/off
     trigger (right, on the panel)  the item under the ray
 
@@ -24,10 +25,13 @@ import vtk
 # the panel in the frame of the left controller (m): x right, y up, z
 # towards the user; above the hand, tilted towards the eyes
 PANEL_WIDTH_M = 0.16
-PANEL_HEIGHT_M = 0.20
+PANEL_HEIGHT_M = 0.22
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
 PANEL_TILT_DEGREES = -30.0
-PANEL_PIXELS = (512, 640)
+PANEL_PIXELS = (512, 704)
+# the left stick: past this, a channel; held, one more every STEP_MS
+STICK_THRESHOLD = 0.5
+STEP_MS = 150
 
 COLORS = {
     "card": qt.QColor(14, 18, 30, 235),
@@ -49,12 +53,23 @@ class Item:
     """A row of the panel: a switch (get/set) or an action (run)."""
 
     def __init__(self, key, label, shortcut="", get=None, set=None, run=None):
+        """label: a text, or a function giving it (redrawn when it
+        changes)."""
         self.key = key
-        self.label = label
+        self.labelText = label
         self.shortcut = shortcut
         self.get = get
         self.set = set
         self.run = run
+
+    @property
+    def label(self):
+        if callable(self.labelText):
+            try:
+                return str(self.labelText())
+            except Exception:  # noqa: BLE001 - a node removed meanwhile
+                return ""
+        return self.labelText
 
     def isSwitch(self):
         return self.get is not None and self.set is not None
@@ -136,6 +151,11 @@ class VRControls:
         self.hovered = -1
         self.drawnState = None
         self.renderingControl = None
+        self.channelControl = None
+        self.stick = 0
+        self.stepTimer = qt.QTimer()
+        self.stepTimer.setInterval(STEP_MS)
+        self.stepTimer.connect("timeout()", self.stepChannel)
         self.items = self.makeItems()
 
     def makeItems(self):
@@ -151,10 +171,13 @@ class VRControls:
                  get=lambda: masksShown(session), set=lambda shown: setMasksShown(session, shown)),
             Item("markups", "Measurements", "X",
                  get=lambda: markupsShown(session), set=lambda shown: setMarkupsShown(session, shown)),
+            Item("channel", self.channelText, "stick",
+                 get=lambda: self.channelControl[2]() if self.channelControl else None,
+                 set=lambda shown: self.channelControl[3](shown) if self.channelControl else None),
             Item("sky", "Milky Way",
                  get=lambda: session.scene.skyVisible, set=session.scene.setSkyVisible),
-            Item("palantir", "Palantir",
-                 get=lambda: session.scene.palantirVisible, set=session.scene.setPalantirVisible),
+            Item("orb", "Orb",
+                 get=lambda: session.scene.orbVisible, set=session.scene.setOrbVisible),
             Item("reset", "Back to the start", "Y", run=session.resetView),
             # stopping inside an event of the headset: after the event
             Item("leave", "Leave virtual reality", run=lambda: qt.QTimer.singleShot(0, session.stop)),
@@ -170,6 +193,35 @@ class VRControls:
         """The volume rendering switch of the 3D view (its eye button) in
         place of the plain visibility of the display nodes."""
         self.renderingControl = (get, set) if get is not None and set is not None else None
+
+    def setChannelControl(self, step, text, get, set):
+        """The channel map of the Workbench: step(delta) moves it by channels,
+        text() says where it is, get/set its plane in the 3D views (and so
+        in the headset)."""
+        self.channelControl = (step, text, get, set) if step is not None else None
+
+    def channelText(self):
+        text = self.channelControl[1]() if self.channelControl else ""
+        return f"Channel map · {text}" if text else "Channel map"
+
+    def onStick(self, x):
+        """The left stick across: a channel when pushed, more while held."""
+        direction = 1 if x > STICK_THRESHOLD else -1 if x < -STICK_THRESHOLD else 0
+        if direction == self.stick:
+            return
+        self.stick = direction
+        if direction == 0:
+            self.stepTimer.stop()
+            return
+        self.stepChannel()
+        self.stepTimer.start()
+
+    def stepChannel(self):
+        if self.stick == 0 or self.channelControl is None:
+            self.stepTimer.stop()
+            return
+        self.channelControl[0](self.stick)
+        self.redraw()
 
     # ------------------------------------------------------------------
     def install(self, renderWindow):
@@ -192,6 +244,14 @@ class VRControls:
                 self.observe(eventName, lambda key=key: self.item(key).activate())
             self.observe("LeftMenuClickEvent", self.togglePanel)
             self.observe("RightTriggerClickEvent", self.click)
+
+            @vtk.calldata_type(vtk.VTK_OBJECT)
+            def onLeftStick(caller, event, callData):
+                device = callData.GetAsEventDataDevice3D() if callData is not None else None
+                if device is not None:
+                    self.onStick(device.GetTrackPadPosition()[0])
+            tag = self.interactor.AddObserver(controllerEvent("LeftThumbstickEvent"), onLeftStick)
+            self.observers.append((self.interactor, tag))
         # the panel follows the hand: placed before each frame
         tag = self.renderer.AddObserver(vtk.vtkCommand.StartEvent, self.onStartRender)
         self.observers.append((self.renderer, tag))
@@ -213,6 +273,8 @@ class VRControls:
         self.observers.append((self.interactor, tag))
 
     def remove(self):
+        self.stepTimer.stop()
+        self.stick = 0
         for obj, tag in self.observers:
             obj.RemoveObserver(tag)
         self.observers = []
@@ -328,7 +390,7 @@ class VRControls:
         return row if 0 <= row < len(self.items) else -1
 
     def state(self):
-        return (self.hovered, self.panelVisible, tuple(item.state() for item in self.items))
+        return (self.hovered, self.panelVisible, tuple((item.state(), item.label) for item in self.items))
 
     def redraw(self, force=False):
         state = self.state()

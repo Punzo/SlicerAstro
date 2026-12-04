@@ -1,8 +1,8 @@
-"""The scene of virtual reality: the sky all around, the data in a "palantir".
+"""The scene of virtual reality: the sky all around, the data in an "orb".
 
 - The sky: the Milky Way at infinity (vtkSkybox, an equirectangular panorama:
   ESO/S. Brunier, CC BY 4.0), the galactic plane along the horizon.
-- The palantir: a dark crystal ball around the data. Only its far side is
+- The orb: a dark crystal ball around the data. Only its far side is
   drawn (front faces culled): black behind the data, nothing between the eye
   and the data; its edge glows faintly.
 
@@ -29,16 +29,16 @@ RIM_SHADER = """//VTK::Light::Impl
 
 
 class VRScene:
-    """The sky and the palantir on one renderer."""
+    """The sky and the orb on one renderer."""
 
     def __init__(self):
         self.renderer = None
         self.skybox = None
-        self.palantir = None
+        self.orb = None
         self.sphere = None
         self.texture = None
         self.skyVisible = True
-        self.palantirVisible = True
+        self.orbVisible = True
         self.up = None
         self.direction = None
 
@@ -68,7 +68,7 @@ class VRScene:
         skybox.SetObjectName("AstroVRSky")
         return skybox
 
-    def makePalantir(self):
+    def makeOrb(self):
         sphere = vtk.vtkSphereSource()
         sphere.SetThetaResolution(96)
         sphere.SetPhiResolution(64)
@@ -79,7 +79,7 @@ class VRScene:
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
         actor.SetPickable(False)
-        actor.SetObjectName("AstroVRPalantir")
+        actor.SetObjectName("AstroVROrb")
         prop = actor.GetProperty()
         prop.SetColor(0.0, 0.0, 0.0)
         prop.SetOpacity(0.85)
@@ -98,15 +98,15 @@ class VRScene:
 
     # ------------------------------------------------------------------
     def install(self, renderer, bounds=None):
-        """Adds the sky and the palantir to the renderer (bounds: of the data,
+        """Adds the sky and the orb to the renderer (bounds: of the data,
         RAS [xmin, xmax, ymin, ymax, zmin, zmax])."""
         if self.renderer is not None:
             self.remove()
         self.renderer = renderer
         self.skybox = self.makeSkybox()
-        self.palantir = self.makePalantir()
+        self.orb = self.makeOrb()
         renderer.AddActor(self.skybox)
-        renderer.AddActor(self.palantir)
+        renderer.AddActor(self.orb)
         self.skybox.SetVisibility(self.skyVisible)
         if self.up is not None:
             self.setUp(self.up, self.direction)
@@ -114,31 +114,31 @@ class VRScene:
 
     def remove(self):
         if self.renderer is not None:
-            for actor in (self.skybox, self.palantir):
+            for actor in (self.skybox, self.orb):
                 if actor is not None:
                     self.renderer.RemoveActor(actor)
         self.renderer = None
         self.skybox = None
-        self.palantir = None
+        self.orb = None
 
     def installed(self):
         return self.renderer is not None
 
     def setBounds(self, bounds):
-        """The palantir around the data: the sphere through the corners of
-        the bounds, 5 % larger. No bounds (no data): no palantir."""
-        if self.palantir is None:
+        """The orb around the data: the sphere through the corners of
+        the bounds, 5 % larger. No bounds (no data): no orb."""
+        if self.orb is None:
             return
         valid = bounds is not None and len(bounds) == 6 and bounds[0] <= bounds[1] \
             and bounds[2] <= bounds[3] and bounds[4] <= bounds[5]
         if not valid:
-            self.palantir.SetVisibility(False)
+            self.orb.SetVisibility(False)
             return
         center = [(bounds[2 * i] + bounds[2 * i + 1]) / 2.0 for i in range(3)]
         halfDiagonal = 0.5 * sum((bounds[2 * i + 1] - bounds[2 * i]) ** 2 for i in range(3)) ** 0.5
         self.sphere.SetCenter(center)
         self.sphere.SetRadius(max(halfDiagonal, 1e-3) * 1.05)
-        self.palantir.SetVisibility(self.palantirVisible)
+        self.orb.SetVisibility(self.orbVisible)
 
     def setUp(self, up, direction=None):
         """The horizon of the sky across the up direction of the room (world
@@ -168,7 +168,7 @@ class VRScene:
         if self.skybox is not None:
             self.skybox.SetVisibility(self.skyVisible)
 
-    def setPalantirVisible(self, visible):
-        self.palantirVisible = bool(visible)
-        if self.palantir is not None and self.sphere is not None and self.sphere.GetRadius() > 0:
-            self.palantir.SetVisibility(self.palantirVisible)
+    def setOrbVisible(self, visible):
+        self.orbVisible = bool(visible)
+        if self.orb is not None and self.sphere is not None and self.sphere.GetRadius() > 0:
+            self.orb.SetVisibility(self.orbVisible)

@@ -419,7 +419,7 @@ class ThreeDViewBar(ViewBar):
             action.connect("triggered()", lambda a=axis: view.lookFromViewAxis(a))
 
     def setVirtualReality(self, on):
-        """This view in the headset (the shown cube in the palantir), or
+        """This view in the headset (the shown cube in the orb), or
         back from the headset. The reason in the status bar when it cannot
         start."""
         session = VRSession.session()
@@ -441,6 +441,38 @@ class ThreeDViewBar(ViewBar):
             displayNode = self.renderingDisplayNode()
             return displayNode is not None and bool(displayNode.GetVisibility())
         session.controls.setRenderingControl(renderingVisible, self.setRenderingVisible)
+
+        # the left stick in the headset: the channel of the scrubber, its
+        # map (the XY view) as a plane in the 3D views
+        def scrubberBar():
+            bar = getattr(self.workbench, "scrubberBar", None)
+            return bar if bar is not None and bar.volume is not None and bar.scrubber.count() > 0 else None
+
+        def stepChannel(delta):
+            bar = scrubberBar()
+            if bar is not None:
+                scrubber = bar.scrubber
+                scrubber.setCurrentIndex(max(0, min(scrubber.count() - 1, scrubber.currentIndex + delta)))
+
+        def channelText():
+            bar = scrubberBar()
+            if bar is None:
+                return ""
+            channel = bar.scrubber.currentIndex
+            velocities = Astro.channelVelocities(bar.volume)
+            if 0 <= channel < len(velocities):
+                return f"ch {channel} · {velocities[channel]:.1f} {Astro.spectralUnit(bar.volume)}"
+            return f"ch {channel}"
+
+        def channelPlaneShown():
+            bar = scrubberBar()
+            return bar is not None and bar.sliceNode is not None and bool(bar.sliceNode.GetSliceVisible())
+
+        def setChannelPlaneShown(shown):
+            bar = scrubberBar()
+            if bar is not None and bar.sliceNode is not None:
+                bar.sliceNode.SetSliceVisible(shown)
+        session.controls.setChannelControl(stepChannel, channelText, channelPlaneShown, setChannelPlaneShown)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
             if statusBar is not None:

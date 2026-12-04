@@ -1,5 +1,5 @@
 """Virtual reality from a 3D view: the scene of the view in the headset, the
-data in the palantir under the Milky Way (VRScene), about 1.2 m across in
+data in the orb under the Milky Way (VRScene), about 1.2 m across in
 the room.
 
 One session at a time (SlicerVirtualReality has one headset view). The 3D
@@ -12,12 +12,12 @@ import slicer
 
 from . import VRControls, VRScene, VRSetup
 
-# the size of the palantir in the room (m)
+# the size of the orb in the room (m)
 DEFAULT_SIZE_METERS = 1.2
-# where the palantir is in the room: its centre in front of the place of
+# where the orb is in the room: its centre in front of the place of
 # the user (m) and above the floor (m)
-PALANTIR_DISTANCE_M = 1.0
-PALANTIR_HEIGHT_M = 1.1
+ORB_DISTANCE_M = 1.0
+ORB_HEIGHT_M = 1.1
 # how often the headset view follows the data shown in its 3D view (ms)
 MIRROR_INTERVAL_MS = 300
 
@@ -80,7 +80,7 @@ class VRSession(qt.QObject):
 
     def magnification(self, bounds):
         """Magnification of SlicerVirtualReality (PhysicalScale = 1000 /
-        Magnification, world mm per physical m) for a palantir of
+        Magnification, world mm per physical m) for an orb of
         sizeMeters across."""
         if bounds is None or bounds[0] > bounds[1]:
             return 10.0
@@ -117,8 +117,8 @@ class VRSession(qt.QObject):
                 displayNode.RemoveViewNodeID(vrID)
 
     def place(self, renderWindow):
-        """The room in the scene: the palantir sizeMeters across, its centre
-        PALANTIR_DISTANCE_M in front of the user and PALANTIR_HEIGHT_M above
+        """The room in the scene: the orb sizeMeters across, its centre
+        ORB_DISTANCE_M in front of the user and ORB_HEIGHT_M above
         the floor, seen from the direction of the 3D view; the horizon of the
         sky level with the floor.
 
@@ -129,7 +129,7 @@ class VRSession(qt.QObject):
         center = self.scene.center()
         up = renderWindow.GetPhysicalViewUp()
         direction = renderWindow.GetPhysicalViewDirection()
-        translation = [(up[i] * PALANTIR_HEIGHT_M + direction[i] * PALANTIR_DISTANCE_M) * scale - center[i]
+        translation = [(up[i] * ORB_HEIGHT_M + direction[i] * ORB_DISTANCE_M) * scale - center[i]
                        for i in range(3)]
         renderWindow.SetPhysicalScale(scale)
         renderWindow.SetPhysicalTranslation(translation)
@@ -139,7 +139,7 @@ class VRSession(qt.QObject):
             renderer.ResetCameraClippingRange()
 
     def resetView(self):
-        """Back to the start: the palantir in front of the user."""
+        """Back to the start: the orb in front of the user."""
         if not self.isRunning():
             return
         view = slicer.modules.virtualreality.viewWidget()

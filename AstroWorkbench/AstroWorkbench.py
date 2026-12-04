@@ -1906,7 +1906,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
     def test_VirtualRealityScene(self):
         """The scene of the headset in a normal 3D view: the Milky Way all
-        around, the palantir around the data (through the corners of its
+        around, the orb around the data (through the corners of its
         bounds, 5 % larger); removed again."""
         import vtk
 
@@ -1924,12 +1924,12 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertIsInstance(scene.skybox, vtk.vtkSkybox)
         self.assertEqual(list(scene.center()), [-10.0, 0.0, 20.0])
         self.assertAlmostEqual(scene.radius(), 0.5 * (40 ** 2 * 3) ** 0.5 * 1.05, places=6)
-        self.assertTrue(scene.palantir.GetVisibility())
-        self.assertTrue(scene.palantir.GetProperty().GetFrontfaceCulling())
+        self.assertTrue(scene.orb.GetVisibility())
+        self.assertTrue(scene.orb.GetProperty().GetFrontfaceCulling())
         layoutManager.threeDWidget(0).threeDView().forceRender()
-        # no data: no palantir; the sky can be hidden
+        # no data: no orb; the sky can be hidden
         scene.setBounds(None)
-        self.assertFalse(scene.palantir.GetVisibility())
+        self.assertFalse(scene.orb.GetVisibility())
         scene.setSkyVisible(False)
         self.assertFalse(scene.skybox.GetVisibility())
         scene.remove()
@@ -1963,6 +1963,24 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(controls.rowAt(point), row)
         self.assertIsNone(VRControls.intersect([0.0, 0.1, 0.3, 1.0], [0.0, 0.0, 1.0, 0.0]))
         self.assertEqual(controls.rowAt((1.0, 0.1)), -1)
+
+        # the left stick: a channel when pushed across, none when back
+        channel = {"index": 3, "plane": False}
+        controls.setChannelControl(lambda delta: channel.update(index=channel["index"] + delta),
+                                   lambda: f"ch {channel['index']}", lambda: channel["plane"],
+                                   lambda shown: channel.update(plane=shown))
+        self.assertEqual(controls.item("channel").label, "Channel map · ch 3")
+        controls.onStick(0.9)
+        controls.onStick(0.95)
+        self.assertEqual(channel["index"], 4)
+        controls.onStick(0.0)
+        self.assertFalse(controls.stepTimer.isActive())
+        controls.onStick(-0.8)
+        controls.onStick(0.1)
+        self.assertEqual(channel["index"], 3)
+        controls.item("channel").activate()
+        self.assertTrue(channel["plane"])
+        controls.setChannelControl(None, None, None, None)
 
         # the switches act on what the 3D view shows
         segmentation = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode")
@@ -2014,7 +2032,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         for bar in bars:
             self.assertEqual(not bar.vrButton.isHidden(), VRSetup.moduleAvailable())
             self.assertFalse(bar.vrButton.checked)
-        # the magnification: the palantir 1.2 m across
+        # the magnification: the orb 1.2 m across
         session = VRSession.session()
         bounds = [0.0, 100.0, 0.0, 100.0, 0.0, 100.0]
         diameter = (3 * 100.0 ** 2) ** 0.5 * 1.05
