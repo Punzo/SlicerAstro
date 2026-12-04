@@ -19,7 +19,8 @@ panel, both fists move the scene; the other buttons are on the panel (the
 channel: its arrows).
 
 The panel floats above the left controller (or hand): point at an item with
-the right controller (the ray) and pull the trigger. It is a texture drawn with Qt (one
+the right controller (the ray) and pull the trigger. Its items are in three
+tabs (TABS): what is shown, the mask brush, the session. It is a texture drawn with Qt (one
 image, redrawn when an item or the pointed item changes) on a plane attached
 to the left controller.
 """
@@ -32,7 +33,7 @@ from . import VRBrush, VRHands, VRSetup
 
 # the panel in the frame of the left controller (m): x right, y up, z
 # towards the user; above the hand, tilted towards the eyes
-PANEL_PIXELS = (512, 860)
+PANEL_PIXELS = (512, 676)
 PANEL_WIDTH_M = 0.16
 PANEL_HEIGHT_M = PANEL_WIDTH_M * PANEL_PIXELS[1] / PANEL_PIXELS[0]
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
@@ -54,6 +55,13 @@ COLORS = {
     "off": qt.QColor(38, 48, 74),            # line
 }
 ICON_PIXELS = 32
+
+# the tabs of the panel: (key, label, icon, the keys of their items)
+TABS = (
+    ("view", "View", "eye", ("rendering", "masks", "markups", "channel", "sky", "orb")),
+    ("paint", "Paint", "effectPaint", ("brush", "brushSize", "undo")),
+    ("session", "Session", "headset", ("reset", "hands", "leave")),
+)
 
 
 def iconPixmap(name, color, size=ICON_PIXELS):
@@ -196,6 +204,8 @@ class VRControls:
         self.panelVisible = True
         self.hovered = -1
         self.hoveredSegment = -1
+        self.hoveredTab = -1
+        self.tab = 0
         self.drawnState = None
         self.brush = VRBrush.VRBrush()
         self.hands = VRHands.VRHands()
@@ -254,6 +264,20 @@ class VRControls:
             if item.key == key:
                 return item
         return None
+
+    def rows(self):
+        """The items of the tab shown."""
+        return [self.item(key) for key in TABS[self.tab][3]]
+
+    def setTab(self, index):
+        if 0 <= index < len(TABS) and index != self.tab:
+            self.tab = index
+            self.hovered = -1
+            self.hoveredSegment = -1
+            self.redraw()
+
+    def showTab(self, key):
+        self.setTab([tab[0] for tab in TABS].index(key))
 
     def setRenderingControl(self, get, set):
         """The volume rendering switch of the 3D view (its eye button) in
@@ -474,24 +498,33 @@ class VRControls:
                 self.setHovered(-1)
             else:
                 row = self.rowAt(point)
-                self.setHovered(row, self.segmentAt(row, point))
-                if row < 0:
+                tab = self.tabAt(point)
+                self.setHovered(row, self.segmentAt(row, point), tab)
+                if row < 0 and tab < 0 and not self.onPanel(point):
                     self.rayLength = None
-        self.hands.update(self.rayLength)
+        # with the brush on, off the panel the tool is the pointer
+        self.hands.update(self.rayLength, rayVisible=self.brush.mode == "off" or self.rayLength is not None)
 
-    def setHovered(self, row, segment=-1):
-        """The pointed item (-1: none) and its button; the panel is redrawn
-        when they change (the switches: redraw(), from the timer of the
-        session)."""
-        if (row, segment) != (self.hovered, self.hoveredSegment):
+    def setHovered(self, row, segment=-1, tab=-1):
+        """The pointed item of the tab shown (-1: none) and its button, or
+        the pointed tab; the panel is redrawn when they change (the
+        switches: redraw(), from the timer of the session)."""
+        if (row, segment, tab) != (self.hovered, self.hoveredSegment, self.hoveredTab):
             self.hovered = row
             self.hoveredSegment = segment
+            self.hoveredTab = tab
             self.redraw()
 
     def click(self):
-        """The item under the ray: True if there was one."""
-        if self.panelVisible and 0 <= self.hovered < len(self.items):
-            self.items[self.hovered].activate(self.hoveredSegment)
+        """The tab or the item under the ray: True if there was one."""
+        if not self.panelVisible:
+            return False
+        if 0 <= self.hoveredTab < len(TABS):
+            self.setTab(self.hoveredTab)
+            return True
+        rows = self.rows()
+        if 0 <= self.hovered < len(rows):
+            rows[self.hovered].activate(self.hoveredSegment)
             return True
         return False
 
@@ -517,23 +550,55 @@ class VRControls:
 
     # ------------------------------------------------------------------
     # the layout of the panel (pixels of the image, y down)
-    HEADER = 96
-    ROW = 60
+    HEADER = 96      # the title
+    TAB_TOP = 100    # the tabs
+    TAB_HEIGHT = 60
+    TAB_GAP = 8
+    ROWS_TOP = 178   # the items of the tab
+    ROW = 72
     MARGIN = 24
     SEGMENT_WIDTH = 64
     SEGMENT_GAP = 6
 
-    def rowAt(self, point):
-        """The item at (x, y) of the panel (m), or -1."""
-        x, y = point
-        if not (-PANEL_WIDTH_M / 2 <= x <= PANEL_WIDTH_M / 2 and 0.0 <= y <= PANEL_HEIGHT_M):
+    @staticmethod
+    def pixels(point):
+        """(x, y) of the panel (m) in pixels of its image (y down)."""
+        return ((point[0] / PANEL_WIDTH_M + 0.5) * PANEL_PIXELS[0],
+                (1.0 - point[1] / PANEL_HEIGHT_M) * PANEL_PIXELS[1])
+
+    @staticmethod
+    def onPanel(point):
+        return -PANEL_WIDTH_M / 2 <= point[0] <= PANEL_WIDTH_M / 2 and 0.0 <= point[1] <= PANEL_HEIGHT_M
+
+    def tabRects(self):
+        left = self.MARGIN // 2
+        width = (PANEL_PIXELS[0] - self.MARGIN - (len(TABS) - 1) * self.TAB_GAP) / len(TABS)
+        return [qt.QRect(int(left + index * (width + self.TAB_GAP)), self.TAB_TOP, int(width), self.TAB_HEIGHT)
+                for index in range(len(TABS))]
+
+    def tabAt(self, point):
+        """The tab at (x, y) of the panel (m), or -1."""
+        if point is None or not self.onPanel(point):
             return -1
-        pixelY = (1.0 - y / PANEL_HEIGHT_M) * PANEL_PIXELS[1]
-        row = int((pixelY - self.HEADER) // self.ROW)
-        return row if 0 <= row < len(self.items) else -1
+        pixelX, pixelY = self.pixels(point)
+        for index, rect in enumerate(self.tabRects()):
+            if rect.left() - self.TAB_GAP / 2 <= pixelX <= rect.right() + self.TAB_GAP / 2 and \
+                    rect.top() <= pixelY <= rect.bottom():
+                return index
+        return -1
+
+    def rowAt(self, point):
+        """The item of the tab shown at (x, y) of the panel (m), or -1."""
+        if point is None or not self.onPanel(point):
+            return -1
+        pixelY = self.pixels(point)[1]
+        if pixelY < self.ROWS_TOP:
+            return -1
+        row = int((pixelY - self.ROWS_TOP) // self.ROW)
+        return row if 0 <= row < len(self.rows()) else -1
 
     def rowRect(self, index):
-        top = self.HEADER + index * self.ROW
+        top = self.ROWS_TOP + index * self.ROW
         return qt.QRect(self.MARGIN // 2, top + 4, PANEL_PIXELS[0] - self.MARGIN, self.ROW - 8)
 
     def segmentRects(self, rect, count):
@@ -547,16 +612,17 @@ class VRControls:
 
     def segmentAt(self, row, point):
         """The button of a row at (x, y) of the panel (m), or -1."""
-        if not 0 <= row < len(self.items) or not self.items[row].segments:
+        rows = self.rows()
+        if not 0 <= row < len(rows) or not rows[row].segments:
             return -1
-        pixelX = (point[0] / PANEL_WIDTH_M + 0.5) * PANEL_PIXELS[0]
-        for index, rect in enumerate(self.segmentRects(self.rowRect(row), len(self.items[row].segments))):
+        pixelX = self.pixels(point)[0]
+        for index, rect in enumerate(self.segmentRects(self.rowRect(row), len(rows[row].segments))):
             if rect.left() - self.SEGMENT_GAP / 2 <= pixelX <= rect.right() + self.SEGMENT_GAP / 2:
                 return index
         return -1
 
     def state(self):
-        return (self.hovered, self.hoveredSegment, self.panelVisible, self.handsActive(),
+        return (self.tab, self.hoveredTab, self.hovered, self.hoveredSegment, self.panelVisible, self.handsActive(),
                 tuple((item.state(), item.label, item.segmentStates()) for item in self.items))
 
     def handsActive(self):
@@ -607,7 +673,8 @@ class VRControls:
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter,
                          "Point with the right hand, pinch" if hands else "Point with the right ray, pull the trigger")
 
-        for index, item in enumerate(self.items):
+        self.paintTabs(painter)
+        for index, item in enumerate(self.rows()):
             rect = self.rowRect(index)
             if index == self.hovered and not item.segments:
                 painter.setPen(qt.Qt.NoPen)
@@ -647,6 +714,29 @@ class VRControls:
                          "Pinch (left hand): this panel on/off" if hands else "Menu button (left): this panel on/off")
         painter.end()
         return image
+
+    def paintTabs(self, painter):
+        font = qt.QFont()
+        font.setPixelSize(24)
+        font.setBold(True)
+        painter.setFont(font)
+        for index, (rect, (key, label, icon, _)) in enumerate(zip(self.tabRects(), TABS)):
+            active = index == self.tab
+            pointed = index == self.hoveredTab
+            painter.setPen(qt.QPen(COLORS["accent"], 2) if pointed and not active else qt.Qt.NoPen)
+            painter.setBrush(COLORS["accent"] if active else COLORS["hover"] if pointed else COLORS["off"])
+            painter.drawRoundedRect(qt.QRectF(rect), 16, 16)
+            color = COLORS["onAccent"] if active else COLORS["text"]
+            metrics = qt.QFontMetrics(font)
+            pixmap = iconPixmap(icon, color, 28)
+            textWidth = metrics.horizontalAdvance(label) if hasattr(metrics, "horizontalAdvance") else metrics.width(label)
+            left = rect.center().x() - (textWidth + (36 if pixmap is not None else 0)) // 2
+            if pixmap is not None:
+                painter.drawPixmap(left, rect.center().y() - 14, pixmap)
+                left += 36
+            painter.setPen(color)
+            painter.drawText(qt.QRect(left, rect.top(), rect.right() - left, rect.height()),
+                             qt.Qt.AlignLeft | qt.Qt.AlignVCenter, label)
 
     def paintSegments(self, painter, rect, item, hovered):
         font = qt.QFont()

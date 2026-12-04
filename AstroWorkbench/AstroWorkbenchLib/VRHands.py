@@ -12,8 +12,9 @@ The buttons of the controllers (A, B, X, Y, the sticks) have no gesture:
 their items are on the panel.
 
 While a hand is tracked AstroVR hides the controller model that VTK keeps
-at it, and draws a ring at each hand (amber while pinching) and the ray of
-the right hand. The option: Settings > Virtual reality > Hand gestures, and
+at it and draws a ring at it (amber while pinching). The ray of the right
+hand, or of the right controller, is drawn in both cases: the pointer of
+the panel (amber while pinching or pulling the trigger). The option: Settings > Virtual reality > Hand gestures, and
 the panel in the headset (VRSetup.handGestures).
 """
 
@@ -120,10 +121,11 @@ class VRHands:
         self.pinching[hand] = bool(pinching)
 
     # ------------------------------------------------------------------
-    def update(self, rayLength=None):
+    def update(self, rayLength=None, rayVisible=True):
         """Before each frame: the rings and the ray at the hands, the models
         of the controllers hidden at a tracked hand. rayLength: where the
-        ray meets the panel (m), or None."""
+        ray meets the panel (m), or None; rayVisible: False while the tool
+        of the brush points (off the panel)."""
         if self.renderWindow is None or not self.rings:
             return
         for hand in (LEFT, RIGHT):
@@ -136,6 +138,8 @@ class VRHands:
                 ring.SetUserMatrix(pose)
                 ring.GetProperty().SetColor(*COLORS["pinch" if self.pinching[hand] else "idle"])
             if hand == RIGHT:
+                # the pointer: of the hand or of the controller
+                pose = self.pose(hand) if rayVisible else None
                 self.ray.SetVisibility(pose is not None)
                 if pose is not None:
                     self.ray.SetUserMatrix(pose)

@@ -1955,12 +1955,33 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual((image.width(), image.height()), VRControls.PANEL_PIXELS)
         controls.redraw(force=True)
         self.assertEqual(controls.panelImage.GetDimensions()[:2], VRControls.PANEL_PIXELS)
-        rowHeightM = controls.ROW / VRControls.PANEL_PIXELS[1] * VRControls.PANEL_HEIGHT_M
-        headerM = controls.HEADER / VRControls.PANEL_PIXELS[1] * VRControls.PANEL_HEIGHT_M
-        for row in range(len(controls.items)):
-            y = VRControls.PANEL_HEIGHT_M - headerM - (row + 0.5) * rowHeightM
-            point = VRControls.intersect([0.0, y, 0.3, 1.0], [0.0, 0.0, -1.0, 0.0])
-            self.assertEqual(controls.rowAt(point), row)
+        def panelPoint(pixelX, pixelY):
+            return ((pixelX / VRControls.PANEL_PIXELS[0] - 0.5) * VRControls.PANEL_WIDTH_M,
+                    (1.0 - pixelY / VRControls.PANEL_PIXELS[1]) * VRControls.PANEL_HEIGHT_M)
+
+        # every item is in one tab, and every tab fits the panel
+        keys = [key for tab in VRControls.TABS for key in tab[3]]
+        self.assertEqual(sorted(keys), sorted(item.key for item in controls.items))
+        for tabIndex, tab in enumerate(VRControls.TABS):
+            self.assertLessEqual(controls.ROWS_TOP + len(tab[3]) * controls.ROW, VRControls.PANEL_PIXELS[1] - 44)
+            # the tab under the ray, chosen with the trigger
+            rect = controls.tabRects()[tabIndex]
+            point = panelPoint(rect.center().x(), rect.center().y())
+            self.assertEqual(controls.tabAt(point), tabIndex)
+            self.assertEqual(controls.rowAt(point), -1)
+            controls.setHovered(-1, -1, tabIndex)
+            self.assertTrue(controls.click())
+            self.assertEqual(controls.tab, tabIndex)
+            self.assertEqual([item.key for item in controls.rows()], list(tab[3]))
+            for row in range(len(tab[3])):
+                y = VRControls.PANEL_HEIGHT_M - (controls.ROWS_TOP + (row + 0.5) * controls.ROW) \
+                    / VRControls.PANEL_PIXELS[1] * VRControls.PANEL_HEIGHT_M
+                point = VRControls.intersect([0.0, y, 0.3, 1.0], [0.0, 0.0, -1.0, 0.0])
+                self.assertEqual(controls.rowAt(point), row)
+                self.assertEqual(controls.tabAt(point), -1)
+            controls.paint().save(os.path.join(slicer.app.temporaryPath, f"AstroVRPanel-{tab[0]}.png"))
+        controls.setHovered(-1)
+        controls.showTab("view")
         self.assertIsNone(VRControls.intersect([0.0, 0.1, 0.3, 1.0], [0.0, 0.0, 1.0, 0.0]))
         self.assertEqual(controls.rowAt((1.0, 0.1)), -1)
 
@@ -2121,7 +2142,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         session = VRSession.VRSession()
         controls = session.controls
         controls.setMaskControl(bar.maskEditor)
-        row = [item.key for item in controls.items].index("brush")
+        controls.showTab("paint")
+        row = [item.key for item in controls.rows()].index("brush")
         rect = controls.segmentRects(controls.rowRect(row), 3)[1]
         x = (rect.center().x() / VRControls.PANEL_PIXELS[0] - 0.5) * VRControls.PANEL_WIDTH_M
         y = (1.0 - rect.center().y() / VRControls.PANEL_PIXELS[1]) * VRControls.PANEL_HEIGHT_M
@@ -2197,10 +2219,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             VRSetup.setHandGestures(True)
             self.assertTrue(VRSetup.handGestures())
             hands.install(window)
-            # the controllers: no rings, the models shown
+            # the controllers: no rings, the models shown, the ray (the pointer)
             hands.update()
             self.assertFalse(hands.active())
             self.assertFalse(any(ring.GetVisibility() for ring in hands.rings.values()))
+            self.assertTrue(hands.ray.GetVisibility())
             self.assertTrue(all(model.visible for model in window.models.values()))
             # the hands: the rings, the ray of the right hand to the panel,
             # the models hidden
