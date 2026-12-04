@@ -145,10 +145,13 @@ class VRBrush:
         return segment.GetName() if segment is not None else ""
 
     def label(self):
+        """The row of the panel: the mode and the segment edited."""
+        if self.mode == "off":
+            return "Mask brush"
         if self.message:
-            return f"Brush · {self.message}"
+            return f"{self.mode.capitalize()} · {self.message}"
         name = self.segmentName()
-        return f"Brush · {name}" if name else "Mask brush"
+        return f"{self.mode.capitalize()} · {name}" if name else self.mode.capitalize()
 
     def undo(self):
         editor = self.editor()

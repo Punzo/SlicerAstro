@@ -36,15 +36,35 @@ PANEL_PIXELS = (512, 800)
 STICK_THRESHOLD = 0.5
 STEP_MS = 150
 
+# the dark colours of the Workbench theme (the headset is always dark: the
+# sky around), amber accent
 COLORS = {
-    "card": qt.QColor(14, 18, 30, 235),
-    "border": qt.QColor(140, 179, 255, 120),
-    "text": qt.QColor(230, 233, 242),
-    "muted": qt.QColor(150, 158, 178),
-    "accent": qt.QColor(110, 168, 255),
-    "hover": qt.QColor(110, 168, 255, 60),
-    "off": qt.QColor(70, 78, 96),
+    "card": qt.QColor(17, 23, 38, 238),     # panel
+    "border": qt.QColor(242, 178, 76, 110),  # accent, faint
+    "text": qt.QColor(231, 235, 243),
+    "muted": qt.QColor(169, 179, 200),
+    "accent": qt.QColor(242, 178, 76),
+    "onAccent": qt.QColor(11, 15, 26),       # bg
+    "hover": qt.QColor(32, 42, 66),
+    "off": qt.QColor(38, 48, 74),            # line
 }
+ICON_PIXELS = 32
+
+
+def iconPixmap(name, color, size=ICON_PIXELS):
+    """An icon of the theme of SlicerAstro in a colour (None without the
+    theme)."""
+    theme = slicer.app.property("SlicerAstroTheme")
+    if theme is None or not name:
+        return None
+    pixmap = theme.icon(name, "text").pixmap(size, size)
+    if pixmap.isNull():
+        return None
+    painter = qt.QPainter(pixmap)
+    painter.setCompositionMode(qt.QPainter.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), color)
+    painter.end()
+    return pixmap
 
 
 def controllerEvent(name):
@@ -54,12 +74,13 @@ def controllerEvent(name):
 
 class Item:
     """A row of the panel: a switch (get/set), an action (run), or a few
-    buttons on its right (segments: (text, run, isActive) each)."""
+    buttons on its right (segments: (text, run, isActive[, icon]) each)."""
 
-    def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None):
+    def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None, icon=""):
         """label: a text, or a function giving it (redrawn when it
-        changes)."""
+        changes); icon: of the theme of SlicerAstro."""
         self.key = key
+        self.icon = icon
         self.labelText = label
         self.shortcut = shortcut
         self.get = get
@@ -87,7 +108,8 @@ class Item:
 
     def segmentStates(self):
         states = []
-        for _, _, isActive in self.segments:
+        for segment in self.segments:
+            isActive = segment[2]
             try:
                 states.append(bool(isActive()) if isActive is not None else False)
             except Exception:  # noqa: BLE001
@@ -186,29 +208,32 @@ class VRControls:
             return self.renderingControl or (lambda: renderingShown(session),
                                              lambda shown: setRenderingShown(session, shown))
         return [
-            Item("rendering", "Volume rendering", "A",
+            Item("rendering", "Volume rendering", "A", icon="volume",
                  get=lambda: rendering()[0](), set=lambda shown: rendering()[1](shown)),
-            Item("masks", "Masks", "B",
+            Item("masks", "Masks", "B", icon="lasso",
                  get=lambda: masksShown(session), set=lambda shown: setMasksShown(session, shown)),
-            Item("markups", "Measurements", "X",
+            Item("markups", "Measurements", "X", icon="ruler",
                  get=lambda: markupsShown(session), set=lambda shown: setMarkupsShown(session, shown)),
-            Item("channel", self.channelText, "stick",
+            Item("channel", self.channelText, "stick", icon="channel",
                  get=lambda: self.channelControl[2]() if self.channelControl else None,
                  set=lambda shown: self.channelControl[3](shown) if self.channelControl else None),
-            Item("brush", self.brush.label, "trigger",
-                 segments=[(name.capitalize(), lambda mode=mode: self.brush.setMode(mode),
-                            lambda mode=mode: self.brush.mode == mode)
-                           for mode, name in (("off", "off"), ("paint", "paint"), ("erase", "erase"))]),
-            Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px",
+            # the effects of the Segment Editor, with their icons
+            Item("brush", self.brush.label, "trigger", icon="module-segment-editor",
+                 segments=[(name, lambda mode=mode: self.brush.setMode(mode),
+                            lambda mode=mode: self.brush.mode == mode, icon)
+                           for mode, name, icon in (("off", "Off", "pointer"), ("paint", "Paint", "effectPaint"),
+                                                    ("erase", "Erase", "effectErase"))]),
+            Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px", icon="target",
                  segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
-            Item("undo", "Undo the last stroke", run=self.brush.undo),
-            Item("sky", "Milky Way",
+            Item("undo", "Undo the last stroke", icon="undo", run=self.brush.undo),
+            Item("sky", "Milky Way", icon="telescope",
                  get=lambda: session.scene.skyVisible, set=session.scene.setSkyVisible),
-            Item("orb", "Orb",
+            Item("orb", "Orb", icon="globe",
                  get=lambda: session.scene.orbVisible, set=session.scene.setOrbVisible),
-            Item("reset", "Back to the start", "Y", run=session.resetView),
+            Item("reset", "Back to the start", "Y", icon="home", run=session.resetView),
             # stopping inside an event of the headset: after the event
-            Item("leave", "Leave virtual reality", run=lambda: qt.QTimer.singleShot(0, session.stop)),
+            Item("leave", "Leave virtual reality", icon="headset",
+                 run=lambda: qt.QTimer.singleShot(0, session.stop)),
         ]
 
     def item(self, key):
@@ -446,7 +471,7 @@ class VRControls:
     HEADER = 96
     ROW = 60
     MARGIN = 24
-    SEGMENT_WIDTH = 78
+    SEGMENT_WIDTH = 64
     SEGMENT_GAP = 6
 
     def rowAt(self, point):
@@ -511,7 +536,12 @@ class VRControls:
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(COLORS["text"])
-        painter.drawText(qt.QRect(self.MARGIN, 20, width - 2 * self.MARGIN, 44),
+        logo = iconPixmap("headset", COLORS["accent"], 36)
+        titleLeft = self.MARGIN
+        if logo is not None:
+            painter.drawPixmap(self.MARGIN, 24, logo)
+            titleLeft += 46
+        painter.drawText(qt.QRect(titleLeft, 20, width - titleLeft - self.MARGIN, 44),
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter, "AstroVR")
         font.setPixelSize(20)
         font.setBold(False)
@@ -535,6 +565,10 @@ class VRControls:
             painter.setFont(font)
             painter.setPen(COLORS["text"])
             labelRect = rect.adjusted(self.MARGIN, 0, -reserved, 0)
+            pixmap = iconPixmap(item.icon, COLORS["accent"] if item.state() else COLORS["muted"])
+            if pixmap is not None:
+                painter.drawPixmap(labelRect.left(), labelRect.center().y() - ICON_PIXELS // 2 + 1, pixmap)
+                labelRect.setLeft(labelRect.left() + ICON_PIXELS + 12)
             text = qt.QFontMetrics(font).elidedText(item.label, qt.Qt.ElideRight, labelRect.width())
             painter.drawText(labelRect, qt.Qt.AlignLeft | qt.Qt.AlignVCenter, text)
             if item.shortcut and not item.segments:
@@ -560,22 +594,30 @@ class VRControls:
         font.setPixelSize(22)
         painter.setFont(font)
         states = item.segmentStates()
-        for index, (segmentRect, (text, _, _)) in enumerate(zip(self.segmentRects(rect, len(item.segments)),
-                                                               item.segments)):
+        for index, (segmentRect, segment) in enumerate(zip(self.segmentRects(rect, len(item.segments)),
+                                                           item.segments)):
+            text = segment[0]
+            icon = segment[3] if len(segment) > 3 else ""
             active = states[index]
             pointed = hovered and index == self.hoveredSegment
-            painter.setPen(qt.Qt.NoPen)
+            painter.setPen(qt.QPen(COLORS["accent"], 2) if pointed and not active else qt.Qt.NoPen)
             painter.setBrush(COLORS["accent"] if active else COLORS["hover"] if pointed else COLORS["off"])
             painter.drawRoundedRect(qt.QRectF(segmentRect), 12, 12)
-            painter.setPen(COLORS["card"] if active else COLORS["text"])
-            painter.drawText(segmentRect, qt.Qt.AlignCenter, text)
+            color = COLORS["onAccent"] if active else COLORS["text"]
+            pixmap = iconPixmap(icon, color, 30)
+            if pixmap is not None:
+                # the icon of the effect (the name: in the label of the row)
+                painter.drawPixmap(segmentRect.center().x() - 15, segmentRect.center().y() - 15, pixmap)
+            else:
+                painter.setPen(color)
+                painter.drawText(segmentRect, qt.Qt.AlignCenter, text)
 
     def paintSwitch(self, painter, rect, on):
         track = qt.QRectF(rect.right() - 92, rect.center().y() - 16, 64, 32)
         painter.setPen(qt.Qt.NoPen)
         painter.setBrush(COLORS["accent"] if on else COLORS["off"])
         painter.drawRoundedRect(track, 16, 16)
-        painter.setBrush(COLORS["text"])
+        painter.setBrush(COLORS["onAccent"] if on else COLORS["text"])
         knobX = track.right() - 30 if on else track.left() + 2
         painter.drawEllipse(qt.QRectF(knobX, track.top() + 2, 28, 28))
 

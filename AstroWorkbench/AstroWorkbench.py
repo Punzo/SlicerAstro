@@ -2058,7 +2058,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         brush.apply(center, radius)
         before = voxels()
         brush.setMode("paint")
-        self.assertEqual(brush.label(), f"Brush · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
+        self.assertEqual(brush.label(), f"Paint · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
         editor.effectByName("Paint").saveStateForUndo()
         self.assertTrue(brush.apply(center, radius))
         painted = voxels()
