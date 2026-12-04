@@ -14,10 +14,14 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/Views.py
   ${MODULE_NAME}Lib/Workbench.py
   ${MODULE_NAME}Lib/Scenes.py
+  ${MODULE_NAME}Lib/VRScene.py
+  ${MODULE_NAME}Lib/VRSession.py
+  ${MODULE_NAME}Lib/VRSetup.py
   )
 
 set(MODULE_PYTHON_RESOURCES
   Resources/Icons/${MODULE_NAME}.png
+  Resources/VR/MilkyWay.jpg
   )
 
 #-----------------------------------------------------------------------------

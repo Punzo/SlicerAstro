@@ -14,7 +14,7 @@ import qt
 import slicer
 import vtk
 
-from . import Astro
+from . import Astro, VRSession, VRSetup
 
 ACCENT = "#F2B24C"
 # a volume rendering hidden with the eye of a 3D view bar: its view still
@@ -325,6 +325,10 @@ class SliceViewBar(ViewBar):
             self.workbench.toggleMaximized(oneUp)
 
 
+VR_TOOLTIP = ("Virtual reality: this 3D view in the headset, the data in a crystal ball under the Milky Way "
+              "(backend and test of the headset in the settings)")
+
+
 class ThreeDViewBar(ViewBar):
 
     def __init__(self, workbench, threeDWidget, parent=None):
@@ -349,6 +353,12 @@ class ThreeDViewBar(ViewBar):
         self.resetButton = self.button("viewFit", "Fit the data to the view (camera reset to the data)",
                                        objectName="View3DReset")
         self.resetButton.connect("clicked()", self.resetCamera)
+        # virtual reality: this view in the headset (SlicerVirtualReality;
+        # not on macOS)
+        self.vrButton = self.button("headset", VR_TOOLTIP, True, "View3DVirtualReality")
+        self.vrButton.visible = VRSetup.moduleAvailable()
+        self.vrButton.connect("toggled(bool)", self.setVirtualReality)
+        VRSession.session().addListener(self.onVirtualRealityChanged)
         self.maximizeButton = self.button("viewMaximize", "Maximize this view / back to the previous layout",
                                           objectName="View3DMaximize")
         self.maximizeButton.connect("clicked()", self.toggleMaximized)
@@ -407,6 +417,40 @@ class ThreeDViewBar(ViewBar):
             label = self.viewNode.GetAxisLabel(labelIndex)
             action = self.axesMenu.addAction(f"From {label}")
             action.connect("triggered()", lambda a=axis: view.lookFromViewAxis(a))
+
+    def setVirtualReality(self, on):
+        """This view in the headset (the shown cube in the palantir), or
+        back from the headset. The reason in the status bar when it cannot
+        start."""
+        session = VRSession.session()
+        if bool(on) == session.isRunning() and (not on or session.viewNode is self.viewNode):
+            return
+        if not on:
+            session.stop()
+            return
+        if session.isRunning():
+            session.stop()
+        volume = self.shownVolume()
+        bounds = None
+        if volume is not None:
+            bounds = [0.0] * 6
+            volume.GetRASBounds(bounds)
+        if not session.start(self.viewNode, bounds):
+            statusBar = getattr(self.workbench, "statusBar", None)
+            if statusBar is not None:
+                statusBar.showMessage(session.lastMessage, 15000)
+
+    def onVirtualRealityChanged(self, running, message):
+        mine = running and VRSession.session().viewNode is self.viewNode
+        self.vrButton.blockSignals(True)
+        self.vrButton.checked = mine
+        self.vrButton.blockSignals(False)
+        self.vrButton.toolTip = (f"{message} · click to leave virtual reality" if mine else
+                                 (f"{VR_TOOLTIP}\n{message}" if message and not running else VR_TOOLTIP))
+
+    def cleanup(self):
+        VRSession.session().removeListener(self.onVirtualRealityChanged)
+        ViewBar.cleanup(self)
 
     def resetCamera(self):
         view = self.threeDWidget.threeDView()

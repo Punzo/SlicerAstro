@@ -1834,3 +1834,161 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(section.loadCatalogue("/nonexistent/catalogue.txt"))
         self.assertNotEqual(section.status(), "")
         self.delayDisplay("Test passed")
+
+    def test_VirtualRealitySetup(self):
+        """The runtime of the headset is found as the OpenXR loader does (no
+        connection): an active runtime manifest with its library, a missing
+        library, no runtime; the backend is kept in the settings."""
+        import tempfile
+
+        from AstroWorkbenchLib import VRSetup
+
+        saved = {key: os.environ.get(key) for key in ("XR_RUNTIME_JSON", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS")}
+        backend = VRSetup.backend()
+        folder = tempfile.mkdtemp(prefix="astrovr")
+        try:
+            # no runtime anywhere
+            os.environ.pop("XR_RUNTIME_JSON", None)
+            os.environ["XDG_CONFIG_HOME"] = os.path.join(folder, "home")
+            os.environ["XDG_CONFIG_DIRS"] = os.path.join(folder, "etc")
+            if not os.path.exists("/etc/openxr/1/active_runtime.json"):
+                runtime = VRSetup.openXRRuntime()
+                self.assertFalse(runtime["found"])
+                self.assertIn("No OpenXR runtime", runtime["message"])
+            # the user's manifest, library relative to it
+            manifestFolder = os.path.join(folder, "home", "openxr", "1")
+            os.makedirs(manifestFolder)
+            library = os.path.join(manifestFolder, "libopenxr_test.so")
+            open(library, "w").close()
+            with open(os.path.join(manifestFolder, "active_runtime.json"), "w") as f:
+                json.dump({"file_format_version": "1.0.0",
+                           "runtime": {"name": "TestXR", "library_path": "./libopenxr_test.so"}}, f)
+            runtime = VRSetup.openXRRuntime()
+            self.assertTrue(runtime["found"])
+            self.assertEqual(runtime["name"], "TestXR")
+            self.assertEqual(os.path.realpath(runtime["library"]), os.path.realpath(library))
+            # XR_RUNTIME_JSON first; a missing library is reported
+            other = os.path.join(folder, "other.json")
+            with open(other, "w") as f:
+                json.dump({"runtime": {"name": "Gone", "library_path": "/nonexistent/libgone.so"}}, f)
+            os.environ["XR_RUNTIME_JSON"] = other
+            runtime = VRSetup.openXRRuntime()
+            self.assertFalse(runtime["found"])
+            self.assertEqual(runtime["name"], "Gone")
+            self.assertIn("library is missing", runtime["message"])
+            # the checks without connection
+            result = VRSetup.check("OpenXR")
+            if VRSetup.moduleAvailable():
+                self.assertEqual(result["stage"], "runtime")
+                self.assertFalse(result["ok"])
+                self.assertNotEqual(result["hint"], "")
+                del os.environ["XR_RUNTIME_JSON"]
+                result = VRSetup.check("OpenXR")
+                self.assertTrue(result["ok"])
+                self.assertEqual(result["runtime"], "TestXR")
+            else:
+                self.assertEqual(result["stage"], "module")
+            # the backend in the settings
+            VRSetup.setBackend("SteamVR")
+            self.assertEqual(VRSetup.backend(), "SteamVR")
+            self.assertEqual(qt.QSettings().value("SlicerAstro/VR/Backend"), "SteamVR")
+            with self.assertRaises(ValueError):
+                VRSetup.setBackend("Holodeck")
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            VRSetup.setBackend(backend)
+            shutil.rmtree(folder, ignore_errors=True)
+        self.delayDisplay("Test passed")
+
+    def test_VirtualRealityScene(self):
+        """The scene of the headset in a normal 3D view: the Milky Way all
+        around, the palantir around the data (through the corners of its
+        bounds, 5 % larger); removed again."""
+        import vtk
+
+        from AstroWorkbenchLib import VRScene
+
+        self.assertTrue(os.path.exists(VRScene.SKY_FILE))
+        layoutManager = slicer.app.layoutManager()
+        renderer = layoutManager.threeDWidget(0).threeDView().renderWindow().GetRenderers().GetFirstRenderer()
+        actors = renderer.GetActors().GetNumberOfItems()
+        scene = VRScene.VRScene()
+        bounds = [-30.0, 10.0, -20.0, 20.0, 0.0, 40.0]
+        scene.install(renderer, bounds)
+        self.assertTrue(scene.installed())
+        self.assertEqual(renderer.GetActors().GetNumberOfItems(), actors + 2)
+        self.assertIsInstance(scene.skybox, vtk.vtkSkybox)
+        self.assertEqual(list(scene.center()), [-10.0, 0.0, 20.0])
+        self.assertAlmostEqual(scene.radius(), 0.5 * (40 ** 2 * 3) ** 0.5 * 1.05, places=6)
+        self.assertTrue(scene.palantir.GetVisibility())
+        self.assertTrue(scene.palantir.GetProperty().GetFrontfaceCulling())
+        layoutManager.threeDWidget(0).threeDView().forceRender()
+        # no data: no palantir; the sky can be hidden
+        scene.setBounds(None)
+        self.assertFalse(scene.palantir.GetVisibility())
+        scene.setSkyVisible(False)
+        self.assertFalse(scene.skybox.GetVisibility())
+        scene.remove()
+        self.assertFalse(scene.installed())
+        self.assertEqual(renderer.GetActors().GetNumberOfItems(), actors)
+        self.delayDisplay("Test passed")
+
+    def test_VirtualRealityControls(self):
+        """The headset button in the 3D view bars of the Workbench and the
+        card of the settings (backend, test of the setup: a missing runtime
+        is explained in the card, no dialog)."""
+        from AstroWorkbenchLib import VRSession, VRSetup
+
+        workbench().enter()
+        self.process()
+        bars = [bar for key, bar in workbench().views.bars.items() if key.startswith("3D")]
+        self.assertGreater(len(bars), 0)
+        for bar in bars:
+            self.assertEqual(not bar.vrButton.isHidden(), VRSetup.moduleAvailable())
+            self.assertFalse(bar.vrButton.checked)
+        # the magnification: the palantir 1.2 m across
+        session = VRSession.session()
+        bounds = [0.0, 100.0, 0.0, 100.0, 0.0, 100.0]
+        diameter = (3 * 100.0 ** 2) ** 0.5 * 1.05
+        self.assertAlmostEqual(session.magnification(bounds), 1200.0 / diameter, places=6)
+
+        page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+        self.process()
+        backendButton = slicer.util.findChild(page, "SettingsVRBackendButton")
+        testButton = slicer.util.findChild(page, "SettingsVRTestButton")
+        message = slicer.util.findChild(page, "SettingsVRMessage")
+        backend = VRSetup.backend()
+        try:
+            backendButton.setCurrentIndex(1)
+            self.assertEqual(VRSetup.backend(), "SteamVR")
+            backendButton.setCurrentIndex(0)
+            self.assertEqual(VRSetup.backend(), "OpenXR")
+            # a runtime that cannot be there: the result in the card
+            saved = os.environ.get("XR_RUNTIME_JSON")
+            os.environ["XR_RUNTIME_JSON"] = "/nonexistent/active_runtime.json"
+            home = os.environ.get("XDG_CONFIG_HOME")
+            dirs = os.environ.get("XDG_CONFIG_DIRS")
+            os.environ["XDG_CONFIG_HOME"] = "/nonexistent"
+            os.environ["XDG_CONFIG_DIRS"] = "/nonexistent"
+            try:
+                if not os.path.exists("/etc/openxr/1/active_runtime.json"):
+                    testButton.click()
+                    self.process()
+                    self.assertTrue(testButton.enabled)
+                    self.assertEqual(message.kind, "warning")
+                    self.assertNotEqual(message.text, "")
+            finally:
+                for key, value in (("XR_RUNTIME_JSON", saved), ("XDG_CONFIG_HOME", home),
+                                   ("XDG_CONFIG_DIRS", dirs)):
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+        finally:
+            VRSetup.setBackend(backend)
+            page.closePage()
+        self.delayDisplay("Test passed")

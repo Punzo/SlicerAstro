@@ -55,6 +55,7 @@
         <file alias="Icons/home.svg">Icons/Astro/home.svg</file>
         <file alias="Icons/globe.svg">Icons/Astro/globe.svg</file>
         <file alias="Icons/grid.svg">Icons/Astro/grid.svg</file>
+        <file alias="Icons/headset.svg">Icons/Astro/headset.svg</file>
         <file alias="Icons/help.svg">Icons/Astro/help.svg</file>
         <file alias="Icons/histogram.svg">Icons/Astro/histogram.svg</file>
         <file alias="Icons/info.svg">Icons/Astro/info.svg</file>

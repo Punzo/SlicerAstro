@@ -65,12 +65,22 @@ public:
   static QString voDirectory();
   static double voMaximumGigabytes();
   static int voWorkers();
+  /// Virtual reality: the backend of SlicerVirtualReality, "OpenXR"
+  /// (default) or "SteamVR" (OpenVR)
+  static QString virtualRealityBackend();
 
 signals:
   /// The settings of the Virtual Observatory changed (folder, size, workers)
   void voSettingsChanged();
 
 public slots:
+  /// "OpenXR" or "SteamVR"
+  void setVirtualRealityBackend(const QString& backend);
+  /// Finds the runtime of the headset and connects to it for a moment
+  /// (AstroWorkbenchLib.VRSetup); the result in the card
+  void testVirtualReality();
+  /// The result of testVirtualReality (called by AstroWorkbenchLib.VRSetup)
+  void showVirtualRealityTestResult(bool ok, const QString& message, const QString& hint);
   void setSaveCompressed(bool compressed);
   /// vtkMRMLViewNode::VolumeRenderingQuality (0 adaptive, 1 normal, 2 maximum)
   void setVolumeRenderingQuality(int quality);

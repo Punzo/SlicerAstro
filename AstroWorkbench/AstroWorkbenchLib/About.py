@@ -361,6 +361,12 @@ class AboutDialog(qt.QDialog):
         layout.addWidget(paragraph(
             "Fonts: Atkinson Hyperlegible Next and Mono (Braille Institute of America, SIL Open Font "
             "Licence 1.1). Logo, icons and the Observatory and Daylight themes: SlicerAstro."))
+        layout.addWidget(paragraph(
+            "Virtual reality: the sky around the data is the Milky Way panorama of "
+            "<a href='https://www.eso.org/public/images/eso0932a/'>ESO/S. Brunier</a> (CC BY 4.0, reduced "
+            "to 4096 × 2048); the headset is reached with "
+            "<a href='https://github.com/KitwareMedical/SlicerVirtualReality'>SlicerVirtualReality</a> "
+            "(Apache 2.0)."))
         layout.addWidget(overline("Sample data"))
         try:
             import AstroSampleData

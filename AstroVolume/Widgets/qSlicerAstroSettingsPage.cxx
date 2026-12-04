@@ -35,6 +35,9 @@
 #include <qSlicerAbstractCoreModule.h>
 #include <qSlicerApplication.h>
 #include <qSlicerModuleManager.h>
+#ifdef Slicer_USE_PYTHONQT
+#include <qSlicerPythonManager.h>
+#endif
 
 // MRML includes
 #include <vtkMRMLViewNode.h>
@@ -43,6 +46,7 @@
 #include <algorithm>
 
 // AstroVolume includes
+#include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroSegmentedButton.h"
 #include "qSlicerAstroSettingsPage.h"
 #include "qSlicerAstroTheme.h"
@@ -60,6 +64,8 @@ const char* ScenesKey = "SlicerAstro/ScenesDirectory";
 const char* VODirectoryKey = "SlicerAstro/VODirectory";
 const char* VOMaximumSizeKey = "SlicerAstro/VOMaximumSize";
 const char* VOWorkersKey = "SlicerAstro/VOWorkers";
+// the same key as AstroWorkbenchLib.VRSetup
+const char* VRBackendKey = "SlicerAstro/VR/Backend";
 
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
@@ -109,6 +115,9 @@ public:
   QLineEdit* VOEdit{nullptr};
   qSlicerAstroValueField* VOSizeField{nullptr};
   qSlicerAstroValueField* VOWorkersField{nullptr};
+  qSlicerAstroSegmentedButton* VRBackendButton{nullptr};
+  QPushButton* VRTestButton{nullptr};
+  qSlicerAstroMessageWidget* VRMessage{nullptr};
 };
 
 //-----------------------------------------------------------------------------
@@ -157,6 +166,23 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->AutoShowField->setFixedWidth(150);
   this->addRow(views, Tr("Show in 3D up to"), Tr("Larger cubes are shown in 3D only on request (0: never "
                                                   "automatically)."), d->AutoShowField);
+
+  // virtual reality (SlicerVirtualReality)
+  QWidget* vr = this->addCard(Tr("Virtual reality"), "headset");
+  d->VRBackendButton = new qSlicerAstroSegmentedButton(this);
+  d->VRBackendButton->setObjectName("SettingsVRBackendButton");
+  d->VRBackendButton->addButton("OpenXR", Tr("The open standard (default): Meta Horizon Link, SteamVR, Windows "
+                                             "Mixed Reality; on Linux WiVRn (Meta Quest) and Monado."));
+  d->VRBackendButton->addButton("SteamVR", Tr("OpenVR through SteamVR (HTC Vive, Valve Index)."));
+  this->addRow(vr, Tr("Backend"), Tr("How the headset is reached. Used the next time virtual reality starts."),
+               d->VRBackendButton);
+  d->VRTestButton = new QPushButton(Tr("Test the setup"), this);
+  d->VRTestButton->setObjectName("SettingsVRTestButton");
+  this->addRow(vr, Tr("Check the headset"), Tr("Finds the runtime of the headset and shows the 3D view in it for "
+                                                "a moment."), d->VRTestButton);
+  d->VRMessage = new qSlicerAstroMessageWidget(this);
+  d->VRMessage->setObjectName("SettingsVRMessage");
+  vr->layout()->addWidget(d->VRMessage);
 
   // files
   QWidget* files = this->addCard(Tr("Files"), "folder");
@@ -219,6 +245,11 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     this->setVolumeRenderingMethod(index == 1 ? "CPU" : "GPU");
     });
   QObject::connect(d->CompressedCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setSaveCompressed);
+  QObject::connect(d->VRBackendButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this, [this](int index)
+    {
+    this->setVirtualRealityBackend(index == 1 ? "SteamVR" : "OpenXR");
+    });
+  QObject::connect(d->VRTestButton, &QPushButton::clicked, this, &qSlicerAstroSettingsPage::testVirtualReality);
   QObject::connect(d->QualityButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this,
                    &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
   QObject::connect(d->AutoShowField, &qSlicerAstroValueField::valueChanged, this,
@@ -384,6 +415,52 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->VOSizeField->setValue(voMaximumGigabytes());
   const QSignalBlocker voWorkersBlocker(d->VOWorkersField);
   d->VOWorkersField->setValue(voWorkers());
+  const QSignalBlocker vrBackendBlocker(d->VRBackendButton);
+  d->VRBackendButton->setCurrentIndex(virtualRealityBackend() == "SteamVR" ? 1 : 0);
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroSettingsPage::virtualRealityBackend()
+{
+  const QString backend = QSettings().value(VRBackendKey, "OpenXR").toString();
+  return backend == "SteamVR" ? backend : QString("OpenXR");
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVirtualRealityBackend(const QString& backend)
+{
+  QSettings().setValue(VRBackendKey, backend == "SteamVR" ? QString("SteamVR") : QString("OpenXR"));
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::testVirtualReality()
+{
+  Q_D(qSlicerAstroSettingsPage);
+#ifdef Slicer_USE_PYTHONQT
+  qSlicerApplication* app = qSlicerApplication::application();
+  if (app && app->pythonManager())
+    {
+    d->VRTestButton->setEnabled(false);
+    d->VRMessage->showMessage("info", Tr("Looking for the headset…"));
+    // the page goes to the test (kept by its callback until it finishes)
+    const QString name = QString("_astroSettingsPage%1").arg(reinterpret_cast<quintptr>(this));
+    app->pythonManager()->addObjectToPythonMain(name, this);
+    app->pythonManager()->executeString(
+      QString("__import__('AstroWorkbenchLib.VRSetup').VRSetup.startTest(%1)\ndel %1").arg(name));
+    return;
+    }
+#endif
+  d->VRMessage->showMessage("error", Tr("Virtual reality needs Python (not available in this build)."));
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::showVirtualRealityTestResult(bool ok, const QString& message, const QString& hint)
+{
+  Q_D(qSlicerAstroSettingsPage);
+  d->VRTestButton->setEnabled(true);
+  const QString text = hint.isEmpty() ? message : QString("%1\n%2").arg(message, hint);
+  d->VRMessage->showMessage(ok ? "success" : "warning", text);
 }
 
 //-----------------------------------------------------------------------------
