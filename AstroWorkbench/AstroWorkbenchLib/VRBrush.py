@@ -9,6 +9,10 @@ source is above a threshold, or not over other segments) and undo, as on
 the desktop. The size of the brush is in pixels of the data (a radius in
 voxels, as the sizes of the Mask tab), drawn at the tip in the voxel
 geometry of the data: what is seen is what is painted.
+
+The right hand holds the tool of the mode, modelled in 3D: a paintbrush
+with the bristles dipped in the colour of the segment (Paint), an eraser
+(Erase); its tip is the centre of the brush.
 """
 
 import math
@@ -21,14 +25,35 @@ import vtk
 # the sizes of the brush (radius in voxels of the data) and the first one
 BRUSH_RADII_PX = (1, 2, 3, 5, 8, 12, 20)
 DEFAULT_RADIUS_INDEX = 3
-# the brush in front of the controller, along the ray (m)
-TIP_M = 0.06
+# the brush in front of the controller, along the ray (m): the tip of the tool,
+# the head of the tool out of the controller (5 cm in front of the aim pose)
+TIP_M = 0.12
 # a dab every DAB_MS while the trigger is held, if the brush moved
 DAB_MS = 60
 MIN_MOVE = 0.3  # of the radius
 
 MODES = ("off", "paint", "erase")
 COLORS = {"paint": (1.0, 0.72, 0.25), "erase": (1.0, 0.35, 0.35)}
+
+# the materials of the tools (the colours of the SlicerAstro theme)
+LACQUER = (0.12, 0.16, 0.28)  # the handle
+AMBER = (0.95, 0.70, 0.30)
+METAL = (0.80, 0.82, 0.86)
+BRISTLES = (0.93, 0.86, 0.72)
+RUBBER = (0.96, 0.45, 0.45)
+DEFAULT_PAINT = (0.35, 0.9, 0.55)
+
+# the tools thicker than real ones, to be read at a glance (an icon)
+TOOL_WIDTH = 1.6
+# profiles of the tools, turned around the ray: (radius, distance from the
+# tip towards the hand), in metres
+HANDLE = [(0.0047, 0.044), (0.0055, 0.052), (0.0058, 0.062), (0.0052, 0.078),
+          (0.0040, 0.092), (0.0030, 0.099), (0.0, 0.101)]
+BAND = [(0.0057, 0.050), (0.0060, 0.052), (0.0061, 0.056), (0.0058, 0.058)]
+FERRULE = [(0.0050, 0.024), (0.0051, 0.030), (0.0049, 0.038), (0.0044, 0.040),
+           (0.0044, 0.042), (0.0049, 0.044), (0.0048, 0.046)]
+BRISTLES_TIP = [(0.0, 0.0), (0.0012, 0.0015), (0.0026, 0.004), (0.0038, 0.007), (0.0044, 0.009)]
+BRISTLES_BODY = [(0.0044, 0.009), (0.0052, 0.013), (0.0056, 0.018), (0.0052, 0.024), (0.0046, 0.028)]
 
 
 def worldBrush(labelmap, center, radius):
@@ -59,6 +84,100 @@ def worldBrush(labelmap, center, radius):
     return inside, box
 
 
+def turned(profile, resolution=40):
+    """A surface of revolution around the ray (-z): `profile` the (radius,
+    distance from the tip) of its outline."""
+    points = vtk.vtkPoints()
+    line = vtk.vtkPolyLine()
+    line.GetPointIds().SetNumberOfIds(len(profile))
+    for index, (radius, distance) in enumerate(profile):
+        points.InsertNextPoint(radius * TOOL_WIDTH, 0.0, -TIP_M + distance)
+        line.GetPointIds().SetId(index, index)
+    cells = vtk.vtkCellArray()
+    cells.InsertNextCell(line)
+    outline = vtk.vtkPolyData()
+    outline.SetPoints(points)
+    outline.SetLines(cells)
+    sweep = vtk.vtkRotationalExtrusionFilter()
+    sweep.SetInputData(outline)
+    sweep.SetResolution(resolution)
+    sweep.CappingOff()
+    return sweep
+
+
+def rounded(size, center, roundness=0.22):
+    """A box with rounded edges: `size` (x, y, z; x, y by TOOL_WIDTH) at
+    `center` (m)."""
+    source = vtk.vtkSuperquadricSource()
+    source.SetThetaResolution(48)
+    source.SetPhiResolution(48)
+    source.SetThetaRoundness(roundness)
+    source.SetPhiRoundness(roundness)
+    source.SetSize(1.0)
+    source.Update()
+    bounds = source.GetOutput().GetBounds()
+    transform = vtk.vtkTransform()
+    transform.Translate(*center)
+    size = (size[0] * TOOL_WIDTH, size[1] * TOOL_WIDTH, size[2])
+    transform.Scale(*[size[axis] / (bounds[2 * axis + 1] - bounds[2 * axis]) for axis in range(3)])
+    fit = vtk.vtkTransformPolyDataFilter()
+    fit.SetInputConnection(source.GetOutputPort())
+    fit.SetTransform(transform)
+    return fit
+
+
+def part(source, color, specular=0.4, power=30.0):
+    """An actor of a tool: smooth, in a material."""
+    normals = vtk.vtkPolyDataNormals()
+    normals.SetInputConnection(source.GetOutputPort())
+    normals.SetFeatureAngle(60.0)
+    normals.SplittingOff()
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(normals.GetOutputPort())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.SetPickable(False)
+    prop = actor.GetProperty()
+    prop.SetColor(*color)
+    prop.SetAmbient(0.15)
+    prop.SetDiffuse(0.85)
+    prop.SetSpecular(specular)
+    prop.SetSpecularPower(power)
+    prop.SetInterpolationToPhong()
+    return actor
+
+
+def makeTools():
+    """The tools of the right hand (in the frame of the controller: metres,
+    the ray along -z, the tip at TIP_M): {mode: (assembly, the parts in
+    the colour of the segment)}."""
+    tools = {}
+    # Paint: a paintbrush, the bristles dipped in the paint
+    brush = vtk.vtkAssembly()
+    paint = part(turned(BRISTLES_TIP), DEFAULT_PAINT, 0.5, 40.0)
+    for actor in (part(turned(HANDLE), LACQUER, 0.8, 60.0),
+                  part(turned(BAND), AMBER, 0.7, 50.0),
+                  part(turned(FERRULE), METAL, 1.0, 80.0),
+                  part(turned(BRISTLES_BODY), BRISTLES, 0.15, 10.0),
+                  paint):
+        brush.AddPart(actor)
+    tools["paint"] = (brush, [paint])
+    # Erase: an eraser in its sleeve, on the same handle
+    eraser = vtk.vtkAssembly()
+    tip = -TIP_M
+    for actor in (part(rounded((0.020, 0.011, 0.034), (0.0, 0.0, tip + 0.017)), RUBBER, 0.2, 10.0),
+                  part(rounded((0.0215, 0.0125, 0.020), (0.0, 0.0, tip + 0.032), 0.12), LACQUER, 0.8, 60.0),
+                  part(rounded((0.0218, 0.0128, 0.004), (0.0, 0.0, tip + 0.025), 0.12), AMBER, 0.7, 50.0),
+                  part(turned(HANDLE), LACQUER, 0.8, 60.0),
+                  part(turned(BAND), AMBER, 0.7, 50.0)):
+        eraser.AddPart(actor)
+    tools["erase"] = (eraser, [])
+    for assembly, _ in tools.values():
+        assembly.SetPickable(False)
+        assembly.SetVisibility(False)
+    return tools
+
+
 class VRBrush:
     """The brush of a session (VRControls: the panel and the trigger)."""
 
@@ -70,6 +189,8 @@ class VRBrush:
         self.renderer = None
         self.actor = None
         self.sphere = None
+        self.tools = {}
+        self.paintColor = DEFAULT_PAINT
         self.stroking = False
         self.lastDab = None
         self.message = ""
@@ -142,7 +263,17 @@ class VRBrush:
         segmentation = editor.segmentationNode()
         segmentID = editor.currentSegmentID()
         segment = segmentation.GetSegmentation().GetSegment(segmentID) if segmentation and segmentID else None
-        return segment.GetName() if segment is not None else ""
+        if segment is None:
+            return ""
+        self.setPaintColor(segment.GetColor())
+        return segment.GetName()
+
+    def setPaintColor(self, color):
+        """The bristles of the paintbrush in the colour of the segment."""
+        self.paintColor = tuple(color)
+        for _, painted in self.tools.values():
+            for actor in painted:
+                actor.GetProperty().SetColor(*self.paintColor)
 
     def label(self):
         """The row of the panel: the mode and the segment edited."""
@@ -175,24 +306,40 @@ class VRBrush:
         self.actor.GetProperty().SetOpacity(0.35)
         self.actor.SetVisibility(False)
         self.renderer.AddActor(self.actor)
+        self.tools = makeTools()
+        for assembly, _ in self.tools.values():
+            self.renderer.AddActor(assembly)
+        self.setPaintColor(self.paintColor)
 
     def remove(self):
         self.endStroke()
         if self.renderer is not None and self.actor is not None:
             self.renderer.RemoveActor(self.actor)
+        if self.renderer is not None:
+            for assembly, _ in self.tools.values():
+                self.renderer.RemoveActor(assembly)
+        self.tools = {}
         self.renderer = None
         self.renderWindow = None
         self.actor = None
         self.sphere = None
 
-    def tip(self):
-        """The centre of the brush (world): in front of the right
-        controller along its ray, or None when it is not tracked."""
+    def pose(self):
+        """The right controller (its frame to the world, the ray along -z),
+        or None when it is not tracked."""
         if self.renderWindow is None:
             return None
         deviceToWorld = vtk.vtkMatrix4x4()
         if not self.renderWindow.GetDeviceToWorldMatrixForDevice(vtk.vtkEventDataDevice.RightController,
                                                                  deviceToWorld):
+            return None
+        return deviceToWorld
+
+    def tip(self):
+        """The centre of the brush (world): in front of the right
+        controller along its ray, or None when it is not tracked."""
+        deviceToWorld = self.pose()
+        if deviceToWorld is None:
             return None
         # the columns of the matrix are scaled by the physical scale: the
         # -z column is TIP_M along the ray per metre
@@ -203,7 +350,12 @@ class VRBrush:
         mode."""
         if self.actor is None:
             return
-        tip = self.tip() if self.mode != "off" else None
+        pose = self.pose() if self.mode != "off" else None
+        for mode, (assembly, _) in self.tools.items():
+            assembly.SetVisibility(pose is not None and mode == self.mode)
+            if pose is not None and mode == self.mode:
+                assembly.SetUserMatrix(pose)
+        tip = self.tip() if pose is not None else None
         self.actor.SetVisibility(tip is not None and self.voxelToWorld is not None)
         if tip is None or self.voxelToWorld is None:
             return

@@ -2082,6 +2082,33 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(voxels(), before)
         brush.endStroke()
 
+        # the tool in the hand: the one of the mode, at the controller, its
+        # tip at the centre of the brush; the bristles in the colour of the
+        # segment
+        import vtk
+        view = slicer.app.layoutManager().threeDWidget(0).threeDView()
+        brush.install(view.renderWindow())
+        pose = vtk.vtkMatrix4x4()
+        for axis in range(3):
+            pose.SetElement(axis, 3, center[axis])
+        brush.pose = lambda: pose
+        brush.updateActor()
+        self.assertTrue(brush.tools["paint"][0].GetVisibility())
+        self.assertFalse(brush.tools["erase"][0].GetVisibility())
+        self.assertAlmostEqual(brush.tools["paint"][0].GetBounds()[4], center[2] - VRBrush.TIP_M, places=4)
+        brush.segmentName()
+        color = segmentation.GetSegmentation().GetSegment(segmentID).GetColor()
+        for value, expected in zip(brush.tools["paint"][1][0].GetProperty().GetColor(), color):
+            self.assertAlmostEqual(value, expected, places=4)
+        brush.setMode("erase")
+        brush.updateActor()
+        self.assertFalse(brush.tools["paint"][0].GetVisibility())
+        self.assertTrue(brush.tools["erase"][0].GetVisibility())
+        brush.setMode("off")
+        self.assertFalse(any(assembly.GetVisibility() for assembly, _ in brush.tools.values()))
+        brush.remove()
+        self.assertEqual(brush.tools, {})
+
         # the panel: the Paint button of the brush row under the ray
         session = VRSession.VRSession()
         controls = session.controls
