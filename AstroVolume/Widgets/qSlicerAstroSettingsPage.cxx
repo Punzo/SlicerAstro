@@ -66,6 +66,7 @@ const char* VOMaximumSizeKey = "SlicerAstro/VOMaximumSize";
 const char* VOWorkersKey = "SlicerAstro/VOWorkers";
 // the same key as AstroWorkbenchLib.VRSetup
 const char* VRBackendKey = "SlicerAstro/VR/Backend";
+const char* VRHandGesturesKey = "SlicerAstro/VR/HandGestures";
 
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
@@ -116,6 +117,7 @@ public:
   qSlicerAstroValueField* VOSizeField{nullptr};
   qSlicerAstroValueField* VOWorkersField{nullptr};
   qSlicerAstroSegmentedButton* VRBackendButton{nullptr};
+  QCheckBox* VRHandsCheckBox{nullptr};
   QPushButton* VRTestButton{nullptr};
   qSlicerAstroMessageWidget* VRMessage{nullptr};
 };
@@ -176,6 +178,11 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->VRBackendButton->addButton("SteamVR", Tr("OpenVR through SteamVR (HTC Vive, Valve Index)."));
   this->addRow(vr, Tr("Backend"), Tr("How the headset is reached. Used the next time virtual reality starts."),
                d->VRBackendButton);
+  d->VRHandsCheckBox = new QCheckBox(Tr("Use the hands"), this);
+  d->VRHandsCheckBox->setObjectName("SettingsVRHandsCheckBox");
+  this->addRow(vr, Tr("Hand gestures"), Tr("With the controllers put down: pinch with the right hand to point and "
+                                            "select or paint, with the left hand to show the panel; both fists to "
+                                            "move, turn and zoom the scene."), d->VRHandsCheckBox);
   d->VRTestButton = new QPushButton(Tr("Test the setup"), this);
   d->VRTestButton->setObjectName("SettingsVRTestButton");
   this->addRow(vr, Tr("Check the headset"), Tr("Finds the runtime of the headset and shows the 3D view in it for "
@@ -249,6 +256,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     {
     this->setVirtualRealityBackend(index == 1 ? "SteamVR" : "OpenXR");
     });
+  QObject::connect(d->VRHandsCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityHandGestures);
   QObject::connect(d->VRTestButton, &QPushButton::clicked, this, &qSlicerAstroSettingsPage::testVirtualReality);
   QObject::connect(d->QualityButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this,
                    &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
@@ -417,6 +425,8 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->VOWorkersField->setValue(voWorkers());
   const QSignalBlocker vrBackendBlocker(d->VRBackendButton);
   d->VRBackendButton->setCurrentIndex(virtualRealityBackend() == "SteamVR" ? 1 : 0);
+  const QSignalBlocker vrHandsBlocker(d->VRHandsCheckBox);
+  d->VRHandsCheckBox->setChecked(virtualRealityHandGestures());
 }
 
 //-----------------------------------------------------------------------------
@@ -424,6 +434,19 @@ QString qSlicerAstroSettingsPage::virtualRealityBackend()
 {
   const QString backend = QSettings().value(VRBackendKey, "OpenXR").toString();
   return backend == "SteamVR" ? backend : QString("OpenXR");
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::virtualRealityHandGestures()
+{
+  return QSettings().value(VRHandGesturesKey, true).toBool();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVirtualRealityHandGestures(bool enabled)
+{
+  QSettings().setValue(VRHandGesturesKey, enabled);
+  this->updateFromSettings();
 }
 
 //-----------------------------------------------------------------------------

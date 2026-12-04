@@ -1969,7 +1969,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         controls.setChannelControl(lambda delta: channel.update(index=channel["index"] + delta),
                                    lambda: f"ch {channel['index']}", lambda: channel["plane"],
                                    lambda shown: channel.update(plane=shown))
-        self.assertEqual(controls.item("channel").label, "Channel map · ch 3")
+        self.assertEqual(controls.item("channel").label, "ch 3")
         controls.onStick(0.9)
         controls.onStick(0.95)
         self.assertEqual(channel["index"], 4)
@@ -1980,6 +1980,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(channel["index"], 3)
         controls.item("channel").activate()
         self.assertTrue(channel["plane"])
+        # the arrows of the row (no stick with the hands) and its eye
+        controls.item("channel").activate(1)
+        self.assertEqual(channel["index"], 4)
+        controls.item("channel").activate(0)
+        self.assertEqual(channel["index"], 3)
+        self.assertEqual(controls.item("channel").segmentStates(), (False, False, True))
+        controls.item("channel").activate(2)
+        self.assertFalse(channel["plane"])
         controls.setChannelControl(None, None, None, None)
 
         # the switches act on what the 3D view shows
@@ -2127,6 +2135,124 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(controls.item("brushSize").label, f"Brush size · {VRBrush.BRUSH_RADII_PX[VRBrush.DEFAULT_RADIUS_INDEX + 1]} px")
         controls.redraw(force=True)
         controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelBrush.png"))
+        self.delayDisplay("Test passed")
+
+    def test_VirtualRealityHands(self):
+        """Without a headset: the bare hands (XR_EXT_hand_interaction) told
+        from the controllers, the option of the settings, a left pinch for
+        the panel, the rings and the ray at the hands, the controller models
+        hidden at them."""
+        import qt
+        import vtk
+
+        from AstroWorkbenchLib import VRHands, VRSession, VRSetup
+
+        class Model:
+            def __init__(self):
+                self.visible = True
+
+            def GetVisibility(self):
+                return self.visible
+
+            def SetVisibility(self, visible):
+                self.visible = visible
+
+        class Window:
+            """The render window of the headset: the profiles of the hands,
+            their poses, the models of the controllers."""
+
+            def __init__(self, renderer):
+                self.renderers = vtk.vtkRendererCollection()
+                self.renderers.AddItem(renderer)
+                self.profiles = {0: "/interaction_profiles/oculus/touch_controller",
+                                 1: "/interaction_profiles/oculus/touch_controller"}
+                self.models = {vtk.vtkEventDataDevice.LeftController: Model(),
+                               vtk.vtkEventDataDevice.RightController: Model()}
+
+            def GetRenderers(self):
+                return self.renderers
+
+            def GetInteractor(self):
+                return None
+
+            def GetInteractionProfileOfHand(self, hand):
+                return self.profiles[hand]
+
+            def GetModelForDevice(self, device):
+                return self.models[device]
+
+            def GetDeviceToWorldMatrixForDevice(self, device, matrix):
+                matrix.Identity()
+                matrix.SetElement(0, 3, -0.2 if device == vtk.vtkEventDataDevice.LeftController else 0.2)
+                return True
+
+        saved = VRSetup.handGestures()
+        renderer = vtk.vtkRenderer()
+        window = Window(renderer)
+        session = VRSession.VRSession()
+        session.viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+        controls = session.controls
+        hands = controls.hands
+        try:
+            VRSetup.setHandGestures(True)
+            self.assertTrue(VRSetup.handGestures())
+            hands.install(window)
+            # the controllers: no rings, the models shown
+            hands.update()
+            self.assertFalse(hands.active())
+            self.assertFalse(any(ring.GetVisibility() for ring in hands.rings.values()))
+            self.assertTrue(all(model.visible for model in window.models.values()))
+            # the hands: the rings, the ray of the right hand to the panel,
+            # the models hidden
+            window.profiles = {0: "/interaction_profiles/ext/hand_interaction_ext",
+                               1: "/interaction_profiles/ext/hand_interaction_ext"}
+            hands.update(rayLength=0.3)
+            self.assertTrue(hands.active())
+            self.assertTrue(all(ring.GetVisibility() for ring in hands.rings.values()))
+            self.assertTrue(hands.ray.GetVisibility())
+            self.assertAlmostEqual(hands.rayLine.GetPoint2()[2], -0.3)
+            self.assertFalse(any(model.visible for model in window.models.values()))
+            # a left pinch: the panel off and on
+            controls.renderWindow = window
+            visible = controls.panelVisible
+            controls.onLeftTrigger(True)
+            self.assertEqual(controls.panelVisible, not visible)
+            self.assertTrue(hands.pinching[VRHands.LEFT])
+            controls.onLeftTrigger(False)
+            controls.onLeftTrigger(True)
+            controls.onLeftTrigger(False)
+            self.assertEqual(controls.panelVisible, visible)
+            # the panel says how
+            controls.redraw(force=True)
+            self.assertTrue(controls.handsActive())
+            # the option off (the row of the panel): as with the controllers
+            controls.item("hands").activate()
+            self.assertFalse(VRSetup.handGestures())
+            hands.update()
+            self.assertFalse(hands.active())
+            self.assertTrue(all(model.visible for model in window.models.values()))
+            controls.onLeftTrigger(True)
+            self.assertEqual(controls.panelVisible, visible)
+            controls.onLeftTrigger(False)
+            controls.item("hands").activate()
+            self.assertTrue(VRSetup.handGestures())
+            # the settings card: the same option
+            page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+            slicer.app.processEvents()
+            checkBox = slicer.util.findChild(page, "SettingsVRHandsCheckBox")
+            self.assertTrue(checkBox.checked)
+            checkBox.checked = False
+            self.assertFalse(VRSetup.handGestures())
+            checkBox.checked = True
+            self.assertTrue(VRSetup.handGestures())
+            page.closePage()
+            hands.remove()
+            self.assertTrue(all(model.visible for model in window.models.values()))
+            self.assertEqual(hands.rings, {})
+        finally:
+            controls.renderWindow = None
+            hands.remove()
+            VRSetup.setHandGestures(saved)
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityControls(self):

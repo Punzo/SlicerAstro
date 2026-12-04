@@ -132,6 +132,7 @@
         <file alias="Icons/closedCurve.svg">Icons/Astro/closedCurve.svg</file>
         <file alias="Icons/point.svg">Icons/Astro/point.svg</file>
         <file alias="Icons/pointer.svg">Icons/Astro/pointer.svg</file>
+        <file alias="Icons/hand.svg">Icons/Astro/hand.svg</file>
         <file>Logo/SlicerAstroLogo.svg</file>
         <file>Logo/SlicerAstroBadge.svg</file>
     </qresource>

@@ -68,6 +68,9 @@ public:
   /// Virtual reality: the backend of SlicerVirtualReality, "OpenXR"
   /// (default) or "SteamVR" (OpenVR)
   static QString virtualRealityBackend();
+  /// The hands drive AstroVR when the controllers are put down (default true;
+  /// the same key as AstroWorkbenchLib.VRSetup)
+  static bool virtualRealityHandGestures();
 
 signals:
   /// The settings of the Virtual Observatory changed (folder, size, workers)
@@ -76,6 +79,7 @@ signals:
 public slots:
   /// "OpenXR" or "SteamVR"
   void setVirtualRealityBackend(const QString& backend);
+  void setVirtualRealityHandGestures(bool enabled);
   /// Finds the runtime of the headset and connects to it for a moment
   /// (AstroWorkbenchLib.VRSetup); the result in the card
   void testVirtualReality();

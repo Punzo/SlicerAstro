@@ -14,6 +14,8 @@ import qt
 import slicer
 
 SETTINGS_BACKEND = "SlicerAstro/VR/Backend"
+# the same key as qSlicerAstroSettingsPage
+SETTINGS_HAND_GESTURES = "SlicerAstro/VR/HandGestures"
 BACKENDS = ("OpenXR", "SteamVR")
 DEFAULT_BACKEND = "OpenXR"
 
@@ -29,6 +31,17 @@ def setBackend(name):
     if name not in BACKENDS:
         raise ValueError(f"unknown virtual reality backend: {name}")
     qt.QSettings().setValue(SETTINGS_BACKEND, name)
+
+
+def handGestures():
+    """The bare hands drive AstroVR when the controllers are put down
+    (default on): see VRHands."""
+    value = qt.QSettings().value(SETTINGS_HAND_GESTURES, True)
+    return value if isinstance(value, bool) else str(value).lower() in ("true", "1")
+
+
+def setHandGestures(enabled):
+    qt.QSettings().setValue(SETTINGS_HAND_GESTURES, bool(enabled))
 
 
 def moduleAvailable():
