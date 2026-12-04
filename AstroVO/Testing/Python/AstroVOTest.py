@@ -703,6 +703,15 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual([token[0] for token in tokens], ["token-9", "token-9-cutout"])
         database.close()
 
+        # the timeout that ran out: a stalled TLS handshake is a ReadTimeout
+        # of the connect timeout, not of the read timeout of the query
+        import requests
+        stalled = requests.exceptions.ReadTimeout("HTTPSConnectionPool(host='archive.example', port=443): "
+                                                  "Read timed out. (read timeout=15)")
+        self.assertEqual(str(worker.friendlyError(stalled, 60)), "The service did not answer in 15 s.")
+        self.assertEqual(str(worker.friendlyError(requests.exceptions.ReadTimeout("Read timed out."), 60)),
+                         "The service did not answer in 60 s.")
+
     def test_Database(self):
         """The database of the VO folder: schema, services of SlicerAstro,
         searches, files and the cleanup of the retrieved data."""

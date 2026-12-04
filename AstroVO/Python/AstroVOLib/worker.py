@@ -283,6 +283,12 @@ def friendlyError(error, timeout=None):
         if isinstance(error, requests.exceptions.ConnectTimeout):
             return WorkerError("The service could not be reached (no answer: server down?).", "network")
         if isinstance(error, requests.exceptions.Timeout):
+            # the timeout that ran out: a stall in the TLS handshake is a
+            # ReadTimeout of the connect timeout ("read timeout=15")
+            fired = re.search(r"timeout=([0-9.]+)", str(error))
+            if fired:
+                seconds = float(fired.group(1))
+                timeout = int(seconds) if seconds.is_integer() else seconds
             return WorkerError(f"The service did not answer in {timeout or ''} s.".replace(" in  s", ""), "timeout")
         if isinstance(error, requests.exceptions.ConnectionError):
             return WorkerError("The service could not be reached (network or server down).", "network")
