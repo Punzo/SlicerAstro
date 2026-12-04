@@ -39,6 +39,8 @@ class VRScene:
         self.texture = None
         self.skyVisible = True
         self.palantirVisible = True
+        self.up = None
+        self.direction = None
 
     # ------------------------------------------------------------------
     def skyTexture(self):
@@ -106,6 +108,8 @@ class VRScene:
         renderer.AddActor(self.skybox)
         renderer.AddActor(self.palantir)
         self.skybox.SetVisibility(self.skyVisible)
+        if self.up is not None:
+            self.setUp(self.up, self.direction)
         self.setBounds(bounds)
 
     def remove(self):
@@ -135,6 +139,23 @@ class VRScene:
         self.sphere.SetCenter(center)
         self.sphere.SetRadius(max(halfDiagonal, 1e-3) * 1.05)
         self.palantir.SetVisibility(self.palantirVisible)
+
+    def setUp(self, up, direction=None):
+        """The horizon of the sky across the up direction of the room (world
+        coordinates); direction: where the user looks first (the galactic
+        centre ahead)."""
+        self.up = list(up)
+        self.direction = list(direction) if direction is not None else None
+        if self.skybox is None:
+            return
+        self.skybox.SetFloorPlane(up[0], up[1], up[2], 0.0)
+        if direction is not None:
+            # right of the user: direction x up
+            right = [direction[1] * up[2] - direction[2] * up[1],
+                     direction[2] * up[0] - direction[0] * up[2],
+                     direction[0] * up[1] - direction[1] * up[0]]
+            if sum(c * c for c in right) > 1e-12:
+                self.skybox.SetFloorRight(right)
 
     def radius(self):
         return self.sphere.GetRadius() if self.sphere is not None else 0.0

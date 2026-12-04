@@ -435,6 +435,12 @@ class ThreeDViewBar(ViewBar):
         if volume is not None:
             bounds = [0.0] * 6
             volume.GetRASBounds(bounds)
+
+        # A in the headset: the eye of this bar (the masks of the cube stay)
+        def renderingVisible():
+            displayNode = self.renderingDisplayNode()
+            return displayNode is not None and bool(displayNode.GetVisibility())
+        session.controls.setRenderingControl(renderingVisible, self.setRenderingVisible)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
             if statusBar is not None:

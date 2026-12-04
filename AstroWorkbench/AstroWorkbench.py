@@ -1937,6 +1937,70 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(renderer.GetActors().GetNumberOfItems(), actors)
         self.delayDisplay("Test passed")
 
+    def test_VirtualRealityPanel(self):
+        """Without a headset: the panel of the left hand (drawn, its rows
+        under the ray), its switches (masks, markups, sky) on the data of the
+        3D view, and the data of the 3D view mirrored to the headset view."""
+        import qt
+
+        from AstroWorkbenchLib import VRControls, VRSession
+
+        session = VRSession.VRSession()
+        viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+        session.viewNode = viewNode
+        controls = session.controls
+
+        # the panel: one image, the rows under the ray
+        image = controls.paint()
+        self.assertEqual((image.width(), image.height()), VRControls.PANEL_PIXELS)
+        controls.redraw(force=True)
+        self.assertEqual(controls.panelImage.GetDimensions()[:2], VRControls.PANEL_PIXELS)
+        rowHeightM = controls.ROW / VRControls.PANEL_PIXELS[1] * VRControls.PANEL_HEIGHT_M
+        headerM = controls.HEADER / VRControls.PANEL_PIXELS[1] * VRControls.PANEL_HEIGHT_M
+        for row in range(len(controls.items)):
+            y = VRControls.PANEL_HEIGHT_M - headerM - (row + 0.5) * rowHeightM
+            point = VRControls.intersect([0.0, y, 0.3, 1.0], [0.0, 0.0, -1.0, 0.0])
+            self.assertEqual(controls.rowAt(point), row)
+        self.assertIsNone(VRControls.intersect([0.0, 0.1, 0.3, 1.0], [0.0, 0.0, 1.0, 0.0]))
+        self.assertEqual(controls.rowAt((1.0, 0.1)), -1)
+
+        # the switches act on what the 3D view shows
+        segmentation = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode")
+        segmentation.CreateDefaultDisplayNodes()
+        segmentation.GetSegmentation().AddEmptySegment("source")
+        segmentation.GetDisplayNode().SetViewNodeIDs([viewNode.GetID()])
+        markup = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsLineNode")
+        markup.CreateDefaultDisplayNodes()
+        try:
+            masks = controls.item("masks")
+            self.assertTrue(masks.state())
+            masks.activate()
+            self.assertFalse(segmentation.GetDisplayNode().GetVisibility())
+            masks.activate()
+            self.assertTrue(segmentation.GetDisplayNode().GetVisibility())
+            markups = controls.item("markups")
+            markups.activate()
+            self.assertFalse(markup.GetDisplayNode().GetVisibility())
+            sky = controls.item("sky")
+            sky.activate()
+            self.assertFalse(session.scene.skyVisible)
+            sky.activate()
+
+            # the headset view gets the nodes of its 3D view, and loses them
+            session.vrViewNodeID = "vtkMRMLVirtualRealityViewNodeTest"
+            session.mirrorViews()
+            self.assertIn(session.vrViewNodeID, list(segmentation.GetDisplayNode().GetViewNodeIDs()))
+            self.assertNotIn(session.vrViewNodeID, list(markup.GetDisplayNode().GetViewNodeIDs()))
+            session.mirrorViews(remove=True)
+            self.assertNotIn(session.vrViewNodeID, list(segmentation.GetDisplayNode().GetViewNodeIDs()))
+        finally:
+            slicer.mrmlScene.RemoveNode(segmentation)
+            slicer.mrmlScene.RemoveNode(markup)
+        # the panel as it looks, for the documentation
+        image.save(os.path.join(slicer.app.temporaryPath, "AstroVRPanel.png"))
+        self.assertTrue(isinstance(image, qt.QImage))
+        self.delayDisplay("Test passed")
+
     def test_VirtualRealityControls(self):
         """The headset button in the 3D view bars of the Workbench and the
         card of the settings (backend, test of the setup: a missing runtime
