@@ -14,6 +14,7 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/Views.py
   ${MODULE_NAME}Lib/Workbench.py
   ${MODULE_NAME}Lib/Scenes.py
+  ${MODULE_NAME}Lib/VRBrush.py
   ${MODULE_NAME}Lib/VRControls.py
   ${MODULE_NAME}Lib/VRScene.py
   ${MODULE_NAME}Lib/VRSession.py

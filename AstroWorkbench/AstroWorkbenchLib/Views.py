@@ -473,10 +473,34 @@ class ThreeDViewBar(ViewBar):
             if bar is not None and bar.sliceNode is not None:
                 bar.sliceNode.SetSliceVisible(shown)
         session.controls.setChannelControl(stepChannel, channelText, channelPlaneShown, setChannelPlaneShown)
+
+        session.controls.setMaskControl(self.maskEditor)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
             if statusBar is not None:
                 statusBar.showMessage(session.lastMessage, 15000)
+
+    def maskEditor(self):
+        """The mask brush in the headset: the Segment Editor of the Mask tab
+        on the mask of the data shown (editing started; a segment selected,
+        added if the mask has none), or None."""
+        inspector = getattr(self.workbench, "inspector", None)
+        masks = getattr(inspector, "masksWidget", None)
+        if masks is None:
+            return None
+        if not masks.isEditing():
+            masks.setEditing(True)
+        editor = masks.segmentEditor()
+        if editor is None or editor.segmentationNode() is None:
+            return None
+        if not editor.currentSegmentID():
+            segmentIDs = list(masks.selectedSegmentIDs())
+            if not segmentIDs:
+                segmentIDs = list(editor.segmentationNode().GetSegmentation().GetSegmentIDs())
+            if not segmentIDs:
+                segmentIDs = [masks.addSegment()]
+            editor.setCurrentSegmentID(segmentIDs[0])
+        return editor
 
     def onVirtualRealityChanged(self, running, message):
         mine = running and VRSession.session().viewNode is self.viewNode

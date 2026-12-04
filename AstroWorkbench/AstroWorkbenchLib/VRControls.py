@@ -11,6 +11,7 @@ controls of the other controllers onto the same actions):
     left stick     channel by channel (left/right; held: on and on)
     menu (left)    the panel on/off
     trigger (right, on the panel)  the item under the ray
+    trigger (right, held elsewhere) the mask brush (VRBrush), when on
 
 The panel floats above the left controller: point at an item with the right
 controller (the ray) and pull the trigger. It is a texture drawn with Qt (one
@@ -22,13 +23,15 @@ import qt
 import slicer
 import vtk
 
+from . import VRBrush
+
 # the panel in the frame of the left controller (m): x right, y up, z
 # towards the user; above the hand, tilted towards the eyes
 PANEL_WIDTH_M = 0.16
-PANEL_HEIGHT_M = 0.22
+PANEL_HEIGHT_M = 0.25
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
 PANEL_TILT_DEGREES = -30.0
-PANEL_PIXELS = (512, 704)
+PANEL_PIXELS = (512, 800)
 # the left stick: past this, a channel; held, one more every STEP_MS
 STICK_THRESHOLD = 0.5
 STEP_MS = 150
@@ -50,9 +53,10 @@ def controllerEvent(name):
 
 
 class Item:
-    """A row of the panel: a switch (get/set) or an action (run)."""
+    """A row of the panel: a switch (get/set), an action (run), or a few
+    buttons on its right (segments: (text, run, isActive) each)."""
 
-    def __init__(self, key, label, shortcut="", get=None, set=None, run=None):
+    def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None):
         """label: a text, or a function giving it (redrawn when it
         changes)."""
         self.key = key
@@ -61,6 +65,7 @@ class Item:
         self.get = get
         self.set = set
         self.run = run
+        self.segments = segments or []
 
     @property
     def label(self):
@@ -80,7 +85,21 @@ class Item:
         except Exception:  # noqa: BLE001 - a node removed meanwhile
             return None
 
-    def activate(self):
+    def segmentStates(self):
+        states = []
+        for _, _, isActive in self.segments:
+            try:
+                states.append(bool(isActive()) if isActive is not None else False)
+            except Exception:  # noqa: BLE001
+                states.append(False)
+        return tuple(states)
+
+    def activate(self, segment=-1):
+        """The row clicked (segment: the button of the row under the ray, -1
+        none)."""
+        if 0 <= segment < len(self.segments):
+            self.segments[segment][1]()
+            return
         if self.isSwitch():
             self.set(not self.state())
         elif self.run is not None:
@@ -149,7 +168,9 @@ class VRControls:
         self.texture = None
         self.panelVisible = True
         self.hovered = -1
+        self.hoveredSegment = -1
         self.drawnState = None
+        self.brush = VRBrush.VRBrush()
         self.renderingControl = None
         self.channelControl = None
         self.stick = 0
@@ -174,6 +195,13 @@ class VRControls:
             Item("channel", self.channelText, "stick",
                  get=lambda: self.channelControl[2]() if self.channelControl else None,
                  set=lambda shown: self.channelControl[3](shown) if self.channelControl else None),
+            Item("brush", self.brush.label, "trigger",
+                 segments=[(name.capitalize(), lambda mode=mode: self.brush.setMode(mode),
+                            lambda mode=mode: self.brush.mode == mode)
+                           for mode, name in (("off", "off"), ("paint", "paint"), ("erase", "erase"))]),
+            Item("brushSize", lambda: f"Brush size · {self.brush.radiusM * 100:g} cm",
+                 segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
+            Item("undo", "Undo the last stroke", run=self.brush.undo),
             Item("sky", "Milky Way",
                  get=lambda: session.scene.skyVisible, set=session.scene.setSkyVisible),
             Item("orb", "Orb",
@@ -193,6 +221,11 @@ class VRControls:
         """The volume rendering switch of the 3D view (its eye button) in
         place of the plain visibility of the display nodes."""
         self.renderingControl = (get, set) if get is not None and set is not None else None
+
+    def setMaskControl(self, editor):
+        """editor(): the Segment Editor of the mask of the data shown (see
+        VRBrush), or None."""
+        self.brush.setEditorControl(editor)
 
     def setChannelControl(self, step, text, get, set):
         """The channel map of the Workbench: step(delta) moves it by channels,
@@ -243,15 +276,28 @@ class VRControls:
             for eventName, key in shortcuts.items():
                 self.observe(eventName, lambda key=key: self.item(key).activate())
             self.observe("LeftMenuClickEvent", self.togglePanel)
-            self.observe("RightTriggerClickEvent", self.click)
 
             @vtk.calldata_type(vtk.VTK_OBJECT)
-            def onLeftStick(caller, event, callData):
+            def onTrigger(caller, event, callData=None):
+                device = callData.GetAsEventDataDevice3D() if callData is not None else None
+                action = device.GetAction() if device is not None else vtk.vtkEventDataAction.Press
+                try:
+                    self.onTrigger(action == vtk.vtkEventDataAction.Press)
+                except Exception:  # noqa: BLE001 - never break the loop of the headset
+                    import traceback
+                    traceback.print_exc()
+                self.redraw()
+            tag = self.interactor.AddObserver(controllerEvent("RightTriggerClickEvent"), onTrigger)
+            self.observers.append((self.interactor, tag))
+
+            @vtk.calldata_type(vtk.VTK_OBJECT)
+            def onLeftStick(caller, event, callData=None):
                 device = callData.GetAsEventDataDevice3D() if callData is not None else None
                 if device is not None:
                     self.onStick(device.GetTrackPadPosition()[0])
             tag = self.interactor.AddObserver(controllerEvent("LeftThumbstickEvent"), onLeftStick)
             self.observers.append((self.interactor, tag))
+        self.brush.install(renderWindow)
         # the panel follows the hand: placed before each frame
         tag = self.renderer.AddObserver(vtk.vtkCommand.StartEvent, self.onStartRender)
         self.observers.append((self.renderer, tag))
@@ -259,7 +305,7 @@ class VRControls:
     def observe(self, eventName, onPress):
         """onPress() when the control is pressed (not when released)."""
         @vtk.calldata_type(vtk.VTK_OBJECT)
-        def callback(caller, event, callData):
+        def callback(caller, event, callData=None):
             device = callData.GetAsEventDataDevice3D() if callData is not None else None
             if device is not None and device.GetAction() != vtk.vtkEventDataAction.Press:
                 return
@@ -275,6 +321,7 @@ class VRControls:
     def remove(self):
         self.stepTimer.stop()
         self.stick = 0
+        self.brush.remove()
         for obj, tag in self.observers:
             obj.RemoveObserver(tag)
         self.observers = []
@@ -285,6 +332,7 @@ class VRControls:
         self.interactor = None
         self.renderWindow = None
         self.hovered = -1
+        self.hoveredSegment = -1
         self.drawnState = None
 
     def installed(self):
@@ -349,6 +397,7 @@ class VRControls:
     def onStartRender(self, caller=None, event=None):
         if self.panel is None:
             return
+        self.brush.updateActor()
         matrix = self.panelMatrix() if self.panelVisible else None
         self.panel.SetVisibility(matrix is not None)
         if matrix is None:
@@ -356,18 +405,36 @@ class VRControls:
             return
         self.panel.SetUserMatrix(matrix)
         point = self.rayInPanel(matrix)
-        self.setHovered(self.rowAt(point) if point is not None else -1)
+        if point is None:
+            self.setHovered(-1)
+        else:
+            row = self.rowAt(point)
+            self.setHovered(row, self.segmentAt(row, point))
 
-    def setHovered(self, row):
-        """The pointed item (-1: none); the panel is redrawn when it
-        changes (the switches: redraw(), from the timer of the session)."""
-        if row != self.hovered:
+    def setHovered(self, row, segment=-1):
+        """The pointed item (-1: none) and its button; the panel is redrawn
+        when they change (the switches: redraw(), from the timer of the
+        session)."""
+        if (row, segment) != (self.hovered, self.hoveredSegment):
             self.hovered = row
+            self.hoveredSegment = segment
             self.redraw()
 
     def click(self):
+        """The item under the ray: True if there was one."""
         if self.panelVisible and 0 <= self.hovered < len(self.items):
-            self.items[self.hovered].activate()
+            self.items[self.hovered].activate(self.hoveredSegment)
+            return True
+        return False
+
+    def onTrigger(self, pressed):
+        """The right trigger: on the panel a click, elsewhere the brush
+        while held."""
+        if pressed:
+            if not self.click():
+                self.brush.startStroke()
+        else:
+            self.brush.endStroke()
 
     def togglePanel(self):
         self.panelVisible = not self.panelVisible
@@ -377,8 +444,10 @@ class VRControls:
     # ------------------------------------------------------------------
     # the layout of the panel (pixels of the image, y down)
     HEADER = 96
-    ROW = 64
+    ROW = 60
     MARGIN = 24
+    SEGMENT_WIDTH = 78
+    SEGMENT_GAP = 6
 
     def rowAt(self, point):
         """The item at (x, y) of the panel (m), or -1."""
@@ -389,8 +458,32 @@ class VRControls:
         row = int((pixelY - self.HEADER) // self.ROW)
         return row if 0 <= row < len(self.items) else -1
 
+    def rowRect(self, index):
+        top = self.HEADER + index * self.ROW
+        return qt.QRect(self.MARGIN // 2, top + 4, PANEL_PIXELS[0] - self.MARGIN, self.ROW - 8)
+
+    def segmentRects(self, rect, count):
+        """The buttons on the right of a row (pixels)."""
+        rects = []
+        right = rect.right() - 12
+        for index in range(count):
+            left = right - (count - index) * self.SEGMENT_WIDTH - (count - index - 1) * self.SEGMENT_GAP
+            rects.append(qt.QRect(left, rect.top() + 6, self.SEGMENT_WIDTH, rect.height() - 12))
+        return rects
+
+    def segmentAt(self, row, point):
+        """The button of a row at (x, y) of the panel (m), or -1."""
+        if not 0 <= row < len(self.items) or not self.items[row].segments:
+            return -1
+        pixelX = (point[0] / PANEL_WIDTH_M + 0.5) * PANEL_PIXELS[0]
+        for index, rect in enumerate(self.segmentRects(self.rowRect(row), len(self.items[row].segments))):
+            if rect.left() - self.SEGMENT_GAP / 2 <= pixelX <= rect.right() + self.SEGMENT_GAP / 2:
+                return index
+        return -1
+
     def state(self):
-        return (self.hovered, self.panelVisible, tuple((item.state(), item.label) for item in self.items))
+        return (self.hovered, self.hoveredSegment, self.panelVisible,
+                tuple((item.state(), item.label, item.segmentStates()) for item in self.items))
 
     def redraw(self, force=False):
         state = self.state()
@@ -428,18 +521,23 @@ class VRControls:
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter, "Point with the right ray, pull the trigger")
 
         for index, item in enumerate(self.items):
-            top = self.HEADER + index * self.ROW
-            rect = qt.QRect(self.MARGIN // 2, top + 4, width - self.MARGIN, self.ROW - 8)
-            if index == self.hovered:
+            rect = self.rowRect(index)
+            if index == self.hovered and not item.segments:
                 painter.setPen(qt.Qt.NoPen)
                 painter.setBrush(COLORS["hover"])
                 painter.drawRoundedRect(qt.QRectF(rect), 16, 16)
-            font.setPixelSize(28)
+            # the buttons of a row take its right side: the label before them
+            reserved = 150
+            if item.segments:
+                count = len(item.segments)
+                reserved = 12 + count * self.SEGMENT_WIDTH + (count - 1) * self.SEGMENT_GAP + 8
+            font.setPixelSize(24 if item.segments else 28)
             painter.setFont(font)
             painter.setPen(COLORS["text"])
-            painter.drawText(rect.adjusted(self.MARGIN, 0, -150, 0), qt.Qt.AlignLeft | qt.Qt.AlignVCenter,
-                             item.label)
-            if item.shortcut:
+            labelRect = rect.adjusted(self.MARGIN, 0, -reserved, 0)
+            text = qt.QFontMetrics(font).elidedText(item.label, qt.Qt.ElideRight, labelRect.width())
+            painter.drawText(labelRect, qt.Qt.AlignLeft | qt.Qt.AlignVCenter, text)
+            if item.shortcut and not item.segments:
                 font.setPixelSize(20)
                 painter.setFont(font)
                 painter.setPen(COLORS["muted"])
@@ -447,6 +545,8 @@ class VRControls:
                                  item.shortcut)
             if item.isSwitch():
                 self.paintSwitch(painter, rect, bool(item.state()))
+            if item.segments:
+                self.paintSegments(painter, rect, item, index == self.hovered)
         font.setPixelSize(18)
         painter.setFont(font)
         painter.setPen(COLORS["muted"])
@@ -454,6 +554,21 @@ class VRControls:
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter, "Menu button (left): this panel on/off")
         painter.end()
         return image
+
+    def paintSegments(self, painter, rect, item, hovered):
+        font = qt.QFont()
+        font.setPixelSize(22)
+        painter.setFont(font)
+        states = item.segmentStates()
+        for index, (segmentRect, (text, _, _)) in enumerate(zip(self.segmentRects(rect, len(item.segments)),
+                                                               item.segments)):
+            active = states[index]
+            pointed = hovered and index == self.hoveredSegment
+            painter.setPen(qt.Qt.NoPen)
+            painter.setBrush(COLORS["accent"] if active else COLORS["hover"] if pointed else COLORS["off"])
+            painter.drawRoundedRect(qt.QRectF(segmentRect), 12, 12)
+            painter.setPen(COLORS["card"] if active else COLORS["text"])
+            painter.drawText(segmentRect, qt.Qt.AlignCenter, text)
 
     def paintSwitch(self, painter, rect, on):
         track = qt.QRectF(rect.right() - 92, rect.center().y() - 16, 64, 32)

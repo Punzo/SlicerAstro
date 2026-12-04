@@ -2019,6 +2019,85 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(isinstance(image, qt.QImage))
         self.delayDisplay("Test passed")
 
+    def test_VirtualRealityBrush(self):
+        """Without a headset: the mask brush of the headset paints and erases
+        a sphere in the selected segment of the mask of the cube, through
+        the Segment Editor of the Mask tab (undo too); the Paint button of
+        the panel under the ray turns it on."""
+        from AstroWorkbenchLib import VRBrush, VRControls, VRSession
+
+        volume = self.cube()
+        workbench().enter()
+        workbench().activate(volume)
+        self.process(30)
+        bar = [bar for key, bar in workbench().views.bars.items() if key.startswith("3D")][0]
+        editor = bar.maskEditor()
+        self.assertIsNotNone(editor)
+        segmentation = editor.segmentationNode()
+        segmentID = editor.currentSegmentID()
+        self.assertTrue(segmentID)
+
+        def voxels():
+            labelmap = slicer.vtkOrientedImageData()
+            slicer.vtkSlicerSegmentationsModuleLogic.GetSegmentBinaryLabelmapRepresentation(
+                segmentation, segmentID, labelmap)
+            scalars = labelmap.GetPointData().GetScalars()
+            if scalars is None:
+                return 0
+            from vtk.util import numpy_support
+            return int((numpy_support.vtk_to_numpy(scalars) > 0).sum())
+
+        bounds = [0.0] * 6
+        volume.GetRASBounds(bounds)
+        center = [(bounds[2 * i] + bounds[2 * i + 1]) / 2.0 for i in range(3)]
+        radius = 0.1 * min(bounds[2 * i + 1] - bounds[2 * i] for i in range(3))
+        # an empty area of the segment first: erase there
+        brush = VRBrush.VRBrush()
+        brush.setEditorControl(bar.maskEditor)
+        brush.setMode("erase")
+        brush.apply(center, radius)
+        before = voxels()
+        brush.setMode("paint")
+        self.assertEqual(brush.label(), f"Mask brush · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
+        editor.effectByName("Paint").saveStateForUndo()
+        self.assertTrue(brush.apply(center, radius))
+        painted = voxels()
+        self.assertGreater(painted, before)
+        brush.undo()
+        self.process(5)
+        self.assertEqual(voxels(), before)
+        brush.apply(center, radius)
+        brush.setMode("erase")
+        self.assertTrue(brush.apply(center, radius))
+        self.assertEqual(voxels(), before)
+        # outside of the data: nothing
+        self.assertFalse(brush.apply([bounds[1] + 10 * radius, center[1], center[2]], radius))
+        # no tracked controller: no stroke paints
+        brush.setMode("paint")
+        brush.stroking = True
+        brush.dab()
+        self.assertEqual(voxels(), before)
+        brush.endStroke()
+
+        # the panel: the Paint button of the brush row under the ray
+        session = VRSession.VRSession()
+        controls = session.controls
+        controls.setMaskControl(bar.maskEditor)
+        row = [item.key for item in controls.items].index("brush")
+        rect = controls.segmentRects(controls.rowRect(row), 3)[1]
+        x = (rect.center().x() / VRControls.PANEL_PIXELS[0] - 0.5) * VRControls.PANEL_WIDTH_M
+        y = (1.0 - rect.center().y() / VRControls.PANEL_PIXELS[1]) * VRControls.PANEL_HEIGHT_M
+        self.assertEqual(controls.rowAt((x, y)), row)
+        self.assertEqual(controls.segmentAt(row, (x, y)), 1)
+        controls.setHovered(row, 1)
+        self.assertTrue(controls.click())
+        self.assertEqual(controls.brush.mode, "paint")
+        controls.item("brushSize").activate(1)
+        self.assertEqual(controls.brush.radiusIndex, VRBrush.DEFAULT_RADIUS_INDEX + 1)
+        controls.redraw(force=True)
+        controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelBrush.png"))
+        self.delayDisplay("Test passed")
+
     def test_VirtualRealityControls(self):
         """The headset button in the 3D view bars of the Workbench and the
         card of the settings (backend, test of the setup: a missing runtime
