@@ -2050,7 +2050,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         bounds = [0.0] * 6
         volume.GetRASBounds(bounds)
         center = [(bounds[2 * i] + bounds[2 * i + 1]) / 2.0 for i in range(3)]
-        radius = 0.1 * min(bounds[2 * i + 1] - bounds[2 * i] for i in range(3))
+        radius = 4  # voxels
         # an empty area of the segment first: erase there
         brush = VRBrush.VRBrush()
         brush.setEditorControl(bar.maskEditor)
@@ -2058,11 +2058,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         brush.apply(center, radius)
         before = voxels()
         brush.setMode("paint")
-        self.assertEqual(brush.label(), f"Mask brush · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
+        self.assertEqual(brush.label(), f"Brush · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
         editor.effectByName("Paint").saveStateForUndo()
         self.assertTrue(brush.apply(center, radius))
         painted = voxels()
+        # a sphere of 4 voxels: 4/3 pi 4^3 = 268 voxels (less where it is
+        # already in the segment)
         self.assertGreater(painted, before)
+        self.assertLessEqual(painted - before, 300)
         brush.undo()
         self.process(5)
         self.assertEqual(voxels(), before)
@@ -2071,7 +2074,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(brush.apply(center, radius))
         self.assertEqual(voxels(), before)
         # outside of the data: nothing
-        self.assertFalse(brush.apply([bounds[1] + 10 * radius, center[1], center[2]], radius))
+        self.assertFalse(brush.apply([bounds[1] + (bounds[1] - bounds[0]), center[1], center[2]], radius))
         # no tracked controller: no stroke paints
         brush.setMode("paint")
         brush.stroking = True
@@ -2094,6 +2097,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(controls.brush.mode, "paint")
         controls.item("brushSize").activate(1)
         self.assertEqual(controls.brush.radiusIndex, VRBrush.DEFAULT_RADIUS_INDEX + 1)
+        self.assertEqual(controls.item("brushSize").label, f"Brush size · {VRBrush.BRUSH_RADII_PX[VRBrush.DEFAULT_RADIUS_INDEX + 1]} px")
         controls.redraw(force=True)
         controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelBrush.png"))
         self.delayDisplay("Test passed")

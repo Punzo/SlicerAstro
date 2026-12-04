@@ -199,7 +199,7 @@ class VRControls:
                  segments=[(name.capitalize(), lambda mode=mode: self.brush.setMode(mode),
                             lambda mode=mode: self.brush.mode == mode)
                            for mode, name in (("off", "off"), ("paint", "paint"), ("erase", "erase"))]),
-            Item("brushSize", lambda: f"Brush size · {self.brush.radiusM * 100:g} cm",
+            Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px",
                  segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
             Item("undo", "Undo the last stroke", run=self.brush.undo),
             Item("sky", "Milky Way",

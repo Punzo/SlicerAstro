@@ -6,8 +6,9 @@ It works through the Paint effect of the Segment Editor of the Mask tab
 (modifySelectedSegmentByLabelmap, as every effect does): the segment
 selected there, the masking settings of the editor (e.g. only where the
 source is above a threshold, or not over other segments) and undo, as on
-the desktop. The size of the brush is in the room (cm), so it is the same
-for the hand whatever the scale of the data.
+the desktop. The size of the brush is in pixels of the data (a radius in
+voxels, as the sizes of the Mask tab), drawn at the tip in the voxel
+geometry of the data: what is seen is what is painted.
 """
 
 import math
@@ -17,9 +18,9 @@ import qt
 import slicer
 import vtk
 
-# the sizes of the brush (radius in the room, m) and the first one
-BRUSH_RADII_M = (0.005, 0.01, 0.015, 0.025, 0.04, 0.06)
-DEFAULT_RADIUS_INDEX = 2
+# the sizes of the brush (radius in voxels of the data) and the first one
+BRUSH_RADII_PX = (1, 2, 3, 5, 8, 12, 20)
+DEFAULT_RADIUS_INDEX = 3
 # the brush in front of the controller, along the ray (m)
 TIP_M = 0.06
 # a dab every DAB_MS while the trigger is held, if the brush moved
@@ -31,16 +32,16 @@ COLORS = {"paint": (1.0, 0.72, 0.25), "erase": (1.0, 0.35, 0.35)}
 
 
 def worldBrush(labelmap, center, radius):
-    """The voxels of a labelmap (vtkOrientedImageData) inside a sphere
-    (world): a boolean array (k, j, i) of the box around it, and the box
-    [i0, i1, j0, j1, k0, k1] (None, None outside of the labelmap)."""
+    """The voxels of a labelmap (vtkOrientedImageData) inside a sphere of
+    `radius` voxels centred at a world point: a boolean array (k, j, i) of
+    the box around it, and the box [i0, i1, j0, j1, k0, k1] (None, None
+    outside of the labelmap)."""
     worldToImage = vtk.vtkMatrix4x4()
     labelmap.GetWorldToImageMatrix(worldToImage)
     imageToWorld = vtk.vtkMatrix4x4()
     labelmap.GetImageToWorldMatrix(imageToWorld)
     c = worldToImage.MultiplyPoint(list(center) + [1.0])[:3]
-    spacing = [math.sqrt(sum(imageToWorld.GetElement(row, axis) ** 2 for row in range(3))) for axis in range(3)]
-    r = [radius / max(s, 1e-12) for s in spacing]
+    r = [float(radius)] * 3
     extent = labelmap.GetExtent()
     box = []
     for axis in range(3):
@@ -72,6 +73,8 @@ class VRBrush:
         self.stroking = False
         self.lastDab = None
         self.message = ""
+        # voxels of the data to world (the 3x3 of IJK to RAS of the data)
+        self.voxelToWorld = None
         self.timer = qt.QTimer()
         self.timer.setInterval(DAB_MS)
         self.timer.connect("timeout()", self.dab)
@@ -91,20 +94,41 @@ class VRBrush:
             return None
 
     @property
-    def radiusM(self):
-        return BRUSH_RADII_M[self.radiusIndex]
+    def radiusPx(self):
+        return BRUSH_RADII_PX[self.radiusIndex]
+
+    def updateGeometry(self, editor=None):
+        """The voxels of the data edited (its source volume), for the sphere
+        at the tip and the spacing of the dabs."""
+        editor = editor if editor is not None else self.editor()
+        volume = editor.sourceVolumeNode() if editor is not None else None
+        if volume is None:
+            self.voxelToWorld = None
+            return
+        matrix = vtk.vtkMatrix4x4()
+        volume.GetIJKToRASMatrix(matrix)
+        self.voxelToWorld = [[matrix.GetElement(row, column) for column in range(3)] for row in range(3)]
+
+    def voxelSize(self):
+        """The mean size of a voxel (world), 1 if unknown."""
+        if self.voxelToWorld is None:
+            return 1.0
+        return sum(math.sqrt(sum(self.voxelToWorld[row][axis] ** 2 for row in range(3))) for axis in range(3)) / 3
 
     def setMode(self, mode):
         self.mode = mode if mode in MODES else "off"
         if self.mode == "off":
             self.endStroke()
         self.message = ""
-        if self.mode != "off" and self.editor() is None:
-            self.message = "no mask: show a dataset"
+        if self.mode != "off":
+            editor = self.editor()
+            if editor is None:
+                self.message = "no mask: show a dataset"
+            self.updateGeometry(editor)
         self.updateActor()
 
     def bigger(self):
-        self.radiusIndex = min(self.radiusIndex + 1, len(BRUSH_RADII_M) - 1)
+        self.radiusIndex = min(self.radiusIndex + 1, len(BRUSH_RADII_PX) - 1)
         self.updateActor()
 
     def smaller(self):
@@ -122,9 +146,9 @@ class VRBrush:
 
     def label(self):
         if self.message:
-            return f"Mask brush · {self.message}"
+            return f"Brush · {self.message}"
         name = self.segmentName()
-        return f"Mask brush · {name}" if name else "Mask brush"
+        return f"Brush · {name}" if name else "Mask brush"
 
     def undo(self):
         editor = self.editor()
@@ -158,9 +182,6 @@ class VRBrush:
         self.actor = None
         self.sphere = None
 
-    def scale(self):
-        return self.renderWindow.GetPhysicalScale() if self.renderWindow is not None else 1.0
-
     def tip(self):
         """The centre of the brush (world): in front of the right
         controller along its ray, or None when it is not tracked."""
@@ -180,11 +201,18 @@ class VRBrush:
         if self.actor is None:
             return
         tip = self.tip() if self.mode != "off" else None
-        self.actor.SetVisibility(tip is not None)
-        if tip is None:
+        self.actor.SetVisibility(tip is not None and self.voxelToWorld is not None)
+        if tip is None or self.voxelToWorld is None:
             return
-        self.sphere.SetCenter(tip)
-        self.sphere.SetRadius(self.radiusM * self.scale())
+        # a sphere of radiusPx voxels, in the voxels of the data
+        self.sphere.SetCenter(0.0, 0.0, 0.0)
+        self.sphere.SetRadius(self.radiusPx)
+        matrix = vtk.vtkMatrix4x4()
+        for row in range(3):
+            for column in range(3):
+                matrix.SetElement(row, column, self.voxelToWorld[row][column])
+            matrix.SetElement(row, 3, tip[row])
+        self.actor.SetUserMatrix(matrix)
         self.actor.GetProperty().SetColor(*COLORS[self.mode])
         self.actor.GetProperty().SetOpacity(0.55 if self.stroking else 0.3)
 
@@ -200,6 +228,7 @@ class VRBrush:
             self.message = "no mask: show a dataset"
             return False
         effect.saveStateForUndo()
+        self.updateGeometry(editor)
         self.stroking = True
         self.lastDab = None
         self.dab()
@@ -217,16 +246,15 @@ class VRBrush:
         tip = self.tip()
         if tip is None:
             return
-        radius = self.radiusM * self.scale()
         if self.lastDab is not None and \
-                math.dist(tip, self.lastDab) < MIN_MOVE * radius:
+                math.dist(tip, self.lastDab) < MIN_MOVE * self.radiusPx * self.voxelSize():
             return
-        if self.apply(tip, radius):
+        if self.apply(tip, self.radiusPx):
             self.lastDab = tip
 
     def apply(self, center, radius, editor=None):
-        """Paints (or erases) a sphere (world) in the selected segment: True
-        if it touched the mask."""
+        """Paints (or erases) a sphere of `radius` voxels at a world point in
+        the selected segment: True if it touched the mask."""
         editor = editor if editor is not None else self.editor()
         effect = editor.effectByName("Paint") if editor is not None else None
         if effect is None:
