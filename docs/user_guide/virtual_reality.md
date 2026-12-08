@@ -6,9 +6,14 @@ across), under the Milky Way or in your room (passthrough). You walk around
 the data, take them in your hands, turn and zoom them, step through the
 channels, and paint masks in 3D.
 
-AstroVR works on **Linux** and **Windows** (there is no virtual reality on
-macOS). It uses OpenXR, the open standard of virtual reality, or SteamVR.
-Any headset with an OpenXR runtime works, for example:
+AstroVR has been tested on **Linux**, with a Meta Quest 3 through WiVRn. It
+should work on **Windows** too (Meta Horizon Link, SteamVR), but it has not
+been tested there yet. There is no virtual reality on **macOS**: neither
+OpenXR nor SteamVR runs these headsets there, and the macOS packages do not
+include it.
+
+AstroVR uses OpenXR, the open standard of virtual reality, or SteamVR. Any
+headset with an OpenXR runtime should work, for example:
 
 | Headset | Linux | Windows |
 | --- | --- | --- |
@@ -68,7 +73,11 @@ to the Quest, over a USB cable or over Wi-Fi.
 
      The headset shows the WiVRn waiting screen. With the cable, *Quest
      Link* must be off in the headset (*Settings > System > Quest Link*).
-5. In SlicerAstro, open **Settings** (header of the Workbench), card
+5. For the hand gestures, turn on hand tracking in the headset:
+   *Settings > Movement tracking > Hand and body tracking*, with the
+   automatic switch between hands and controllers. Without it the Quest does
+   not track the hands, and putting the controllers down does nothing.
+6. In SlicerAstro, open **Settings** (header of the Workbench), card
    **Virtual reality**: backend **OpenXR**, then **Test the setup**.
 
 **Passthrough** (the room in place of the Milky Way): WiVRn shows the room
@@ -96,7 +105,10 @@ seen by the cameras of the Quest. Nothing else to set up.
    as active**.
 3. Connect the headset with a USB cable (Link) or over Wi-Fi (Air Link), and
    start **Quest Link** in the headset (*Settings > System > Quest Link*).
-4. In SlicerAstro, open **Settings**, card **Virtual reality**: backend
+4. For the hand gestures, turn on hand tracking in the headset:
+   *Settings > Movement tracking > Hand and body tracking*, with the
+   automatic switch between hands and controllers.
+5. In SlicerAstro, open **Settings**, card **Virtual reality**: backend
    **OpenXR**, then **Test the setup**.
 
 **Passthrough** (the room in place of the Milky Way): in the Meta Horizon
@@ -149,10 +161,15 @@ same with their own buttons.
 | **X** (left) | Measurements (markups) on/off |
 | **Y** (left) | Back to the start: the orb in front of you |
 | **Left stick** left/right | The previous/next channel (held: on and on) |
+| **Right stick** left/right | Turn the data about the vertical through the centre of the orb |
+| **Right stick** forward/back | Zoom in/out about the centre of the orb |
 | **Menu** (left) | The panel on/off |
 | **Trigger** (right) | On the panel: the item under the ray. Elsewhere, held: the mask brush, when on |
-| **Grip** (one hand) | Take the scene and move it |
-| **Grip** (both hands) | Move, turn and zoom the scene |
+| **Grip** (one hand), held | Take the data: they follow the hand; turn the wrist to turn them any way, e.g. to look from below |
+| **Grip** (both hands), held | Move, turn and zoom: pull the hands apart to zoom in, bring them together to zoom out |
+
+The sky stays level with the floor while the data turn. **Y** (or *Back to
+the start* on the panel) brings the orb back in front of you.
 
 The controllers are drawn as glass, so they do not hide the data. The right
 controller has a ray: the pointer of the panel.
@@ -167,8 +184,8 @@ brighter at the edges and fading at the wrist.
 | --- | --- |
 | **Pinch** (right hand: thumb and index together) | The trigger: the item of the panel under the ray, or the mask brush while held |
 | **Pinch** (left hand) | The panel on/off |
-| **Fist** (one hand) | Take the scene and move it |
-| **Fists** (both hands) | Move, turn and zoom the scene |
+| **Fist** (one hand), held | Take the data: they follow the hand, turned with it |
+| **Fists** (both hands), held | Move, turn and zoom: hands apart to zoom in, together to zoom out |
 
 The tips of the thumb and index glow as they come together, so you see a
 pinch coming; the hand turns amber while pinching. The buttons that have no
@@ -177,9 +194,9 @@ off with **Hand gestures** in the settings or on the panel (*Session* tab).
 
 ## The panel
 
-The panel floats above the left controller (or the left hand). Point at an
-item with the ray of the right hand and pull the trigger (or pinch). It has
-three tabs:
+The panel floats above the left controller (or the left hand), upright and
+turned towards your eyes. Point at an item with the ray of the right hand and
+pull the trigger (or pinch). It has three tabs:
 
 **View**
 : **Volume rendering**, **Masks**, **Measurements** (on/off); the
@@ -234,9 +251,10 @@ did not give it: see the setup of your headset).
 - **WiVRn**: the WiVRn app in the headset and WiVRn on the computer must have
   the same version. Over USB, `adb devices` must list the headset; if it does
   not, turn off Quest Link in the headset and allow USB debugging.
-- **No hands**: hand tracking on in the headset (Quest: *Settings > Movement
-  tracking > Hand and body tracking*), **Hand gestures** on in the settings,
-  and the controllers put down.
+- **No hands**: hand tracking must be on in the headset itself (Quest:
+  *Settings > Movement tracking > Hand and body tracking*, with the automatic
+  switch between hands and controllers), **Hand gestures** on in the
+  settings, and the controllers put down.
 - **Choppy images over Wi-Fi**: use a 5 GHz or 6 GHz network with the
   computer on a cable to the router, or the USB cable.
 - With the extension in 3D Slicer, *Virtual reality is not available*:
