@@ -25,6 +25,10 @@ set(MODULE_PYTHON_SCRIPTS
 set(MODULE_PYTHON_RESOURCES
   Resources/Icons/${MODULE_NAME}.png
   Resources/VR/MilkyWay.jpg
+  Resources/VR/Hands/left.glb
+  Resources/VR/Hands/right.glb
+  Resources/VR/Hands/LICENSE.txt
+  Resources/VR/Hands/README.md
   )
 
 #-----------------------------------------------------------------------------

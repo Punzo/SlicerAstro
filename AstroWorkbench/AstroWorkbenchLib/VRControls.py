@@ -13,6 +13,10 @@ controls of the other controllers onto the same actions):
     trigger (right, on the panel)  the item under the ray
     trigger (right, held elsewhere) the mask brush (VRBrush), when on
 
+The View tab has the background: the Milky Way, the room around (the
+passthrough of the headset: VRSession) or nothing; the Session tab the hand
+gestures (VRHands).
+
 With the controllers put down the hands do the same (VRHands): a pinch of
 the right hand is the trigger, a pinch of the left hand shows or hides the
 panel, both fists move the scene; the other buttons are on the panel (the
@@ -58,7 +62,7 @@ ICON_PIXELS = 32
 
 # the tabs of the panel: (key, label, icon, the keys of their items)
 TABS = (
-    ("view", "View", "eye", ("rendering", "masks", "markups", "channel", "sky", "orb")),
+    ("view", "View", "eye", ("rendering", "masks", "markups", "channel", "background", "orb")),
     ("paint", "Paint", "effectPaint", ("brush", "brushSize", "undo")),
     ("session", "Session", "headset", ("reset", "hands", "leave")),
 )
@@ -248,8 +252,12 @@ class VRControls:
             Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px", icon="target",
                  segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
             Item("undo", "Undo the last stroke", icon="undo", run=self.brush.undo),
-            Item("sky", "Milky Way", icon="telescope",
-                 get=lambda: session.scene.skyVisible, set=session.scene.setSkyVisible),
+            # around the data: the Milky Way, the room (passthrough), nothing
+            Item("background", session.backgroundText, icon="telescope",
+                 segments=[(name, lambda key=key: session.setBackground(key),
+                            lambda key=key: session.background() == key, icon)
+                           for key, name, icon in (("sky", "Sky", "telescope"), ("room", "Room", "room"),
+                                                   ("none", "None", "eyeOff"))]),
             Item("orb", "Orb", icon="globe",
                  get=lambda: session.scene.orbVisible, set=session.scene.setOrbVisible),
             Item("reset", "Back to the start", "Y", icon="home", run=session.resetView),

@@ -2,6 +2,8 @@
 
 - The sky: the Milky Way at infinity (vtkSkybox, an equirectangular panorama:
   ESO/S. Brunier, CC BY 4.0), the galactic plane along the horizon.
+  With passthrough (the room seen through the cameras of the headset) the
+  room is the background: no sky.
 - The orb: a dark crystal ball around the data. Only its far side is
   drawn (front faces culled): black behind the data, nothing between the eye
   and the data; its edge glows faintly.
@@ -38,6 +40,7 @@ class VRScene:
         self.sphere = None
         self.texture = None
         self.skyVisible = True
+        self.passthrough = False
         self.orbVisible = True
         self.up = None
         self.direction = None
@@ -107,7 +110,7 @@ class VRScene:
         self.orb = self.makeOrb()
         renderer.AddActor(self.skybox)
         renderer.AddActor(self.orb)
-        self.skybox.SetVisibility(self.skyVisible)
+        self.skybox.SetVisibility(self.skyShown())
         if self.up is not None:
             self.setUp(self.up, self.direction)
         self.setBounds(bounds)
@@ -163,10 +166,19 @@ class VRScene:
     def center(self):
         return self.sphere.GetCenter() if self.sphere is not None else (0.0, 0.0, 0.0)
 
+    def skyShown(self):
+        return self.skyVisible and not self.passthrough
+
     def setSkyVisible(self, visible):
         self.skyVisible = bool(visible)
         if self.skybox is not None:
-            self.skybox.SetVisibility(self.skyVisible)
+            self.skybox.SetVisibility(self.skyShown())
+
+    def setPassthrough(self, passthrough):
+        """The room around (passthrough active): no sky."""
+        self.passthrough = bool(passthrough)
+        if self.skybox is not None:
+            self.skybox.SetVisibility(self.skyShown())
 
     def setOrbVisible(self, visible):
         self.orbVisible = bool(visible)

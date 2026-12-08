@@ -14,8 +14,9 @@ import qt
 import slicer
 
 SETTINGS_BACKEND = "SlicerAstro/VR/Backend"
-# the same key as qSlicerAstroSettingsPage
+# the same keys as qSlicerAstroSettingsPage
 SETTINGS_HAND_GESTURES = "SlicerAstro/VR/HandGestures"
+SETTINGS_PASSTHROUGH = "SlicerAstro/VR/Passthrough"
 BACKENDS = ("OpenXR", "SteamVR")
 DEFAULT_BACKEND = "OpenXR"
 
@@ -36,12 +37,26 @@ def setBackend(name):
 def handGestures():
     """The bare hands drive AstroVR when the controllers are put down
     (default on): see VRHands."""
-    value = qt.QSettings().value(SETTINGS_HAND_GESTURES, True)
-    return value if isinstance(value, bool) else str(value).lower() in ("true", "1")
+    return _flag(SETTINGS_HAND_GESTURES, True)
 
 
 def setHandGestures(enabled):
     qt.QSettings().setValue(SETTINGS_HAND_GESTURES, bool(enabled))
+
+
+def _flag(key, default):
+    value = qt.QSettings().value(key, default)
+    return value if isinstance(value, bool) else str(value).lower() in ("true", "1")
+
+
+def passthrough():
+    """The room around the data (the cameras of the headset) in place of the
+    Milky Way (default off): see VRSession."""
+    return _flag(SETTINGS_PASSTHROUGH, False)
+
+
+def setPassthrough(enabled):
+    qt.QSettings().setValue(SETTINGS_PASSTHROUGH, bool(enabled))
 
 
 def moduleAvailable():

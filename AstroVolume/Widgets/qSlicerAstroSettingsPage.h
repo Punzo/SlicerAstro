@@ -71,6 +71,9 @@ public:
   /// The hands drive AstroVR when the controllers are put down (default true;
   /// the same key as AstroWorkbenchLib.VRSetup)
   static bool virtualRealityHandGestures();
+  /// The room (the cameras of the headset) in place of the Milky Way
+  /// (default false; AstroWorkbenchLib.VRSetup)
+  static bool virtualRealityPassthrough();
 
 signals:
   /// The settings of the Virtual Observatory changed (folder, size, workers)
@@ -80,6 +83,7 @@ public slots:
   /// "OpenXR" or "SteamVR"
   void setVirtualRealityBackend(const QString& backend);
   void setVirtualRealityHandGestures(bool enabled);
+  void setVirtualRealityPassthrough(bool enabled);
   /// Finds the runtime of the headset and connects to it for a moment
   /// (AstroWorkbenchLib.VRSetup); the result in the card
   void testVirtualReality();

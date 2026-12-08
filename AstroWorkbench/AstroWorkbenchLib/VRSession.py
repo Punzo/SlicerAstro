@@ -5,6 +5,12 @@ the room.
 One session at a time (SlicerVirtualReality has one headset view). The 3D
 view that starts it is the reference: the headset starts from its camera and
 shows what it shows.
+
+Passthrough (VRSetup.passthrough: the settings and the panel): the room seen
+through the cameras of the headset in place of the Milky Way (OpenXR, alpha
+blend or XR_FB_passthrough). SlicerVirtualReality makes a new connection to
+switch it: the session puts the scene and the panel on the new one, where the
+user was.
 """
 
 import qt
@@ -20,6 +26,11 @@ ORB_DISTANCE_M = 1.0
 ORB_HEIGHT_M = 1.1
 # how often the headset view follows the data shown in its 3D view (ms)
 MIRROR_INTERVAL_MS = 300
+# a new connection (passthrough on/off): how often and how long to wait
+# for it (ms); after how long the passthrough should run (ms)
+RECONNECT_POLL_MS = 100
+RECONNECT_TIMEOUT_MS = 8000
+PASSTHROUGH_CHECK_MS = 1500
 
 
 class VRSession(qt.QObject):
@@ -34,6 +45,11 @@ class VRSession(qt.QObject):
         self.listeners = []
         self.vrViewNodeID = None
         self.controls = VRControls.VRControls(self)
+        # passthrough asked of the connection, running, being switched
+        self.passthroughWanted = False
+        self.passthroughActive = False
+        self.passthroughChecked = False
+        self.reconnecting = False
         self.mirrorTimer = qt.QTimer()
         self.mirrorTimer.setInterval(MIRROR_INTERVAL_MS)
         self.mirrorTimer.connect("timeout()", self.follow)
@@ -90,10 +106,139 @@ class VRSession(qt.QObject):
 
     def follow(self):
         """While in the headset: the data of the 3D view, the switches of
-        the panel."""
+        the panel, the passthrough of the settings."""
         self.mirrorViews()
+        if self.reconnecting:
+            return
+        if self.isRunning() and self.passthroughRequested() != self.passthroughWanted:
+            self.switchPassthrough()
+            return
         if self.controls.installed():
             self.controls.redraw()
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def passthroughRequested():
+        """Passthrough on in the settings, with OpenXR (SteamVR has none)."""
+        return VRSetup.passthrough() and VRSetup.backend() == "OpenXR"
+
+    def setPassthrough(self, on):
+        """The setting (from the panel), then the connection: after the
+        event of the headset that asked for it."""
+        VRSetup.setPassthrough(on)
+        if self.isRunning() and not self.reconnecting:
+            qt.QTimer.singleShot(0, self.follow)
+
+    def background(self):
+        """What is around the data: "room" (passthrough asked), "sky" or
+        "none"."""
+        if self.passthroughRequested():
+            return "room"
+        return "sky" if self.scene.skyVisible else "none"
+
+    def setBackground(self, name):
+        if name == "room":
+            self.setPassthrough(True)
+            return
+        self.scene.setSkyVisible(name == "sky")
+        if self.passthroughRequested():
+            self.setPassthrough(False)
+
+    def backgroundText(self):
+        name = self.background()
+        # short: the row has three buttons
+        if name == "room":
+            if not self.isRunning() and not self.reconnecting:
+                return "Passthrough"
+            if self.reconnecting or not self.passthroughWanted or not self.passthroughChecked:
+                return "Passthrough\u2026"
+            return "Passthrough" if self.passthroughActive else "No passthrough"
+        return "Milky Way" if name == "sky" else "No background"
+
+    @staticmethod
+    def renderWindowPassthrough(renderWindow, active=False):
+        """The passthrough of a render window: asked (active False) or
+        running (True); False for SteamVR."""
+        getter = getattr(renderWindow, "IsPassthroughActive" if active else "GetUsePassthrough", None)
+        try:
+            return bool(getter()) if getter is not None else False
+        except Exception:  # noqa: BLE001
+            return False
+
+    def checkPassthrough(self):
+        """Is the passthrough running? Without it the sky comes back."""
+        view = slicer.modules.virtualreality.viewWidget() if self.isRunning() else None
+        renderWindow = view.renderWindow() if view is not None else None
+        active = bool(self.passthroughWanted and renderWindow is not None
+                      and self.renderWindowPassthrough(renderWindow, active=True))
+        self.passthroughActive = active
+        self.passthroughChecked = True
+        self.scene.setPassthrough(active)
+        if self.controls.installed():
+            self.controls.redraw()
+
+    def switchPassthrough(self):
+        """A new connection with the passthrough of the settings: the scene
+        and the panel move to it, the user where they were."""
+        logic = self.logic()
+        view = slicer.modules.virtualreality.viewWidget()
+        old = view.renderWindow() if view is not None else None
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        if old is None or vrViewNode is None:
+            return
+        room = (old.GetPhysicalScale(), list(old.GetPhysicalTranslation()),
+                list(old.GetPhysicalViewDirection()), list(old.GetPhysicalViewUp()))
+        # SlicerVirtualReality lets the old connection go with its last
+        # reference: none may be left here (one OpenXR instance at a time)
+        del old, view
+        self.reconnecting = True
+        self.passthroughWanted = self.passthroughRequested()
+        self.passthroughActive = False
+        self.passthroughChecked = False
+        self.controls.remove()
+        self.scene.remove()
+        vrViewNode.ClearError()
+        vrViewNode.SetPassthrough(self.passthroughWanted)
+        self.waitForConnection(room, RECONNECT_TIMEOUT_MS)
+
+    def waitForConnection(self, room, remainingMs):
+        logic = self.logic()
+        view = slicer.modules.virtualreality.viewWidget()
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        renderWindow = view.renderWindow() if view is not None else None
+        ready = (vrViewNode is not None and not vrViewNode.HasError() and renderWindow is not None
+                 and renderWindow.GetVRInitialized()
+                 and self.renderWindowPassthrough(renderWindow) == self.passthroughWanted)
+        if not ready:
+            failed = remainingMs <= 0 or vrViewNode is None or vrViewNode.HasError() \
+                or not logic.GetVirtualRealityConnected()
+            if not failed:
+                qt.QTimer.singleShot(RECONNECT_POLL_MS,
+                                     lambda: self.waitForConnection(room, remainingMs - RECONNECT_POLL_MS))
+                return
+            error = vrViewNode.GetError() if vrViewNode is not None and vrViewNode.HasError() else ""
+            self.reconnecting = False
+            self.stop()
+            self.lastMessage = f"The headset did not reconnect{': ' + error if error else '.'}"
+            self.notify()
+            return
+        self.reconnecting = False
+        logic.SetVirtualRealityActive(True)
+        self.scene.install(renderWindow.GetRenderers().GetFirstRenderer(), self.bounds)
+        scale, translation, direction, up = room
+        renderWindow.SetPhysicalScale(scale)
+        renderWindow.SetPhysicalTranslation(translation)
+        renderWindow.SetPhysicalViewDirection(direction)
+        renderWindow.SetPhysicalViewUp(up)
+        self.scene.setUp(up, direction)
+        # the room at once; the sky back if the passthrough does not run
+        self.scene.setPassthrough(self.passthroughWanted)
+        self.controls.install(renderWindow)
+        if self.passthroughWanted:
+            qt.QTimer.singleShot(PASSTHROUGH_CHECK_MS, self.checkPassthrough)
+        else:
+            self.checkPassthrough()
+        self.notify()
 
     def mirrorViews(self, remove=False):
         """The headset shows what its 3D view shows. The Workbench gives the
@@ -166,6 +311,11 @@ class VRSession(qt.QObject):
         if viewNode is not None:
             vrViewNode.SetAndObserveReferenceViewNode(viewNode)
         vrViewNode.SetMagnification(self.magnification(self.bounds))
+        # passthrough: asked of the connection
+        self.passthroughWanted = self.passthroughRequested()
+        self.passthroughActive = False
+        self.passthroughChecked = False
+        vrViewNode.SetPassthrough(self.passthroughWanted)
         vrViewNode.ClearError()
         self.vrViewNodeID = vrViewNode.GetID()
         self.mirrorViews()
@@ -182,16 +332,22 @@ class VRSession(qt.QObject):
             return False
         logic.SetVirtualRealityActive(True)
         self.scene.install(renderWindow.GetRenderers().GetFirstRenderer(), self.bounds)
+        self.scene.setPassthrough(self.passthroughWanted)
         view.updateViewFromReferenceViewCamera()
         self.place(renderWindow)
         self.controls.install(renderWindow)
         self.mirrorTimer.start()
+        if self.passthroughWanted:
+            qt.QTimer.singleShot(PASSTHROUGH_CHECK_MS, self.checkPassthrough)
+        else:
+            self.passthroughChecked = True
         self.lastMessage = f"In the headset · {result['runtime']}"
         self.notify()
         return True
 
     def stop(self):
         logic = self.logic()
+        self.reconnecting = False
         self.mirrorTimer.stop()
         self.mirrorViews(remove=True)
         self.controls.remove()

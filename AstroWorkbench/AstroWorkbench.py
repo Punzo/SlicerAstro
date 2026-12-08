@@ -1932,6 +1932,12 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(scene.orb.GetVisibility())
         scene.setSkyVisible(False)
         self.assertFalse(scene.skybox.GetVisibility())
+        # passthrough: the room in place of the sky
+        scene.setSkyVisible(True)
+        scene.setPassthrough(True)
+        self.assertFalse(scene.skybox.GetVisibility())
+        scene.setPassthrough(False)
+        self.assertTrue(scene.skybox.GetVisibility())
         scene.remove()
         self.assertFalse(scene.installed())
         self.assertEqual(renderer.GetActors().GetNumberOfItems(), actors)
@@ -1939,11 +1945,12 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
     def test_VirtualRealityPanel(self):
         """Without a headset: the panel of the left hand (drawn, its rows
-        under the ray), its switches (masks, markups, sky) on the data of the
-        3D view, and the data of the 3D view mirrored to the headset view."""
+        under the ray), its switches (masks, markups) on the data of the
+        3D view, the background (the Milky Way, the room: passthrough,
+        none), and the data of the 3D view mirrored to the headset view."""
         import qt
 
-        from AstroWorkbenchLib import VRControls, VRSession
+        from AstroWorkbenchLib import VRControls, VRSession, VRSetup
 
         session = VRSession.VRSession()
         viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
@@ -2028,10 +2035,35 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             markups = controls.item("markups")
             markups.activate()
             self.assertFalse(markup.GetDisplayNode().GetVisibility())
-            sky = controls.item("sky")
-            sky.activate()
-            self.assertFalse(session.scene.skyVisible)
-            sky.activate()
+            # the background: no session, so only the setting of the
+            # passthrough (the connection follows it in the headset)
+            savedPassthrough = VRSetup.passthrough()
+            savedBackend = VRSetup.backend()
+            try:
+                VRSetup.setBackend("OpenXR")
+                VRSetup.setPassthrough(False)
+                background = controls.item("background")
+                self.assertEqual(session.background(), "sky")
+                self.assertEqual(background.label, "Milky Way")
+                self.assertEqual(background.segmentStates(), (True, False, False))
+                background.activate(2)
+                self.assertFalse(session.scene.skyVisible)
+                self.assertEqual(background.label, "No background")
+                background.activate(1)
+                self.assertTrue(VRSetup.passthrough())
+                self.assertEqual(session.background(), "room")
+                self.assertTrue(background.label.startswith("Passthrough"))
+                # SteamVR has no passthrough
+                VRSetup.setBackend("SteamVR")
+                self.assertEqual(session.background(), "none")
+                VRSetup.setBackend("OpenXR")
+                background.activate(0)
+                self.assertFalse(VRSetup.passthrough())
+                self.assertTrue(session.scene.skyVisible)
+                self.assertEqual(session.background(), "sky")
+            finally:
+                VRSetup.setPassthrough(savedPassthrough)
+                VRSetup.setBackend(savedBackend)
 
             # the headset view gets the nodes of its 3D view, and loses them
             session.vrViewNodeID = "vtkMRMLVirtualRealityViewNodeTest"
@@ -2161,9 +2193,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
     def test_VirtualRealityHands(self):
         """Without a headset: the bare hands (XR_EXT_hand_interaction) told
-        from the controllers, the option of the settings, a left pinch for
-        the panel, the rings and the ray at the hands, the controller models
-        hidden at them."""
+        from the controllers, a left pinch for the panel, the hands of glass
+        posed by their joints (rings without them), the ray, the controllers
+        of glass; the options of the settings (gestures, passthrough)."""
         import qt
         import vtk
 
@@ -2190,6 +2222,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                                  1: "/interaction_profiles/oculus/touch_controller"}
                 self.models = {vtk.vtkEventDataDevice.LeftController: Model(),
                                vtk.vtkEventDataDevice.RightController: Model()}
+                # the joints of the hands (XR_EXT_hand_tracking), or None
+                self.joints = None
 
             def GetRenderers(self):
                 return self.renderers
@@ -2203,12 +2237,28 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             def GetModelForDevice(self, device):
                 return self.models[device]
 
+            def GetHandJoints(self, hand, points, radii):
+                """A flat hand: the wrist, the palm, five fingers up (m)."""
+                if self.joints is None:
+                    return False
+                x0 = -0.2 if hand == VRHands.LEFT else 0.2
+                points.SetNumberOfPoints(VRHands.JOINT_COUNT)
+                radii.SetNumberOfTuples(VRHands.JOINT_COUNT)
+                points.SetPoint(VRHands.WRIST, x0, 0.0, 0.0)
+                points.SetPoint(VRHands.PALM, x0, 0.04, 0.0)
+                for finger, joints in enumerate(VRHands.FINGERS):
+                    for step, joint in enumerate(joints):
+                        points.SetPoint(joint, x0 + (finger - 2) * 0.02, 0.02 + step * 0.025, 0.0)
+                for joint in range(VRHands.JOINT_COUNT):
+                    radii.SetValue(joint, 0.008)
+                return True
+
             def GetDeviceToWorldMatrixForDevice(self, device, matrix):
                 matrix.Identity()
                 matrix.SetElement(0, 3, -0.2 if device == vtk.vtkEventDataDevice.LeftController else 0.2)
                 return True
 
-        saved = VRSetup.handGestures()
+        saved = (VRSetup.handGestures(), VRSetup.passthrough())
         renderer = vtk.vtkRenderer()
         window = Window(renderer)
         session = VRSession.VRSession()
@@ -2219,12 +2269,23 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             VRSetup.setHandGestures(True)
             self.assertTrue(VRSetup.handGestures())
             hands.install(window)
-            # the controllers: no rings, the models shown, the ray (the pointer)
+            # the controllers: of glass (the models of SlicerVirtualReality),
+            # at the pose of each, the models of VTK hidden; no rings; the ray
+            # (the pointer)
+            self.assertTrue(VRHands.controllerModelFile(window.profiles[1], VRHands.RIGHT).endswith("right.glb"))
+            self.assertEqual(VRHands.controllerModelFile("/interaction_profiles/unknown", VRHands.RIGHT), "")
             hands.update()
             self.assertFalse(hands.active())
             self.assertFalse(any(ring.GetVisibility() for ring in hands.rings.values()))
             self.assertTrue(hands.ray.GetVisibility())
-            self.assertTrue(all(model.visible for model in window.models.values()))
+            for hand in (VRHands.LEFT, VRHands.RIGHT):
+                actor = hands.controllers[hand]
+                self.assertIsNotNone(actor)
+                self.assertTrue(actor.GetVisibility())
+                self.assertGreater(actor.GetMapper().GetInput().GetNumberOfCells(), 100)
+                self.assertAlmostEqual(actor.GetUserMatrix().GetElement(0, 3), -0.2 if hand == VRHands.LEFT else 0.2)
+                self.assertGreater(actor.GetShaderProperty().GetNumberOfShaderReplacements(), 0)
+            self.assertFalse(any(model.visible for model in window.models.values()))
             # the hands: the rings, the ray of the right hand to the panel,
             # the models hidden
             window.profiles = {0: "/interaction_profiles/ext/hand_interaction_ext",
@@ -2235,6 +2296,87 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertTrue(hands.ray.GetVisibility())
             self.assertAlmostEqual(hands.rayLine.GetPoint2()[2], -0.3)
             self.assertFalse(any(model.visible for model in window.models.values()))
+            self.assertFalse(any(actor.GetVisibility() for actor in hands.handActors()))
+            # with the joints (their positions): the hand models, skinned;
+            # no rings; amber while pinching
+            import numpy as np
+            from vtk.util import numpy_support
+            models = {hand: VRHands.readHandModel(VRHands.handModelFile(hand)) for hand in (VRHands.LEFT, VRHands.RIGHT)}
+            self.assertTrue(all(model is not None for model in models.values()))
+            self.assertEqual(sorted(models[VRHands.RIGHT]["xrJoints"]), list(range(1, VRHands.JOINT_COUNT)))
+            window.joints = True
+            hands.setPinching(VRHands.RIGHT, True)
+            hands.update(rayLength=0.3)
+            self.assertFalse(any(ring.GetVisibility() for ring in hands.rings.values()))
+            for hand in (VRHands.LEFT, VRHands.RIGHT):
+                actor = hands.skinnedHands[hand].actor
+                self.assertTrue(actor.GetVisibility())
+                self.assertEqual(actor.GetMapper().GetInput().GetNumberOfCells(), len(models[hand]["triangles"]))
+                # to nothing at the wrist
+                alpha = numpy_support.vtk_to_numpy(actor.GetMapper().GetInput().GetPointData().GetScalars())[:, 3]
+                self.assertEqual(alpha.max(), 255)
+                self.assertEqual(alpha.min(), 0)
+                bounds = actor.GetMapper().GetInput().GetBounds()
+                x0 = -0.2 if hand == VRHands.LEFT else 0.2
+                self.assertLess(bounds[0], x0 - 0.03)
+                self.assertGreater(bounds[1], x0 + 0.03)
+                self.assertGreater(bounds[3], 0.11)
+            # glass (the shader of the edges)
+            right = hands.skinnedHands[VRHands.RIGHT].actor
+            self.assertLess(right.GetProperty().GetOpacity(), 1.0)
+            self.assertGreater(right.GetShaderProperty().GetNumberOfShaderReplacements(), 0)
+            # the hands do not show the controllers
+            self.assertFalse(any(actor is not None and actor.GetVisibility() for actor in hands.controllers.values()))
+            hands.setPinching(VRHands.RIGHT, False)
+            skinnedHands = hands.skinnedHands
+
+            # the frames of the joints from their positions: with the joints
+            # of the model where they are in it, the hand is the model as it
+            # is; moved, turned and larger, the same of the model
+            def modelJoints(hand, points, radii, transform=lambda p: p):
+                if window.joints is None:
+                    return False
+                points.SetNumberOfPoints(VRHands.JOINT_COUNT)
+                radii.SetNumberOfTuples(VRHands.JOINT_COUNT)
+                for joint, point in enumerate(skinnedHands[hand].bindPoints):
+                    points.SetPoint(joint, transform(point))
+                    radii.SetValue(joint, 0.008)
+                return True
+            angle = 0.6
+            rotation = np.array([[np.cos(angle), 0.0, np.sin(angle)], [0.0, 1.0, 0.0],
+                                 [-np.sin(angle), 0.0, np.cos(angle)]])
+
+            def moved(point):
+                return 1.3 * rotation @ np.asarray(point) + np.array([0.1, -0.2, 0.3])
+            for transform, expected in ((lambda p: p, lambda p: p),
+                                        (moved, lambda p: (1.3 * rotation @ p.T).T + np.array([0.1, -0.2, 0.3]))):
+                window.GetHandJoints = lambda hand, points, radii, transform=transform: \
+                    modelJoints(hand, points, radii, transform)
+                hands.update(rayLength=0.3)
+                for hand in (VRHands.LEFT, VRHands.RIGHT):
+                    actor = hands.skinnedHands[hand].actor
+                    self.assertTrue(actor.GetVisibility())
+                    skinned = numpy_support.vtk_to_numpy(actor.GetMapper().GetInput().GetPoints().GetData())
+                    self.assertTrue(np.allclose(skinned, expected(models[hand]["positions"]), atol=1e-5))
+            del window.GetHandJoints
+            # the pinch coming: the tips glow as they come together
+            radii = [0.008] * VRHands.JOINT_COUNT
+            points = [(0.0, 0.0, 0.0)] * VRHands.JOINT_COUNT
+            near = list(points)
+            near[VRHands.INDEX_TIP] = (0.008 * VRHands.PINCH_NEAR, 0.0, 0.0)
+            far = list(points)
+            far[VRHands.INDEX_TIP] = (0.008 * VRHands.PINCH_FAR, 0.0, 0.0)
+            self.assertAlmostEqual(VRHands.PinchGlow.strength(near, radii), 1.0)
+            self.assertAlmostEqual(VRHands.PinchGlow.strength(far, radii), 0.0)
+            self.assertAlmostEqual(VRHands.PinchGlow.strength(far, radii, pinching=True), 1.0)
+            hands.setPinching(VRHands.RIGHT, True)
+            hands.update(rayLength=0.3)
+            self.assertTrue(hands.glows[VRHands.RIGHT].actor.GetVisibility())
+            hands.setPinching(VRHands.RIGHT, False)
+            window.joints = None
+            hands.update(rayLength=0.3)
+            self.assertFalse(any(actor.GetVisibility() for actor in hands.handActors()))
+            self.assertFalse(any(glow.actor.GetVisibility() for glow in hands.glows.values()))
             # a left pinch: the panel off and on
             controls.renderWindow = window
             visible = controls.panelVisible
@@ -2268,6 +2410,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertFalse(VRSetup.handGestures())
             checkBox.checked = True
             self.assertTrue(VRSetup.handGestures())
+            for name, getter in (("SettingsVRPassthroughCheckBox", VRSetup.passthrough),):
+                checkBox = slicer.util.findChild(page, name)
+                self.assertEqual(checkBox.checked, getter())
+                checkBox.checked = not checkBox.checked
+                self.assertEqual(checkBox.checked, getter())
+                checkBox.checked = not checkBox.checked
+                self.assertEqual(checkBox.checked, getter())
             page.closePage()
             hands.remove()
             self.assertTrue(all(model.visible for model in window.models.values()))
@@ -2275,7 +2424,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         finally:
             controls.renderWindow = None
             hands.remove()
-            VRSetup.setHandGestures(saved)
+            VRSetup.setHandGestures(saved[0])
+            VRSetup.setPassthrough(saved[1])
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityControls(self):
