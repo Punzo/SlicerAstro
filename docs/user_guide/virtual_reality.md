@@ -203,15 +203,16 @@ pull the trigger (or pinch). It has three tabs:
   **Adaptive** (lowers the detail to keep the headset smooth), **Normal** or
   **Maximum** (the finest, the slowest). It is the quality of the desktop
   (*3D rendering* in the inspector): changed on either side, it changes on
-  both; **Masks**, **Measurements**
-  (on/off); the
+  both; **Measurements** (on/off); the
   **channel** (‹ and › to step, the eye to show the channel map); the
   **background**: **Sky** (the Milky Way), **Room** (passthrough) or
   **None** (black); the **Orb** (on/off).
 
-**Paint**
-: The mask brush: **Off**, **Paint** or **Erase**; the **brush size**
-  (− and +, in pixels of the data); **Undo the last stroke**.
+**Mask**
+: **Masks** (on/off); the mask brush: **Off**, **Paint** or **Erase**; the
+  **segment** painted, with its colour (‹ and › to step through the segments
+  of the mask, + to add one); the **brush size** (− and +, in pixels of the
+  data); **Undo the last stroke**.
 
 **Session**
 : **Back to the start** (the orb in front of you); **Hand gestures**
@@ -221,11 +222,14 @@ pull the trigger (or pinch). It has three tabs:
 
 The mask brush paints the segment selected in the **Mask** tab of the
 inspector, with the settings of its editor (e.g. only where the data are above
-a threshold, or not over other segments).
+a threshold, or not over other segments). The headset and the desktop are in
+step: a segment chosen in the headset is selected in the inspector (its editor
+on), and the other way round.
 
-1. In the **Mask** tab, select (or add) the segment to paint.
-2. In the headset, panel, **Paint** tab: **Paint** (or **Erase**), and a
-   brush size.
+1. In the headset, panel, **Mask** tab: choose the segment to paint (‹ and
+   ›), or add one (+). On the desktop, selecting it in the **Mask** tab of
+   the inspector does the same.
+2. **Paint** (or **Erase**), and a brush size.
 3. Hold the right trigger (or pinch with the right hand) and move the hand
    through the data: the sphere at the tip of the brush paints the voxels it
    passes through. The size of the sphere is the size painted.

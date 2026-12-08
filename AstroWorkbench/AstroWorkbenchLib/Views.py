@@ -489,18 +489,68 @@ class ThreeDViewBar(ViewBar):
         session.controls.setChannelControl(stepChannel, channelText, channelPlaneShown, setChannelPlaneShown)
 
         session.controls.setMaskControl(self.maskEditor)
+        session.controls.setSegmentControl(self.maskSegments, self.selectMaskSegment, self.addMaskSegment)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
             if statusBar is not None:
                 statusBar.showMessage(session.lastMessage, 15000)
 
+    def masksSection(self):
+        """The Masks section of the Mask tab, or None (the workbench left)."""
+        inspector = getattr(self.workbench, "inspector", None)
+        masks = getattr(inspector, "masksWidget", None)
+        return masks if alive(masks) else None
+
+    def maskSegments(self):
+        """The segments of the mask of the data shown, [(segmentID, name,
+        (r, g, b))], and the one painted: the one of the Segment Editor when
+        editing, else the one selected in the Mask tab, else the first. Read
+        only: the editing is not started."""
+        masks = self.masksSection()
+        mask = masks.maskNode() if masks is not None else None
+        segmentation = mask.GetSegmentation() if mask is not None else None
+        if segmentation is None:
+            return [], None
+        segments = []
+        for segmentID in segmentation.GetSegmentIDs():
+            segment = segmentation.GetSegment(segmentID)
+            if segment is not None:
+                segments.append((segmentID, segment.GetName(), tuple(segment.GetColor())))
+        ids = [segment[0] for segment in segments]
+        current = None
+        if masks.isEditing() and masks.segmentEditor() is not None:
+            current = masks.segmentEditor().currentSegmentID()
+        if current not in ids:
+            selected = [segmentID for segmentID in masks.selectedSegmentIDs() if segmentID in ids]
+            current = selected[0] if selected else (ids[0] if ids else None)
+        return segments, current
+
+    def selectMaskSegment(self, segmentID):
+        """The segment painted in the headset: the one of the Segment Editor
+        of the Mask tab (editing started; the table selects it too)."""
+        editor = self.maskEditor()
+        if editor is not None and segmentID:
+            editor.setCurrentSegmentID(segmentID)
+
+    def addMaskSegment(self):
+        """A new segment in the mask of the data shown (the mask made if it
+        has none; a colour of the theme), painted from now on."""
+        masks = self.masksSection()
+        if masks is None:
+            return None
+        if not masks.isEditing():
+            masks.setEditing(True)
+        segmentID = masks.addSegment()
+        if segmentID:
+            self.selectMaskSegment(segmentID)
+        return segmentID or None
+
     def maskEditor(self):
         """The mask brush in the headset: the Segment Editor of the Mask tab
         on the mask of the data shown (editing started; a segment selected,
         added if the mask has none), or None."""
-        inspector = getattr(self.workbench, "inspector", None)
-        masks = getattr(inspector, "masksWidget", None)
-        if not alive(masks):
+        masks = self.masksSection()
+        if masks is None:
             return None
         if not masks.isEditing():
             masks.setEditing(True)

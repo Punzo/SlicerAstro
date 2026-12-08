@@ -25,7 +25,8 @@ channel: its arrows).
 
 The panel floats above the left controller (or hand): point at an item with
 the right controller (the ray) and pull the trigger. Its items are in three
-tabs (TABS): what is shown, the mask brush, the session. It is a texture drawn with Qt (one
+tabs (TABS): what is shown, the mask (shown, the brush, the segment
+painted), the session. It is a texture drawn with Qt (one
 image, redrawn when an item or the pointed item changes) on a plane attached
 to the left controller.
 """
@@ -67,8 +68,8 @@ ICON_PIXELS = 32
 
 # the tabs of the panel: (key, label, icon, the keys of their items)
 TABS = (
-    ("view", "View", "eye", ("rendering", "quality", "masks", "markups", "channel", "background", "orb")),
-    ("paint", "Paint", "effectPaint", ("brush", "brushSize", "undo")),
+    ("view", "View", "eye", ("rendering", "quality", "markups", "channel", "background", "orb")),
+    ("paint", "Mask", "lasso", ("masks", "brush", "segment", "brushSize", "undo")),
     ("session", "Session", "headset", ("reset", "hands", "leave")),
 )
 
@@ -100,11 +101,14 @@ class Item:
     buttons on its right (segments: (text, run, isActive[, icon]) each)."""
 
     def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None, icon="",
-                 segmentWidth=None):
+                 segmentWidth=None, swatch=None):
         """label: a text, or a function giving it (redrawn when it
         changes); icon: of the theme of SlicerAstro; segmentWidth: of its
-        buttons (pixels; None: VRControls.SEGMENT_WIDTH, for a symbol)."""
+        buttons (pixels; None: VRControls.SEGMENT_WIDTH, for a symbol);
+        swatch(): a colour (r, g, b, 0-1) drawn in place of the icon, or
+        None."""
         self.key = key
+        self.swatch = swatch
         self.segmentWidth = segmentWidth
         self.icon = icon
         self.labelText = label
@@ -122,6 +126,13 @@ class Item:
             except Exception:  # noqa: BLE001 - a node removed meanwhile
                 return ""
         return self.labelText
+
+    def swatchColor(self):
+        try:
+            color = self.swatch() if self.swatch is not None else None
+        except Exception:  # noqa: BLE001 - a node removed meanwhile
+            return None
+        return tuple(color) if color is not None else None
 
     def isSwitch(self):
         return self.get is not None and self.set is not None
@@ -226,6 +237,7 @@ class VRControls:
         self.rayLength = None
         self.renderingControl = None
         self.channelControl = None
+        self.segmentControl = None
         self.stick = 0
         self.stepTimer = qt.QTimer()
         self.stepTimer.setInterval(STEP_MS)
@@ -265,6 +277,11 @@ class VRControls:
                             lambda mode=mode: self.brush.mode == mode, icon)
                            for mode, name, icon in (("off", "Off", "pointer"), ("paint", "Paint", "effectPaint"),
                                                     ("erase", "Erase", "effectErase"))]),
+            # the segment painted: the one of the Mask tab (in step with it)
+            Item("segment", self.segmentText, icon="lasso", swatch=self.segmentColor,
+                 segments=[("\u2039", lambda: self.stepSegment(-1), None, "chevronLeft"),
+                           ("\u203a", lambda: self.stepSegment(1), None, "chevronRight"),
+                           ("+", self.addSegment, None)]),
             Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px", icon="target",
                  segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
             Item("undo", "Undo the last stroke", icon="undo", run=self.brush.undo),
@@ -312,6 +329,49 @@ class VRControls:
         """editor(): the Segment Editor of the mask of the data shown (see
         VRBrush), or None."""
         self.brush.setEditorControl(editor)
+
+    def setSegmentControl(self, segments, select, add):
+        """The segments of the mask of the data shown: segments() gives
+        [(segmentID, name, (r, g, b))] and the ID of the one painted (reading
+        it changes nothing); select(segmentID) paints that one, add() adds
+        one and paints it (both in the Mask tab of the desktop too)."""
+        self.segmentControl = (segments, select, add) if segments is not None else None
+
+    def maskSegments(self):
+        if self.segmentControl is None:
+            return [], None
+        try:
+            return self.segmentControl[0]()
+        except Exception:  # noqa: BLE001 - the workbench left, a node removed
+            return [], None
+
+    def segmentText(self):
+        segments, current = self.maskSegments()
+        if not segments:
+            return "No segment: + adds one"
+        ids = [segment[0] for segment in segments]
+        index = ids.index(current) if current in ids else 0
+        return f"{segments[index][1]} \u00b7 {index + 1}/{len(segments)}"
+
+    def segmentColor(self):
+        segments, current = self.maskSegments()
+        for segmentID, _, color in segments:
+            if segmentID == current:
+                return color
+        return None
+
+    def stepSegment(self, delta):
+        """The previous or next segment of the mask (around)."""
+        segments, current = self.maskSegments()
+        if not segments:
+            return
+        ids = [segment[0] for segment in segments]
+        index = ids.index(current) if current in ids else 0
+        self.segmentControl[1](ids[(index + delta) % len(ids)])
+
+    def addSegment(self):
+        if self.segmentControl is not None:
+            self.segmentControl[2]()
 
     def setChannelControl(self, step, text, get, set):
         """The channel map of the Workbench: step(delta) moves it by channels,
@@ -674,7 +734,7 @@ class VRControls:
 
     def state(self):
         return (self.tab, self.hoveredTab, self.hovered, self.hoveredSegment, self.panelVisible, self.handsActive(),
-                tuple((item.state(), item.label, item.segmentStates()) for item in self.items))
+                tuple((item.state(), item.label, item.segmentStates(), item.swatchColor()) for item in self.items))
 
     def handsActive(self):
         try:
@@ -744,7 +804,17 @@ class VRControls:
             painter.setFont(font)
             painter.setPen(COLORS["text"])
             labelRect = rect.adjusted(self.MARGIN, 0, -reserved, 0)
-            pixmap = iconPixmap(item.icon, COLORS["accent"] if item.state() else COLORS["muted"])
+            swatch = item.swatchColor()
+            pixmap = None if swatch is not None else iconPixmap(item.icon, COLORS["accent"] if item.state()
+                                                               else COLORS["muted"])
+            if swatch is not None:
+                # the colour of the segment: a dot in place of the icon
+                painter.setPen(qt.QPen(COLORS["text"], 2))
+                painter.setBrush(qt.QColor.fromRgbF(*swatch))
+                size = ICON_PIXELS - 6
+                painter.drawEllipse(qt.QRectF(labelRect.left() + 3, labelRect.center().y() - size / 2 + 1,
+                                              size, size))
+                labelRect.setLeft(labelRect.left() + ICON_PIXELS + 12)
             if pixmap is not None:
                 painter.drawPixmap(labelRect.left(), labelRect.center().y() - ICON_PIXELS // 2 + 1, pixmap)
                 labelRect.setLeft(labelRect.left() + ICON_PIXELS + 12)

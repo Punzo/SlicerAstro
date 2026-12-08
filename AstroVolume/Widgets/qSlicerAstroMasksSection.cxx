@@ -1117,6 +1117,12 @@ void qSlicerAstroMasksSection::onEditorNodeModified()
     }
   // the pixel sizes of Margin and Hollow follow their parameters
   this->syncPixelSpinBoxes();
+  // the segment of the editor set by code (setCurrentSegmentID: the
+  // headset), not only by its table: selected in the table of the mask
+  if (d->Editor && d->EditButton->isChecked() && d->EditorNode && d->EditorNode->GetSelectedSegmentID())
+    {
+    this->onEditorSegmentChanged(QString::fromUtf8(d->EditorNode->GetSelectedSegmentID()));
+    }
   if (effect != d->ActiveEffect)
     {
     d->ActiveEffect = effect;

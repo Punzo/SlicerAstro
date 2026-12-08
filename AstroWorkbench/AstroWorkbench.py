@@ -2212,6 +2212,36 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         controls.item("brushSize").activate(1)
         self.assertEqual(controls.brush.radiusIndex, VRBrush.DEFAULT_RADIUS_INDEX + 1)
         self.assertEqual(controls.item("brushSize").label, f"Brush size · {VRBrush.BRUSH_RADII_PX[VRBrush.DEFAULT_RADIUS_INDEX + 1]} px")
+        # the segment painted, in step with the Mask tab of the desktop: +
+        # adds one (painted from now on), the arrows step through them
+        controls.setSegmentControl(bar.maskSegments, bar.selectMaskSegment, bar.addMaskSegment)
+        masksSection = workbench().inspector.masksWidget
+        self.assertIn("segment", [item.key for item in controls.rows()])
+        self.assertIn("masks", [item.key for item in controls.rows()])
+        segments, current = bar.maskSegments()
+        count = len(segments)
+        self.assertEqual(current, editor.currentSegmentID())
+        controls.item("segment").activate(2)
+        self.process()
+        segments, added = bar.maskSegments()
+        self.assertEqual(len(segments), count + 1)
+        self.assertNotEqual(added, current)
+        self.assertEqual(editor.currentSegmentID(), added)
+        self.assertEqual(list(masksSection.selectedSegmentIDs()), [added])
+        self.assertEqual(controls.item("segment").label, f"{segments[-1][1]} · {count + 1}/{count + 1}")
+        addedColor = segmentation.GetSegmentation().GetSegment(added).GetColor()
+        for value, expected in zip(controls.item("segment").swatchColor(), addedColor):
+            self.assertAlmostEqual(value, expected, places=4)
+        controls.item("segment").activate(0)
+        self.process()
+        self.assertEqual(bar.maskSegments()[1], segments[-2][0])
+        self.assertEqual(editor.currentSegmentID(), segments[-2][0])
+        self.assertEqual(list(masksSection.selectedSegmentIDs()), [segments[-2][0]])
+        # around: from the last to the first
+        controls.item("segment").activate(1)
+        controls.item("segment").activate(1)
+        self.process()
+        self.assertEqual(editor.currentSegmentID(), segments[0][0])
         controls.redraw(force=True)
         controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelBrush.png"))
         # the workbench left (Classic Slicer) while the headset goes on: its
@@ -2220,6 +2250,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertIsNone(bar.maskEditor())
         self.assertIsNone(controls.brush.editor())
+        self.assertEqual(bar.maskSegments(), ([], None))
+        self.assertEqual(controls.item("segment").label, "No segment: + adds one")
+        self.assertIsNone(bar.addMaskSegment())
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityHands(self):
