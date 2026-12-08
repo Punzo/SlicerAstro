@@ -2272,20 +2272,27 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             # the controllers: of glass (the models of SlicerVirtualReality),
             # at the pose of each, the models of VTK hidden; no rings; the ray
             # (the pointer)
-            self.assertTrue(VRHands.controllerModelFile(window.profiles[1], VRHands.RIGHT).endswith("right.glb"))
+            # (the models come with SlicerVirtualReality: without it, the
+            # models of VTK stay)
+            glassControllers = bool(VRHands.controllerModelsManifest())
+            if glassControllers:
+                self.assertTrue(VRHands.controllerModelFile(window.profiles[1], VRHands.RIGHT).endswith("right.glb"))
             self.assertEqual(VRHands.controllerModelFile("/interaction_profiles/unknown", VRHands.RIGHT), "")
             hands.update()
             self.assertFalse(hands.active())
             self.assertFalse(any(ring.GetVisibility() for ring in hands.rings.values()))
             self.assertTrue(hands.ray.GetVisibility())
             for hand in (VRHands.LEFT, VRHands.RIGHT):
-                actor = hands.controllers[hand]
+                actor = hands.controllers.get(hand)
+                if not glassControllers:
+                    self.assertIsNone(actor)
+                    continue
                 self.assertIsNotNone(actor)
                 self.assertTrue(actor.GetVisibility())
                 self.assertGreater(actor.GetMapper().GetInput().GetNumberOfCells(), 100)
                 self.assertAlmostEqual(actor.GetUserMatrix().GetElement(0, 3), -0.2 if hand == VRHands.LEFT else 0.2)
                 self.assertGreater(actor.GetShaderProperty().GetNumberOfShaderReplacements(), 0)
-            self.assertFalse(any(model.visible for model in window.models.values()))
+            self.assertEqual(any(model.visible for model in window.models.values()), not glassControllers)
             # the hands: the rings, the ray of the right hand to the panel,
             # the models hidden
             window.profiles = {0: "/interaction_profiles/ext/hand_interaction_ext",
