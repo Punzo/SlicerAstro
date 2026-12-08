@@ -22,6 +22,18 @@ ACCENT = "#F2B24C"
 HIDDEN_BY_EYE = "SlicerAstro.RenderingHiddenInView"
 
 
+def alive(widget):
+    """False for None and for a widget deleted on the C++ side (the
+    workbench left: its docks are deleted, a headset session goes on)."""
+    if widget is None:
+        return False
+    try:
+        widget.objectName
+    except ValueError:
+        return False
+    return True
+
+
 def viewColor(token):
     """A view token of the theme (dark views in the dark theme, light views
     in the light theme): view, view-text, view-subtle, view-line,
@@ -446,7 +458,9 @@ class ThreeDViewBar(ViewBar):
         # map (the XY view) as a plane in the 3D views
         def scrubberBar():
             bar = getattr(self.workbench, "scrubberBar", None)
-            return bar if bar is not None and bar.volume is not None and bar.scrubber.count() > 0 else None
+            if not alive(bar) or not alive(getattr(bar, "scrubber", None)):
+                return None
+            return bar if bar.volume is not None and bar.scrubber.count() > 0 else None
 
         def stepChannel(delta):
             bar = scrubberBar()
@@ -486,7 +500,7 @@ class ThreeDViewBar(ViewBar):
         added if the mask has none), or None."""
         inspector = getattr(self.workbench, "inspector", None)
         masks = getattr(inspector, "masksWidget", None)
-        if masks is None:
+        if not alive(masks):
             return None
         if not masks.isEditing():
             masks.setEditing(True)

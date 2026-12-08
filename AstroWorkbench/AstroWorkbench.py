@@ -2214,6 +2214,12 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(controls.item("brushSize").label, f"Brush size · {VRBrush.BRUSH_RADII_PX[VRBrush.DEFAULT_RADIUS_INDEX + 1]} px")
         controls.redraw(force=True)
         controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelBrush.png"))
+        # the workbench left (Classic Slicer) while the headset goes on: its
+        # docks are deleted; no editor for the brush, no channel, no error
+        workbench().exit()
+        self.process()
+        self.assertIsNone(bar.maskEditor())
+        self.assertIsNone(controls.brush.editor())
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityHands(self):
