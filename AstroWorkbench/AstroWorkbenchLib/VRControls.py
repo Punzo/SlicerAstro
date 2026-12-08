@@ -12,6 +12,7 @@ controls of the other controllers onto the same actions):
     menu (left)    the panel on/off
     trigger (right, on the panel)  the item under the ray
     trigger (right, held elsewhere) the mask brush (VRBrush), when on
+    right stick, grips  turn, zoom, take the data (VRNavigation)
 
 The View tab has the background: the Milky Way, the room around (the
 passthrough of the headset: VRSession) or nothing; the Session tab the hand
@@ -33,15 +34,17 @@ import qt
 import slicer
 import vtk
 
-from . import VRBrush, VRHands, VRSetup
+from . import VRBrush, VRHands, VRNavigation, VRSetup
 
-# the panel in the frame of the left controller (m): x right, y up, z
-# towards the user; above the hand, tilted towards the eyes
+# the panel: its layout in pixels, drawn PANEL_SCALE times finer (sharp
+# up close; mipmaps far away); its size (m); its foot in the frame of the
+# left controller (m: x right, y up, z towards the user), above the hand;
+# it faces the eyes, upright in the room
 PANEL_PIXELS = (512, 676)
-PANEL_WIDTH_M = 0.16
+PANEL_SCALE = 2
+PANEL_WIDTH_M = 0.18
 PANEL_HEIGHT_M = PANEL_WIDTH_M * PANEL_PIXELS[1] / PANEL_PIXELS[0]
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
-PANEL_TILT_DEGREES = -30.0
 # the left stick: past this, a channel; held, one more every STEP_MS
 STICK_THRESHOLD = 0.5
 STEP_MS = 150
@@ -68,19 +71,20 @@ TABS = (
 )
 
 
-def iconPixmap(name, color, size=ICON_PIXELS):
+def iconPixmap(name, color, size=ICON_PIXELS, scale=PANEL_SCALE):
     """An icon of the theme of SlicerAstro in a colour (None without the
-    theme)."""
+    theme): `size` pixels of the layout, drawn `scale` times finer."""
     theme = slicer.app.property("SlicerAstroTheme")
     if theme is None or not name:
         return None
-    pixmap = theme.icon(name, "text").pixmap(size, size)
+    pixmap = theme.icon(name, "text").pixmap(size * scale, size * scale)
     if pixmap.isNull():
         return None
     painter = qt.QPainter(pixmap)
     painter.setCompositionMode(qt.QPainter.CompositionMode_SourceIn)
     painter.fillRect(pixmap.rect(), color)
     painter.end()
+    pixmap.setDevicePixelRatio(scale)
     return pixmap
 
 
@@ -213,6 +217,7 @@ class VRControls:
         self.drawnState = None
         self.brush = VRBrush.VRBrush()
         self.hands = VRHands.VRHands()
+        self.navigation = VRNavigation.VRNavigation(session.scene)
         self.rayLength = None
         self.renderingControl = None
         self.channelControl = None
@@ -389,6 +394,8 @@ class VRControls:
             self.observers.append((self.interactor, tag))
         self.brush.install(renderWindow)
         self.hands.install(renderWindow)
+        view = slicer.modules.virtualreality.viewWidget() if VRSetup.moduleAvailable() else None
+        self.navigation.install(renderWindow, controllerEvent, view)
         # the panel follows the hand: placed before each frame
         tag = self.renderer.AddObserver(vtk.vtkCommand.StartEvent, self.onStartRender)
         self.observers.append((self.renderer, tag))
@@ -414,6 +421,7 @@ class VRControls:
         self.stick = 0
         self.brush.remove()
         self.hands.remove()
+        self.navigation.remove()
         for obj, tag in self.observers:
             obj.RemoveObserver(tag)
         self.observers = []
@@ -441,6 +449,9 @@ class VRControls:
         texture = vtk.vtkTexture()
         texture.SetInputData(self.panelImage)
         texture.InterpolateOn()
+        # far away (the arm stretched) the text stays readable
+        texture.MipmapOn()
+        texture.SetMaximumAnisotropicFiltering(8.0)
         texture.SetColorModeToDirectScalars()
         self.texture = texture
         actor = vtk.vtkActor()
@@ -451,25 +462,44 @@ class VRControls:
         prop = actor.GetProperty()
         prop.SetLighting(False)
         prop.SetOpacity(0.999)  # translucent pass: the alpha of the card
-        # where the panel is with respect to the controller (m)
-        offset = vtk.vtkTransform()
-        offset.Translate(*PANEL_OFFSET_M)
-        offset.RotateX(PANEL_TILT_DEGREES)
-        self.offset = vtk.vtkMatrix4x4()
-        self.offset.DeepCopy(offset.GetMatrix())
         return actor
 
     def panelMatrix(self):
         """Panel (m) to world, or None when the left controller is not
-        tracked."""
+        tracked: its foot above the hand, its face towards the eyes, upright
+        in the room."""
         if self.renderWindow is None:
             return None
         deviceToWorld = vtk.vtkMatrix4x4()
         if not self.renderWindow.GetDeviceToWorldMatrixForDevice(vtk.vtkEventDataDevice.LeftController,
                                                                  deviceToWorld):
             return None
+        foot = deviceToWorld.MultiplyPoint(list(PANEL_OFFSET_M) + [1.0])[:3]
+        # the scale of the world (world units per metre)
+        scale = vtk.vtkMath.Norm([deviceToWorld.GetElement(i, 0) for i in range(3)])
+        up = list(self.renderWindow.GetPhysicalViewUp())
+        headToWorld = vtk.vtkMatrix4x4()
+        if self.renderWindow.GetDeviceToWorldMatrixForDevice(vtk.vtkEventDataDevice.HeadMountedDisplay,
+                                                             headToWorld):
+            toEyes = [headToWorld.GetElement(i, 3) - foot[i] for i in range(3)]
+        else:
+            toEyes = [deviceToWorld.GetElement(i, 2) for i in range(3)]
+        # upright: the face turns about the vertical only, then leans back
+        # towards the eyes
+        x = [0.0, 0.0, 0.0]
+        vtk.vtkMath.Cross(up, toEyes, x)
+        if vtk.vtkMath.Normalize(x) < 1e-9:
+            return None
+        z = list(toEyes)
+        vtk.vtkMath.Normalize(z)
+        y = [0.0, 0.0, 0.0]
+        vtk.vtkMath.Cross(z, x, y)
         matrix = vtk.vtkMatrix4x4()
-        vtk.vtkMatrix4x4.Multiply4x4(deviceToWorld, self.offset, matrix)
+        for i in range(3):
+            matrix.SetElement(i, 0, x[i] * scale)
+            matrix.SetElement(i, 1, y[i] * scale)
+            matrix.SetElement(i, 2, z[i] * scale)
+            matrix.SetElement(i, 3, foot[i])
         return matrix
 
     def rayInPanel(self, panelToWorld):
@@ -653,10 +683,14 @@ class VRControls:
     def paint(self):
         width, height = PANEL_PIXELS
         hands = self.handsActive()
-        image = qt.QImage(width, height, qt.QImage.Format_ARGB32)
+        image = qt.QImage(width * PANEL_SCALE, height * PANEL_SCALE, qt.QImage.Format_ARGB32)
         image.fill(qt.QColor(0, 0, 0, 0))
         painter = qt.QPainter(image)
+        # the layout in pixels of PANEL_PIXELS, drawn finer
+        painter.scale(PANEL_SCALE, PANEL_SCALE)
         painter.setRenderHint(qt.QPainter.Antialiasing)
+        painter.setRenderHint(qt.QPainter.TextAntialiasing)
+        painter.setRenderHint(qt.QPainter.SmoothPixmapTransform)
         painter.setPen(qt.QPen(COLORS["border"], 3))
         painter.setBrush(COLORS["card"])
         painter.drawRoundedRect(qt.QRectF(2, 2, width - 4, height - 4), 28, 28)

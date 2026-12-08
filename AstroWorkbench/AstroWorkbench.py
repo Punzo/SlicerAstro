@@ -1959,9 +1959,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
         # the panel: one image, the rows under the ray
         image = controls.paint()
-        self.assertEqual((image.width(), image.height()), VRControls.PANEL_PIXELS)
+        self.assertEqual((image.width(), image.height()), tuple(n * VRControls.PANEL_SCALE for n in VRControls.PANEL_PIXELS))
         controls.redraw(force=True)
-        self.assertEqual(controls.panelImage.GetDimensions()[:2], VRControls.PANEL_PIXELS)
+        self.assertEqual(controls.panelImage.GetDimensions()[:2], tuple(n * VRControls.PANEL_SCALE for n in VRControls.PANEL_PIXELS))
         def panelPoint(pixelX, pixelY):
             return ((pixelX / VRControls.PANEL_PIXELS[0] - 0.5) * VRControls.PANEL_WIDTH_M,
                     (1.0 - pixelY / VRControls.PANEL_PIXELS[1]) * VRControls.PANEL_HEIGHT_M)
@@ -2426,6 +2426,127 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             hands.remove()
             VRSetup.setHandGestures(saved[0])
             VRSetup.setPassthrough(saved[1])
+        self.delayDisplay("Test passed")
+
+    def test_VirtualRealityNavigation(self):
+        """Moving the data in the headset (VRNavigation, without a headset: a
+        render window that only knows the room): the point held stays in the
+        hand, both hands zoom and turn, the right stick turns about the orb
+        and zooms, the sky stays level, the two-hand gesture of VTK stops."""
+        import numpy as np
+        import vtk
+
+        from AstroWorkbenchLib import VRNavigation
+
+        class Room:
+            """The physical/world tie of a VR render window and the hands."""
+
+            def __init__(self):
+                self.window = vtk.vtkRenderWindow()
+                self.window.SetPhysicalScale(250.0)
+                self.window.SetPhysicalTranslation(10.0, -20.0, 30.0)
+                self.renderer = vtk.vtkRenderer()
+                self.window.AddRenderer(self.renderer)
+                self.interactor = vtk.vtkRenderWindowInteractor()
+                self.hands = {}
+
+            def __getattr__(self, name):
+                return getattr(self.window, name)
+
+            def GetInteractor(self):
+                return self.interactor
+
+            def GetDeviceToPhysicalMatrixForDevice(self, device):
+                pose = self.hands.get(device)
+                return VRNavigation.toMatrix(pose) if pose is not None else None
+
+        class Scene:
+            def __init__(self):
+                self.ups = []
+
+            def center(self):
+                return [5.0, 6.0, 7.0]
+
+            def setUp(self, up, direction=None):
+                self.ups.append(list(up))
+
+        def pose(position, rotation=np.eye(3)):
+            p = np.eye(4)
+            p[:3, :3] = rotation
+            p[:3, 3] = position
+            return p
+
+        def worldOf(room, physicalPoint):
+            return (VRNavigation.toArray(matrix(room)) @ np.append(physicalPoint, 1.0))[:3]
+
+        def matrix(room):
+            m = vtk.vtkMatrix4x4()
+            room.window.GetPhysicalToWorldMatrix(m)
+            return m
+
+        left, right = VRNavigation.DEVICES
+        room = Room()
+        scene = Scene()
+        navigation = VRNavigation.VRNavigation(scene)
+        navigation.renderWindow = room
+        navigation.interactor = room.interactor
+        navigation.startScale = room.GetPhysicalScale()
+
+        # one hand: the world point in the hand follows it, turned with it
+        room.hands[right] = pose([0.2, 1.0, -0.4])
+        held = worldOf(room, [0.25, 1.05, -0.45])
+        navigation.onGrip(VRNavigation.RIGHT, vtk.vtkEventDataAction.Press)
+        turn = VRNavigation.aboutVertical(40.0) @ VRNavigation.rotationBetween(np.array([0, 1.0, 0]),
+                                                                              np.array([0.3, 1.0, 0]))
+        room.hands[right] = pose([0.5, 1.2, -0.1], turn)
+        navigation.onFrame()
+        handNow = room.hands[right]
+        inHand = (handNow @ np.linalg.inv(pose([0.2, 1.0, -0.4])) @ np.array([0.25, 1.05, -0.45, 1.0]))[:3]
+        np.testing.assert_allclose(worldOf(room, inHand), held, atol=1e-6)
+        self.assertAlmostEqual(room.GetPhysicalScale(), 250.0, places=6)
+        # the sky: level with the room
+        np.testing.assert_allclose(scene.ups[-1], room.GetPhysicalViewUp(), atol=1e-9)
+
+        # both hands: apart twice as far, the data twice as large
+        room.hands[left] = pose([-0.2, 1.0, -0.4])
+        room.hands[right] = pose([0.2, 1.0, -0.4])
+        navigation.onGrip(VRNavigation.LEFT, vtk.vtkEventDataAction.Press)
+        middle = worldOf(room, [0.0, 1.0, -0.4])
+        room.hands[left] = pose([-0.4, 1.1, -0.4])
+        room.hands[right] = pose([0.4, 1.1, -0.4])
+        navigation.onFrame()
+        self.assertAlmostEqual(room.GetPhysicalScale(), 125.0, places=6)
+        # the point between the hands moved with them
+        np.testing.assert_allclose(worldOf(room, [0.0, 1.1, -0.4]), middle, atol=1e-6)
+        navigation.onGrip(VRNavigation.LEFT, vtk.vtkEventDataAction.Release)
+        navigation.onGrip(VRNavigation.RIGHT, vtk.vtkEventDataAction.Release)
+        self.assertFalse(navigation.grabbing())
+
+        # the right stick: about the centre of the orb, which stays put
+        center = np.array(scene.center())
+        centerInRoom = (np.linalg.inv(VRNavigation.toArray(matrix(room))) @ np.append(center, 1.0))[:3]
+        scale = room.GetPhysicalScale()
+        navigation.stick = (1.0, 1.0)
+        motion = navigation.stickMotion(0.5)
+        navigation.setPhysicalToWorld(VRNavigation.toArray(matrix(room)) @ np.linalg.inv(motion))
+        np.testing.assert_allclose(worldOf(room, centerInRoom), center, atol=1e-6)
+        self.assertAlmostEqual(room.GetPhysicalScale(), scale / VRNavigation.ZOOM_FACTOR_PER_S ** 0.5, places=6)
+        # in the dead zone: still
+        navigation.stick = (0.05, -0.1)
+        self.assertIsNone(navigation.stickMotion(0.5))
+        # beyond the zoom range: refused
+        self.assertFalse(navigation.setPhysicalToWorld(
+            VRNavigation.toArray(matrix(room)) @ np.diag([1e-6, 1e-6, 1e-6, 1.0])))
+
+        # the two-hand gesture of VTK: stopped before the interactor style
+        pinches = []
+        room.interactor.AddObserver(vtk.vtkCommand.PinchEvent, lambda caller, event: pinches.append(event))
+        navigation.swallow(vtk.vtkCommand.PinchEvent)
+        room.interactor.InvokeEvent(vtk.vtkCommand.PinchEvent)
+        self.assertEqual(pinches, [])
+        navigation.remove()
+        room.interactor.InvokeEvent(vtk.vtkCommand.PinchEvent)
+        self.assertEqual(len(pinches), 1)
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityControls(self):

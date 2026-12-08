@@ -31,6 +31,12 @@ MIRROR_INTERVAL_MS = 300
 RECONNECT_POLL_MS = 100
 RECONNECT_TIMEOUT_MS = 8000
 PASSTHROUGH_CHECK_MS = 1500
+# the markups (points, lines) in the headset: sized as on a screen this large
+# (its diagonal, m) put at the data. Slicer sizes them by the screen of a
+# view (a part of it); the screen of the headset is the whole field of view,
+# so they would be huge. Recomputed when it differs by more than this
+MARKUPS_SCREEN_M = 1.6
+MARKUPS_SCALE_TOLERANCE = 0.05
 
 
 class VRSession(qt.QObject):
@@ -115,6 +121,45 @@ class VRSession(qt.QObject):
             return
         if self.controls.installed():
             self.controls.redraw()
+        self.updateMarkupsScale()
+
+    def referenceScreenScaleFactor(self):
+        """The screen scale factor of the 3D view of the session (the
+        markups of the headset take its proportions)."""
+        return self.viewNode.GetScreenScaleFactor() if self.viewNode is not None else 0.2
+
+    def updateMarkupsScale(self):
+        """The screen scale factor of the headset view: the markups sized as
+        on a screen MARKUPS_SCREEN_M across at the data, as large in the room
+        whatever the zoom."""
+        logic = self.logic()
+        view = slicer.modules.virtualreality.viewWidget() if logic is not None else None
+        renderWindow = view.renderWindow() if view is not None else None
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        if renderWindow is None or vrViewNode is None or not renderWindow.GetVRInitialized() \
+                or renderWindow.GetNeverRendered():
+            return
+        renderer = renderWindow.GetRenderers().GetFirstRenderer()
+        camera = renderer.GetActiveCamera() if renderer is not None else None
+        if camera is None:
+            return
+        width, height = renderWindow.GetScreenSize()[:2]
+        diagonalPixels = (width * width + height * height) ** 0.5
+        mmPerPixel = slicer.vtkMRMLAbstractThreeDViewDisplayableManager.GetViewScaleFactorAtPosition(
+            renderer, camera.GetFocalPoint())
+        if diagonalPixels < 1.0 or mmPerPixel <= 0.0:
+            return
+        factor = (self.referenceScreenScaleFactor() * MARKUPS_SCREEN_M * renderWindow.GetPhysicalScale()
+                  / (diagonalPixels * mmPerPixel))
+        current = vrViewNode.GetScreenScaleFactor()
+        if current <= 0.0 or abs(factor - current) / current > MARKUPS_SCALE_TOLERANCE:
+            vrViewNode.SetScreenScaleFactor(factor)
+
+    def restoreMarkupsScale(self):
+        logic = self.logic()
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        if vrViewNode is not None:
+            vrViewNode.SetScreenScaleFactor(self.referenceScreenScaleFactor())
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -336,6 +381,7 @@ class VRSession(qt.QObject):
         view.updateViewFromReferenceViewCamera()
         self.place(renderWindow)
         self.controls.install(renderWindow)
+        self.updateMarkupsScale()
         self.mirrorTimer.start()
         if self.passthroughWanted:
             qt.QTimer.singleShot(PASSTHROUGH_CHECK_MS, self.checkPassthrough)
@@ -350,6 +396,7 @@ class VRSession(qt.QObject):
         self.reconnecting = False
         self.mirrorTimer.stop()
         self.mirrorViews(remove=True)
+        self.restoreMarkupsScale()
         self.controls.remove()
         self.scene.remove()
         if logic is not None and logic.GetVirtualRealityConnected():
