@@ -199,7 +199,10 @@ turned towards your eyes. Point at an item with the ray of the right hand and
 pull the trigger (or pinch). It has three tabs:
 
 **View**
-: **Volume rendering**, **Masks**, **Measurements** (on/off); the
+: **Volume rendering** (on/off); its **Quality** in the headset:
+  **Adaptive** (lowers the detail to keep the headset smooth), **Normal** or
+  **Maximum** (the finest, the slowest); **Masks**, **Measurements**
+  (on/off); the
   **channel** (‹ and › to step, the eye to show the channel map); the
   **background**: **Sky** (the Milky Way), **Room** (passthrough) or
   **None** (black); the **Orb** (on/off).

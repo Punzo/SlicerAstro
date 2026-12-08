@@ -123,6 +123,25 @@ class VRSession(qt.QObject):
             self.controls.redraw()
         self.updateMarkupsScale()
 
+    def qualityViewNode(self):
+        """The view whose volume rendering quality the panel sets: the
+        headset view (its own), else the 3D view of the session."""
+        logic = self.logic()
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        return vrViewNode if vrViewNode is not None else self.viewNode
+
+    def renderingQuality(self):
+        """vtkMRMLViewNode::VolumeRenderingQuality of the headset: 0
+        adaptive (the frame rate kept), 1 normal, 2 maximum; None without a
+        view."""
+        viewNode = self.qualityViewNode()
+        return viewNode.GetVolumeRenderingQuality() if viewNode is not None else None
+
+    def setRenderingQuality(self, quality):
+        viewNode = self.qualityViewNode()
+        if viewNode is not None:
+            viewNode.SetVolumeRenderingQuality(quality)
+
     def referenceScreenScaleFactor(self):
         """The screen scale factor of the 3D view of the session (the
         markups of the headset take its proportions)."""

@@ -2035,6 +2035,21 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             markups = controls.item("markups")
             markups.activate()
             self.assertFalse(markup.GetDisplayNode().GetVisibility())
+            # the quality of the volume rendering: three buttons, the one of
+            # the view lit (the headset view, else the 3D view of the session)
+            quality = controls.item("quality")
+            qualityView = session.qualityViewNode()
+            self.assertIsNotNone(qualityView)
+            savedQuality = qualityView.GetVolumeRenderingQuality()
+            try:
+                self.assertEqual([segment[0] for segment in quality.segments], ["Adaptive", "Normal", "Maximum"])
+                for index in (2, 0, 1):
+                    quality.activate(index)
+                    self.assertEqual(qualityView.GetVolumeRenderingQuality(), index)
+                    self.assertEqual(session.renderingQuality(), index)
+                    self.assertEqual(quality.segmentStates(), tuple(i == index for i in range(3)))
+            finally:
+                qualityView.SetVolumeRenderingQuality(savedQuality)
             # the background: no session, so only the setting of the
             # passthrough (the connection follows it in the headset)
             savedPassthrough = VRSetup.passthrough()
@@ -2408,7 +2423,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             controls.onLeftTrigger(False)
             controls.item("hands").activate()
             self.assertTrue(VRSetup.handGestures())
-            # the settings card: the same option
+            # the settings card: the same option (the host of the pages: made
+            # with the Workbench)
+            workbench().enter()
+            self.process()
             page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
             slicer.app.processEvents()
             checkBox = slicer.util.findChild(page, "SettingsVRHandsCheckBox")

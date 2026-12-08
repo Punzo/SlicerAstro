@@ -40,11 +40,13 @@ from . import VRBrush, VRHands, VRNavigation, VRSetup
 # up close; mipmaps far away); its size (m); its foot in the frame of the
 # left controller (m: x right, y up, z towards the user), above the hand;
 # it faces the eyes, upright in the room
-PANEL_PIXELS = (512, 676)
+PANEL_PIXELS = (512, 748)
 PANEL_SCALE = 2
 PANEL_WIDTH_M = 0.18
 PANEL_HEIGHT_M = PANEL_WIDTH_M * PANEL_PIXELS[1] / PANEL_PIXELS[0]
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
+# the qualities of the volume rendering (vtkMRMLViewNode: 0, 1, 2)
+RENDERING_QUALITIES = ("Adaptive", "Normal", "Maximum")
 # the left stick: past this, a channel; held, one more every STEP_MS
 STICK_THRESHOLD = 0.5
 STEP_MS = 150
@@ -65,7 +67,7 @@ ICON_PIXELS = 32
 
 # the tabs of the panel: (key, label, icon, the keys of their items)
 TABS = (
-    ("view", "View", "eye", ("rendering", "masks", "markups", "channel", "background", "orb")),
+    ("view", "View", "eye", ("rendering", "quality", "masks", "markups", "channel", "background", "orb")),
     ("paint", "Paint", "effectPaint", ("brush", "brushSize", "undo")),
     ("session", "Session", "headset", ("reset", "hands", "leave")),
 )
@@ -97,10 +99,13 @@ class Item:
     """A row of the panel: a switch (get/set), an action (run), or a few
     buttons on its right (segments: (text, run, isActive[, icon]) each)."""
 
-    def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None, icon=""):
+    def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None, icon="",
+                 segmentWidth=None):
         """label: a text, or a function giving it (redrawn when it
-        changes); icon: of the theme of SlicerAstro."""
+        changes); icon: of the theme of SlicerAstro; segmentWidth: of its
+        buttons (pixels; None: VRControls.SEGMENT_WIDTH, for a symbol)."""
         self.key = key
+        self.segmentWidth = segmentWidth
         self.icon = icon
         self.labelText = label
         self.shortcut = shortcut
@@ -236,6 +241,12 @@ class VRControls:
         return [
             Item("rendering", "Volume rendering", "A", icon="volume",
                  get=lambda: rendering()[0](), set=lambda shown: rendering()[1](shown)),
+            # the quality of the volume rendering in the headset
+            # (vtkMRMLViewNode::VolumeRenderingQuality)
+            Item("quality", "Quality", icon="chip", segmentWidth=96,
+                 segments=[(name, lambda quality=quality: session.setRenderingQuality(quality),
+                            lambda quality=quality: session.renderingQuality() == quality)
+                           for quality, name in enumerate(RENDERING_QUALITIES)]),
             Item("masks", "Masks", "B", icon="lasso",
                  get=lambda: masksShown(session), set=lambda shown: setMasksShown(session, shown)),
             Item("markups", "Measurements", "X", icon="ruler",
@@ -639,13 +650,14 @@ class VRControls:
         top = self.ROWS_TOP + index * self.ROW
         return qt.QRect(self.MARGIN // 2, top + 4, PANEL_PIXELS[0] - self.MARGIN, self.ROW - 8)
 
-    def segmentRects(self, rect, count):
+    def segmentRects(self, rect, count, width=None):
         """The buttons on the right of a row (pixels)."""
+        width = width or self.SEGMENT_WIDTH
         rects = []
         right = rect.right() - 12
         for index in range(count):
-            left = right - (count - index) * self.SEGMENT_WIDTH - (count - index - 1) * self.SEGMENT_GAP
-            rects.append(qt.QRect(left, rect.top() + 6, self.SEGMENT_WIDTH, rect.height() - 12))
+            left = right - (count - index) * width - (count - index - 1) * self.SEGMENT_GAP
+            rects.append(qt.QRect(left, rect.top() + 6, width, rect.height() - 12))
         return rects
 
     def segmentAt(self, row, point):
@@ -654,7 +666,8 @@ class VRControls:
         if not 0 <= row < len(rows) or not rows[row].segments:
             return -1
         pixelX = self.pixels(point)[0]
-        for index, rect in enumerate(self.segmentRects(self.rowRect(row), len(rows[row].segments))):
+        for index, rect in enumerate(self.segmentRects(self.rowRect(row), len(rows[row].segments),
+                                                       rows[row].segmentWidth)):
             if rect.left() - self.SEGMENT_GAP / 2 <= pixelX <= rect.right() + self.SEGMENT_GAP / 2:
                 return index
         return -1
@@ -726,7 +739,7 @@ class VRControls:
             reserved = 150
             if item.segments:
                 count = len(item.segments)
-                reserved = 12 + count * self.SEGMENT_WIDTH + (count - 1) * self.SEGMENT_GAP + 8
+                reserved = 12 + count * (item.segmentWidth or self.SEGMENT_WIDTH) + (count - 1) * self.SEGMENT_GAP + 8
             font.setPixelSize(24 if item.segments else 28)
             painter.setFont(font)
             painter.setPen(COLORS["text"])
@@ -785,7 +798,7 @@ class VRControls:
         font.setPixelSize(22)
         painter.setFont(font)
         states = item.segmentStates()
-        for index, (segmentRect, segment) in enumerate(zip(self.segmentRects(rect, len(item.segments)),
+        for index, (segmentRect, segment) in enumerate(zip(self.segmentRects(rect, len(item.segments), item.segmentWidth),
                                                            item.segments)):
             text = segment[0]
             icon = segment[3] if len(segment) > 3 else ""
@@ -800,8 +813,16 @@ class VRControls:
                 # the icon of the effect (the name: in the label of the row)
                 painter.drawPixmap(segmentRect.center().x() - 15, segmentRect.center().y() - 15, pixmap)
             else:
+                # a word: smaller when it does not fit the button
+                size = 22
+                while size > 14 and qt.QFontMetrics(font).horizontalAdvance(text) > segmentRect.width() - 12:
+                    size -= 1
+                    font.setPixelSize(size)
+                painter.setFont(font)
                 painter.setPen(color)
                 painter.drawText(segmentRect, qt.Qt.AlignCenter, text)
+                font.setPixelSize(22)
+                painter.setFont(font)
 
     def paintSwitch(self, painter, rect, on):
         track = qt.QRectF(rect.right() - 92, rect.center().y() - 16, 64, 32)
