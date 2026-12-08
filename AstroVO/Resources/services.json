@@ -37,7 +37,7 @@
     "title": "ESO Science Archive",
     "url": "https://archive.eso.org/tap_obs",
     "enabled": true,
-    "geometry": "contains",
+    "geometry": "intersects",
     "mode": "sync",
     "note": "ESO telescopes, e.g. the MUSE integral-field cubes."
   },
