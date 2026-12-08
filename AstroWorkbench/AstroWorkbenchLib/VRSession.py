@@ -121,26 +121,58 @@ class VRSession(qt.QObject):
             return
         if self.controls.installed():
             self.controls.redraw()
+        self.syncRendering()
         self.updateMarkupsScale()
 
-    def qualityViewNode(self):
-        """The view whose volume rendering quality the panel sets: the
-        headset view (its own), else the 3D view of the session."""
-        logic = self.logic()
-        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
-        return vrViewNode if vrViewNode is not None else self.viewNode
+    def renderedVolumes(self):
+        """The astro volumes rendered in the 3D view of the session."""
+        if self.viewNode is None:
+            return []
+        viewID = self.viewNode.GetID()
+        volumes = []
+        for displayNode in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode"):
+            volume = displayNode.GetVolumeNode()
+            if volume is not None and volume.IsA("vtkMRMLAstroVolumeNode") \
+                    and displayNode.IsDisplayableInView(viewID) and volume not in volumes:
+                volumes.append(volume)
+        return volumes
 
     def renderingQuality(self):
-        """vtkMRMLViewNode::VolumeRenderingQuality of the headset: 0
-        adaptive (the frame rate kept), 1 normal, 2 maximum; None without a
-        view."""
-        viewNode = self.qualityViewNode()
-        return viewNode.GetVolumeRenderingQuality() if viewNode is not None else None
+        """The quality of the volume rendering, as on the desktop (the 3D
+        view of the session; the headset follows it): 0 adaptive, 1
+        normal, 2 maximum; None without a view."""
+        return self.viewNode.GetVolumeRenderingQuality() if self.viewNode is not None else None
 
     def setRenderingQuality(self, quality):
-        viewNode = self.qualityViewNode()
-        if viewNode is not None:
-            viewNode.SetVolumeRenderingQuality(quality)
+        """As the 3D rendering section of the desktop does
+        (vtkSlicerAstroVolumeLogic::SetVolumeRenderingQuality: every view of
+        the rendered volumes, the headset among them), then the headset in
+        step with its 3D view."""
+        logic = getattr(slicer.modules, "astrovolume", None)
+        logic = logic.logic() if logic is not None else None
+        if logic is not None:
+            for volume in self.renderedVolumes():
+                logic.SetVolumeRenderingQuality(volume, quality)
+        if self.viewNode is not None and self.viewNode.GetVolumeRenderingQuality() != quality:
+            self.viewNode.SetVolumeRenderingQuality(quality)
+        self.syncRendering()
+
+    def syncRendering(self):
+        """The headset view renders the volumes as its 3D view: quality,
+        surface smoothing, oversampling (not the frame rate: the headset has
+        its own). (The sample distance of
+        Slicer comes from the first view of a volume, the desktop one: with
+        different qualities the headset would not get the samples of
+        Maximum.)"""
+        logic = self.logic()
+        vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
+        if vrViewNode is None or self.viewNode is None:
+            return
+        for name in ("VolumeRenderingQuality", "VolumeRenderingSurfaceSmoothing",
+                     "VolumeRenderingOversamplingFactor"):
+            value = getattr(self.viewNode, "Get" + name)()
+            if getattr(vrViewNode, "Get" + name)() != value:
+                getattr(vrViewNode, "Set" + name)(value)
 
     def referenceScreenScaleFactor(self):
         """The screen scale factor of the 3D view of the session (the
@@ -375,6 +407,7 @@ class VRSession(qt.QObject):
         if viewNode is not None:
             vrViewNode.SetAndObserveReferenceViewNode(viewNode)
         vrViewNode.SetMagnification(self.magnification(self.bounds))
+        self.syncRendering()
         # passthrough: asked of the connection
         self.passthroughWanted = self.passthroughRequested()
         self.passthroughActive = False

@@ -2036,11 +2036,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             markups.activate()
             self.assertFalse(markup.GetDisplayNode().GetVisibility())
             # the quality of the volume rendering: three buttons, the one of
-            # the view lit (the headset view, else the 3D view of the session)
+            # the desktop lit; set as the desktop does (the AstroVolume logic:
+            # every view of the rendered volumes), the headset in step
             quality = controls.item("quality")
-            qualityView = session.qualityViewNode()
-            self.assertIsNotNone(qualityView)
+            qualityView = session.viewNode
             savedQuality = qualityView.GetVolumeRenderingQuality()
+            logic = session.logic()
+            vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
             try:
                 self.assertEqual([segment[0] for segment in quality.segments], ["Adaptive", "Normal", "Maximum"])
                 for index in (2, 0, 1):
@@ -2048,6 +2050,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                     self.assertEqual(qualityView.GetVolumeRenderingQuality(), index)
                     self.assertEqual(session.renderingQuality(), index)
                     self.assertEqual(quality.segmentStates(), tuple(i == index for i in range(3)))
+                    if vrViewNode is not None:
+                        self.assertEqual(vrViewNode.GetVolumeRenderingQuality(), index)
+                # changed on the desktop: the headset follows
+                qualityView.SetVolumeRenderingQuality(2)
+                session.syncRendering()
+                self.assertEqual(quality.segmentStates(), (False, False, True))
+                if vrViewNode is not None:
+                    self.assertEqual(vrViewNode.GetVolumeRenderingQuality(), 2)
             finally:
                 qualityView.SetVolumeRenderingQuality(savedQuality)
             # the background: no session, so only the setting of the

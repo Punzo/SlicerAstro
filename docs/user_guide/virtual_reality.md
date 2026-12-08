@@ -201,7 +201,9 @@ pull the trigger (or pinch). It has three tabs:
 **View**
 : **Volume rendering** (on/off); its **Quality** in the headset:
   **Adaptive** (lowers the detail to keep the headset smooth), **Normal** or
-  **Maximum** (the finest, the slowest); **Masks**, **Measurements**
+  **Maximum** (the finest, the slowest). It is the quality of the desktop
+  (*3D rendering* in the inspector): changed on either side, it changes on
+  both; **Masks**, **Measurements**
   (on/off); the
   **channel** (‹ and › to step, the eye to show the channel map); the
   **background**: **Sky** (the Milky Way), **Room** (passthrough) or

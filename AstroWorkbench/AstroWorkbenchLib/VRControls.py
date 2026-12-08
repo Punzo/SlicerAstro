@@ -241,8 +241,8 @@ class VRControls:
         return [
             Item("rendering", "Volume rendering", "A", icon="volume",
                  get=lambda: rendering()[0](), set=lambda shown: rendering()[1](shown)),
-            # the quality of the volume rendering in the headset
-            # (vtkMRMLViewNode::VolumeRenderingQuality)
+            # the quality of the volume rendering: the one of the desktop
+            # (the headset in step with it)
             Item("quality", "Quality", icon="chip", segmentWidth=96,
                  segments=[(name, lambda quality=quality: session.setRenderingQuality(quality),
                             lambda quality=quality: session.renderingQuality() == quality)
