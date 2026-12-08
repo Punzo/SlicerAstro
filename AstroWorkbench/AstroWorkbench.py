@@ -2144,7 +2144,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         brush.apply(center, radius)
         before = voxels()
         brush.setMode("paint")
-        self.assertEqual(brush.label(), f"Paint · {segmentation.GetSegmentation().GetSegment(segmentID).GetName()}")
+        self.assertEqual(brush.label(), "Paint")
         editor.effectByName("Paint").saveStateForUndo()
         self.assertTrue(brush.apply(center, radius))
         painted = voxels()
@@ -2182,7 +2182,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(brush.tools["paint"][0].GetVisibility())
         self.assertFalse(brush.tools["erase"][0].GetVisibility())
         self.assertAlmostEqual(brush.tools["paint"][0].GetBounds()[4], center[2] - VRBrush.TIP_M, places=4)
-        brush.segmentName()
+        brush.updateSegmentColor()
         color = segmentation.GetSegmentation().GetSegment(segmentID).GetColor()
         for value, expected in zip(brush.tools["paint"][1][0].GetProperty().GetColor(), color):
             self.assertAlmostEqual(value, expected, places=4)

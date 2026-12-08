@@ -256,17 +256,16 @@ class VRBrush:
         self.radiusIndex = max(self.radiusIndex - 1, 0)
         self.updateActor()
 
-    def segmentName(self):
+    def updateSegmentColor(self):
+        """The sphere takes the colour of the segment edited."""
         editor = self.editor() if self.mode != "off" else None
         if editor is None:
-            return ""
+            return
         segmentation = editor.segmentationNode()
         segmentID = editor.currentSegmentID()
         segment = segmentation.GetSegmentation().GetSegment(segmentID) if segmentation and segmentID else None
-        if segment is None:
-            return ""
-        self.setPaintColor(segment.GetColor())
-        return segment.GetName()
+        if segment is not None:
+            self.setPaintColor(segment.GetColor())
 
     def setPaintColor(self, color):
         """The bristles of the paintbrush in the colour of the segment."""
@@ -276,13 +275,13 @@ class VRBrush:
                 actor.GetProperty().SetColor(*self.paintColor)
 
     def label(self):
-        """The row of the panel: the mode and the segment edited."""
+        """The row of the panel: the mode (the segment row shows the segment)."""
         if self.mode == "off":
             return "Mask brush"
         if self.message:
             return f"{self.mode.capitalize()} · {self.message}"
-        name = self.segmentName()
-        return f"{self.mode.capitalize()} · {name}" if name else self.mode.capitalize()
+        self.updateSegmentColor()
+        return self.mode.capitalize()
 
     def undo(self):
         editor = self.editor()
