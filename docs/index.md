@@ -43,6 +43,7 @@ user_guide/installation
 user_guide/web
 user_guide/getting_started
 user_guide/workbench
+user_guide/virtual_reality
 user_guide/sample_data
 user_guide/modules/index
 user_guide/measurements

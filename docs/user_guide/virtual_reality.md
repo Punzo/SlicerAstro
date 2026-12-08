@@ -1,0 +1,243 @@
+# Virtual reality (AstroVR)
+
+AstroVR shows a 3D view of the AstroWorkbench in a virtual reality headset.
+The data float in front of you in a crystal ball (the *orb*, about 1.2 m
+across), under the Milky Way or in your room (passthrough). You walk around
+the data, take them in your hands, turn and zoom them, step through the
+channels, and paint masks in 3D.
+
+AstroVR works on **Linux** and **Windows** (there is no virtual reality on
+macOS). It uses OpenXR, the open standard of virtual reality, or SteamVR.
+Any headset with an OpenXR runtime works, for example:
+
+| Headset | Linux | Windows |
+| --- | --- | --- |
+| Meta Quest 2, 3, 3S, Pro | WiVRn (USB cable or Wi-Fi) | Meta Horizon Link (cable or Air Link) |
+| Valve Index, HTC Vive and other SteamVR headsets | SteamVR or Monado | SteamVR |
+| Windows Mixed Reality headsets | — | Windows Mixed Reality, SteamVR |
+
+The SlicerAstro application includes everything AstroVR needs. With the
+SlicerAstro extension in 3D Slicer, also install the **SlicerVirtualReality**
+extension (the Extensions Manager installs it with SlicerAstro). The hand
+gestures (bare hands, without controllers) need the SlicerAstro application,
+which includes the versions of SlicerVirtualReality and VTK that track the
+hands.
+
+## Setup on Linux
+
+On Linux the headset needs an **OpenXR runtime**, a program that connects
+the headset to the computer. SlicerAstro finds the active runtime by itself
+(`~/.config/openxr/1/active_runtime.json`, or `/etc/xdg/openxr/1/`).
+
+### Meta Quest: WiVRn
+
+[WiVRn](https://github.com/WiVRn/WiVRn) streams the images from the computer
+to the Quest, over a USB cable or over Wi-Fi.
+
+1. On the computer, install WiVRn from Flathub:
+
+   ```bash
+   flatpak install flathub io.github.wivrn.wivrn
+   ```
+
+   Your distribution may also package it (e.g. `wivrn` on Arch, Fedora,
+   Ubuntu); see the [WiVRn installation
+   guide](https://github.com/WiVRn/WiVRn#installation).
+2. In the headset, install the **WiVRn** app: from the Meta Horizon Store,
+   or from the WiVRn window on the computer (with the headset in developer
+   mode and connected by USB, its connection wizard installs the app). Keep
+   the app in the headset and WiVRn on the computer at the same version.
+3. Start WiVRn on the computer (the **WiVRn** application, or
+   `flatpak run io.github.wivrn.wivrn`). While it runs it is the active
+   OpenXR runtime.
+4. Connect the headset:
+   - **Wi-Fi**: the computer and the headset on the same network (a 5 GHz or
+     6 GHz network, or a cable from the computer to the router, gives the
+     best images). Start the WiVRn app in the headset and choose the
+     computer in its list.
+   - **USB cable**: put the headset in developer mode (Meta Horizon app on
+     the phone: *Devices > Headset settings > Developer mode*), install
+     `adb` (e.g. `sudo apt install adb`), connect the cable and allow USB
+     debugging in the headset. Then:
+
+     ```bash
+     adb reverse tcp:9757 tcp:9757
+     adb shell am start -a android.intent.action.VIEW \
+         -d "wivrn+tcp://localhost:9757" org.meumeu.wivrn
+     ```
+
+     The headset shows the WiVRn waiting screen. With the cable, *Quest
+     Link* must be off in the headset (*Settings > System > Quest Link*).
+5. In SlicerAstro, open **Settings** (header of the Workbench), card
+   **Virtual reality**: backend **OpenXR**, then **Test the setup**.
+
+**Passthrough** (the room in place of the Milky Way): WiVRn shows the room
+seen by the cameras of the Quest. Nothing else to set up.
+
+### Headsets on a cable: Monado or SteamVR
+
+- [Monado](https://monado.freedesktop.org) is the open-source OpenXR
+  runtime for headsets connected to the computer (Valve Index, HTC Vive,
+  and others): install it from your distribution (e.g. `monado-service`),
+  start `monado-service`, then choose the backend **OpenXR** in the
+  settings.
+- **SteamVR**: install Steam and SteamVR, start SteamVR once with the
+  headset connected, then choose the backend **SteamVR** in the settings
+  (or **OpenXR**, with SteamVR made the active OpenXR runtime in its
+  settings: *Developer > Current OpenXR Runtime*).
+
+## Setup on Windows
+
+### Meta Quest: Meta Horizon Link
+
+1. Install the [Meta Horizon Link](https://www.meta.com/quest/setup/) app
+   (formerly the Oculus app) on the computer and pair the headset with it.
+2. In the app, *Settings > General*: **OpenXR Runtime: Set Meta Horizon Link
+   as active**.
+3. Connect the headset with a USB cable (Link) or over Wi-Fi (Air Link), and
+   start **Quest Link** in the headset (*Settings > System > Quest Link*).
+4. In SlicerAstro, open **Settings**, card **Virtual reality**: backend
+   **OpenXR**, then **Test the setup**.
+
+**Passthrough** (the room in place of the Milky Way): in the Meta Horizon
+Link app, turn on **Developer runtime features**, then **Passthrough over
+Meta Horizon Link** (*Settings > Developer* in recent versions of the app,
+*Settings > Beta* in older ones).
+
+### SteamVR headsets
+
+Install Steam and SteamVR, start SteamVR once with the headset connected,
+then choose the backend **SteamVR** in the settings (or **OpenXR**, with
+SteamVR as the active OpenXR runtime: SteamVR settings, *Developer > Current
+OpenXR Runtime*). Windows Mixed Reality headsets work with the OpenXR backend
+(Mixed Reality Portal) or through SteamVR.
+
+## The settings
+
+**Settings** (header of the Workbench), card **Virtual reality**:
+
+| Setting | |
+| --- | --- |
+| **Backend** | **OpenXR** (default): Meta Horizon Link, SteamVR, Windows Mixed Reality; on Linux WiVRn and Monado. **SteamVR**: OpenVR through SteamVR (HTC Vive, Valve Index). |
+| **Hand gestures** | With the controllers put down, the hands drive AstroVR (on by default). |
+| **Passthrough** | The room, seen by the cameras of the headset, around the data in place of the Milky Way (OpenXR headsets with passthrough, such as the Meta Quest; off by default). |
+| **Check the headset** | **Test the setup** finds the runtime, shows the 3D view in the headset for a moment and tells what is missing, if anything. |
+
+The settings apply at once, also during a session.
+
+## Start and leave
+
+Load a data cube and show it in a 3D view (volume rendering), then click the
+**headset** button in the bar of the 3D view. The headset shows that 3D view:
+the data in the orb, about a metre in front of you. The tooltip of the
+button tells the state of the session (e.g. *In the headset · WiVRn*); click
+the button again to leave virtual reality, or use **Leave virtual reality** on
+the panel.
+
+The view on the desktop keeps working: what you change there (rendering,
+masks, channel, measurements) is seen in the headset.
+
+## The controllers
+
+The buttons of the Meta Quest Touch controllers; the other controllers do the
+same with their own buttons.
+
+| Control | Action |
+| --- | --- |
+| **A** (right) | Volume rendering on/off |
+| **B** (right) | Masks on/off |
+| **X** (left) | Measurements (markups) on/off |
+| **Y** (left) | Back to the start: the orb in front of you |
+| **Left stick** left/right | The previous/next channel (held: on and on) |
+| **Menu** (left) | The panel on/off |
+| **Trigger** (right) | On the panel: the item under the ray. Elsewhere, held: the mask brush, when on |
+| **Grip** (one hand) | Take the scene and move it |
+| **Grip** (both hands) | Move, turn and zoom the scene |
+
+The controllers are drawn as glass, so they do not hide the data. The right
+controller has a ray: the pointer of the panel.
+
+## The hands
+
+Put the controllers down and the headset tracks your bare hands (Meta Quest,
+and other OpenXR runtimes with hand tracking). The hands are drawn as glass,
+brighter at the edges and fading at the wrist.
+
+| Gesture | Action |
+| --- | --- |
+| **Pinch** (right hand: thumb and index together) | The trigger: the item of the panel under the ray, or the mask brush while held |
+| **Pinch** (left hand) | The panel on/off |
+| **Fist** (one hand) | Take the scene and move it |
+| **Fists** (both hands) | Move, turn and zoom the scene |
+
+The tips of the thumb and index glow as they come together, so you see a
+pinch coming; the hand turns amber while pinching. The buttons that have no
+gesture (A, B, X, Y, the stick) are items of the panel. Turn the gestures
+off with **Hand gestures** in the settings or on the panel (*Session* tab).
+
+## The panel
+
+The panel floats above the left controller (or the left hand). Point at an
+item with the ray of the right hand and pull the trigger (or pinch). It has
+three tabs:
+
+**View**
+: **Volume rendering**, **Masks**, **Measurements** (on/off); the
+  **channel** (‹ and › to step, the eye to show the channel map); the
+  **background**: **Sky** (the Milky Way), **Room** (passthrough) or
+  **None** (black); the **Orb** (on/off).
+
+**Paint**
+: The mask brush: **Off**, **Paint** or **Erase**; the **brush size**
+  (− and +, in pixels of the data); **Undo the last stroke**.
+
+**Session**
+: **Back to the start** (the orb in front of you); **Hand gestures**
+  (on/off); **Leave virtual reality**.
+
+## Painting masks
+
+The mask brush paints the segment selected in the **Mask** tab of the
+inspector, with the settings of its editor (e.g. only where the data are above
+a threshold, or not over other segments).
+
+1. In the **Mask** tab, select (or add) the segment to paint.
+2. In the headset, panel, **Paint** tab: **Paint** (or **Erase**), and a
+   brush size.
+3. Hold the right trigger (or pinch with the right hand) and move the hand
+   through the data: the sphere at the tip of the brush paints the voxels it
+   passes through. The size of the sphere is the size painted.
+
+**Undo the last stroke** undoes it, as *Undo* on the desktop does. The mask
+is the same as on the desktop: save it, or use it in the other modules, as
+any mask.
+
+## Passthrough
+
+With passthrough the headset shows your room around the data, in place of the
+Milky Way: useful to see your desk and keyboard, or to show the data to
+others in the room. Choose it in the settings (**Passthrough**) or in the
+headset (panel, *View* tab, background **Room**). It needs the OpenXR backend
+and a headset with passthrough (e.g. Meta Quest); for Meta Horizon Link on
+Windows, see [above](#meta-quest-meta-horizon-link).
+
+Switching it reconnects the headset: the view goes dark for a moment, then
+comes back where you were. The background row of the panel tells the state:
+*Passthrough*, *Passthrough…* (switching) or *No passthrough* (the runtime
+did not give it: see the setup of your headset).
+
+## Troubleshooting
+
+- **Test the setup** tells what is missing: no OpenXR runtime (start WiVRn,
+  Monado, Meta Horizon Link or SteamVR), no SteamVR, or no answer from the
+  headset (put it on and wake it, check the cable or the Wi-Fi).
+- **WiVRn**: the WiVRn app in the headset and WiVRn on the computer must have
+  the same version. Over USB, `adb devices` must list the headset; if it does
+  not, turn off Quest Link in the headset and allow USB debugging.
+- **No hands**: hand tracking on in the headset (Quest: *Settings > Movement
+  tracking > Hand and body tracking*), **Hand gestures** on in the settings,
+  and the controllers put down.
+- **Choppy images over Wi-Fi**: use a 5 GHz or 6 GHz network with the
+  computer on a cable to the router, or the USB cable.
+- With the extension in 3D Slicer, *Virtual reality is not available*:
+  install SlicerVirtualReality from the Extensions Manager and restart.
