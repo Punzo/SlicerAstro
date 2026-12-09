@@ -86,10 +86,13 @@ FAILURE_TEXTS = {
 }
 
 
-class VRSession(qt.QObject):
+class VRSession:
+    """The session of the headset. A plain Python object, not a QObject:
+    with PythonQt 4.2 a QTimer connected to a method of a Python subclass of
+    QObject crashes the application at exit (PythonQt::cleanup sends an event
+    to the subclass after Python has finished)."""
 
-    def __init__(self, parent=None):
-        qt.QObject.__init__(self, parent)
+    def __init__(self):
         self.scene = VRScene.VRScene()
         self.viewNode = None
         self.bounds = None

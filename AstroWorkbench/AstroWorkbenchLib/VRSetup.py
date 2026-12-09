@@ -270,14 +270,14 @@ def check(name=None):
     return result
 
 
-class SetupTest(qt.QObject):
+class SetupTest:
     """Connects to the headset with the chosen backend, shows a few frames,
     then disconnects; `finished(result)` with the dict of check() plus the
     connection (stage "connected" or "connection"). A session already in the
-    headset is reported as it is, not interrupted."""
+    headset is reported as it is, not interrupted. A plain Python object (see
+    VRSession: no Python subclass of QObject)."""
 
-    def __init__(self, name=None, seconds=3.0, parent=None):
-        qt.QObject.__init__(self, parent)
+    def __init__(self, name=None, seconds=3.0):
         self.name = name or backend()
         self.seconds = seconds
         self.callbacks = []
