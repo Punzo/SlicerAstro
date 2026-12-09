@@ -77,7 +77,7 @@ public:
   /// The hint cards beside the hands in the headset (default true;
   /// AstroWorkbenchLib.VRSetup)
   static bool virtualRealityHints();
-  /// The theme of AstroVR while in the headset (default true;
+  /// Holst's "Venus" while in the headset (default true;
   /// AstroWorkbenchLib.VRSetup and VRMusic)
   static bool virtualRealityMusic();
 

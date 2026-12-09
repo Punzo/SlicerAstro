@@ -198,13 +198,13 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
                d->VRHintsCheckBox);
   d->VRMusicCheckBox = new QCheckBox(Tr("Play music"), this);
   d->VRMusicCheckBox->setObjectName("SettingsVRMusicCheckBox");
-#ifdef Slicer_BUILD_MULTIMEDIA_SUPPORT
-  this->addRow(vr, Tr("Music"), Tr("The theme of AstroVR while in the headset: a soft violin over a harp and "
-                                    "strings."),
+#if defined(Slicer_BUILD_MULTIMEDIA_SUPPORT) && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+  this->addRow(vr, Tr("Music"), Tr("Holst's \"Venus, the Bringer of Peace\" (The Planets) while in the "
+                                    "headset."),
                d->VRMusicCheckBox);
 #else
   d->VRMusicCheckBox->setEnabled(false);
-  this->addRow(vr, Tr("Music"), Tr("Not in this build: 3D Slicer was built without Qt Multimedia."),
+  this->addRow(vr, Tr("Music"), Tr("Not in this build: 3D Slicer was built without Qt 6 Multimedia."),
                d->VRMusicCheckBox);
 #endif
   d->VRPassthroughCheckBox = new QCheckBox(Tr("Show the room"), this);

@@ -366,7 +366,10 @@ class AboutDialog(qt.QDialog):
             "<a href='https://www.eso.org/public/images/eso0932a/'>ESO/S. Brunier</a> (CC BY 4.0, reduced "
             "to 4096 × 2048); the headset is reached with "
             "<a href='https://github.com/KitwareMedical/SlicerVirtualReality'>SlicerVirtualReality</a> "
-            "(Apache 2.0)."))
+            "(Apache 2.0). The music in the headset is Gustav Holst's <i>Venus, the Bringer of Peace</i> "
+            "(The Planets), rendered with MuseScore 4 by "
+            "<a href='https://commons.wikimedia.org/wiki/File:The_Planets,_Op.32_%E2%80%93_Gustav_Holst.ogg'>"
+            "Omega13a</a> (CC BY 4.0; cut from the whole suite, with fades at both ends)."))
         layout.addWidget(overline("Sample data"))
         try:
             import AstroSampleData

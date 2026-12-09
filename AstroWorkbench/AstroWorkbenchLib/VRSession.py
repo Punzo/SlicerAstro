@@ -12,8 +12,8 @@ blend or XR_FB_passthrough). SlicerVirtualReality makes a new connection to
 switch it: the session puts the scene and the panel on the new one, where the
 user was.
 
-Music (VRSetup.music: the settings and the panel): the theme of AstroVR
-while in the headset (VRMusic).
+Music (VRSetup.music: the settings and the panel): Holst's "Venus" while
+in the headset (VRMusic).
 """
 
 import os

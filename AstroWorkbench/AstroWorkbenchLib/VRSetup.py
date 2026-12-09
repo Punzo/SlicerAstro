@@ -73,8 +73,8 @@ def setHints(enabled):
 
 
 def music():
-    """The theme of AstroVR (violin, harp and strings) while in the
-    headset (default on): see VRMusic."""
+    """Holst's "Venus, the Bringer of Peace" while in the headset
+    (default on): see VRMusic."""
     return _flag(SETTINGS_MUSIC, True)
 
 

@@ -135,10 +135,11 @@ class Item:
     buttons on its right (segments: (text, run, isActive[, icon]) each)."""
 
     def __init__(self, key, label, shortcut="", get=None, set=None, run=None, segments=None, icon="",
-                 segmentWidth=None, swatch=None):
+                 segmentWidth=None, swatch=None, detail=None):
         """label: a text, or a function giving it (redrawn when it
-        changes); icon: of the theme of SlicerAstro; segmentWidth: of its
-        buttons (pixels; None: VRControls.SEGMENT_WIDTH, for a symbol);
+        changes); detail: the same, a smaller second line under it;
+        icon: of the theme of SlicerAstro; segmentWidth: of its buttons
+        (pixels; None: VRControls.SEGMENT_WIDTH, for a symbol);
         swatch(): a colour (r, g, b, 0-1) drawn in place of the icon, or
         None."""
         self.key = key
@@ -146,20 +147,29 @@ class Item:
         self.segmentWidth = segmentWidth
         self.icon = icon
         self.labelText = label
+        self.detailText = detail
         self.shortcut = shortcut
         self.get = get
         self.set = set
         self.run = run
         self.segments = segments or []
 
-    @property
-    def label(self):
-        if callable(self.labelText):
+    @staticmethod
+    def text(value):
+        if callable(value):
             try:
-                return str(self.labelText())
+                return str(value())
             except Exception:  # noqa: BLE001 - a node removed meanwhile
                 return ""
-        return self.labelText
+        return value or ""
+
+    @property
+    def label(self):
+        return self.text(self.labelText)
+
+    @property
+    def detail(self):
+        return self.text(self.detailText)
 
     def swatchColor(self):
         try:
@@ -391,9 +401,9 @@ class VRControls:
             Item("hands", "Hand gestures", icon="hand", get=VRSetup.handGestures, set=VRSetup.setHandGestures),
             # the cards beside the hands: what each button or gesture does
             Item("hints", "Hints beside the hands", icon="help", get=VRSetup.hints, set=VRSetup.setHints),
-            # the theme in the headset (VRMusic; none without Qt Multimedia)
-            Item("music", lambda: "Music" if VRMusic.available() else "Music · not in this build",
-                 icon="music", get=VRSetup.music, set=self.setMusic),
+            # the music in the headset (VRMusic; none without Qt Multimedia)
+            Item("music", "Music", icon="music", get=VRSetup.music, set=self.setMusic,
+                 detail=lambda: VRMusic.TITLE if VRMusic.available() else "Not in this build"),
             # stopping inside an event of the headset: after the event
             Item("leave", "Leave virtual reality", icon="headset",
                  run=lambda: qt.QTimer.singleShot(0, session.stop)),
@@ -1031,7 +1041,7 @@ class VRControls:
     def state(self):
         return (self.tab, self.hoveredTab, self.hovered, self.hoveredSegment, self.panelVisible, self.handsActive(),
                 self.touchActive(),
-                tuple((item.state(), item.label, item.segmentStates(), item.swatchColor()) for item in self.items))
+                tuple((item.state(), item.label, item.detail, item.segmentStates(), item.swatchColor()) for item in self.items))
 
     def touchActive(self):
         try:
@@ -1124,7 +1134,22 @@ class VRControls:
                 painter.drawPixmap(labelRect.left(), labelRect.center().y() - ICON_PIXELS // 2 + 1, pixmap)
                 labelRect.setLeft(labelRect.left() + ICON_PIXELS + 12)
             text = qt.QFontMetrics(font).elidedText(item.label, qt.Qt.ElideRight, labelRect.width())
-            painter.drawText(labelRect, qt.Qt.AlignLeft | qt.Qt.AlignVCenter, text)
+            detail = item.detail
+            if detail:
+                # two lines: the label, and under it the detail, smaller
+                center = labelRect.center().y()
+                painter.drawText(qt.QRect(labelRect.left(), center - 32, labelRect.width(), 36),
+                                 qt.Qt.AlignLeft | qt.Qt.AlignBottom, text)
+                detailFont = qt.QFont(font)
+                detailFont.setPixelSize(19)
+                painter.setFont(detailFont)
+                painter.setPen(COLORS["muted"])
+                painter.drawText(qt.QRect(labelRect.left(), center + 4, labelRect.width(), 26),
+                                 qt.Qt.AlignLeft | qt.Qt.AlignTop,
+                                 qt.QFontMetrics(detailFont).elidedText(detail, qt.Qt.ElideRight, labelRect.width()))
+                painter.setFont(font)
+            else:
+                painter.drawText(labelRect, qt.Qt.AlignLeft | qt.Qt.AlignVCenter, text)
             # the buttons of the controllers (not with the hands)
             if item.shortcut and not item.segments and not hands:
                 font.setPixelSize(20)

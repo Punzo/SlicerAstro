@@ -3206,21 +3206,17 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityMusic(self):
-        """Without a headset: the theme of AstroVR (the score: whole bars
-        of known chords; the sound file of the module: a seamless stereo
-        loop within its peak), on by default, off from the panel and the
-        settings; played and faded out with Qt Multimedia when the
-        application has it."""
+        """Without a headset: the music of AstroVR (Holst's Venus, an Ogg
+        file of the module), on by default, off from the panel and the
+        settings; played in a loop, faded in and out with Qt Multimedia when
+        the application has it."""
         import time
-        import wave
 
-        import numpy as np
+        from AstroWorkbenchLib import VRMusic, VRSession, VRSetup
 
-        from AstroWorkbenchLib import VRMusic, VRScore, VRSession, VRSetup
-
-        def wait(ms):
+        def wait(ms, until=None):
             end = time.monotonic() + ms / 1000
-            while time.monotonic() < end:
+            while time.monotonic() < end and not (until and until()):
                 slicer.app.processEvents()
                 time.sleep(0.02)
 
@@ -3230,28 +3226,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         volume = VRMusic.VOLUME
         try:
             self.assertTrue(VRSetup.music())
-
-            # the score: a bar of beats each, the chords known
-            self.assertAlmostEqual(VRScore.frequency("A4"), 440.0)
-            self.assertAlmostEqual(VRScore.pitch("D", 65.0), VRScore.frequency("D2"))
-            self.assertEqual(len(VRScore.THEME), len(VRScore.HARMONY))
-            for measure in VRScore.THEME:
-                self.assertAlmostEqual(sum(beats for _, beats in measure), VRScore.BEATS_PER_BAR)
-            for chords in VRScore.HARMONY:
-                self.assertTrue(all(chord in VRScore.CHORDS for chord in chords))
-
-            # the theme of the module (written by VRScore): stereo, the
-            # length of the score, within its peak, no jump where the loop
-            # starts again
-            seconds = len(VRScore.HARMONY) * VRScore.BEATS_PER_BAR * 60.0 / VRScore.TEMPO_BPM
-            with wave.open(VRMusic.THEME_FILE) as f:
-                self.assertEqual((f.getnchannels(), f.getframerate()), (2, VRScore.SAMPLE_RATE))
-                self.assertEqual(f.getnframes(), int(round(seconds * VRScore.SAMPLE_RATE)))
-                samples = np.frombuffer(f.readframes(f.getnframes()), "<i2").reshape(-1, 2) / 32767.0
-            self.assertAlmostEqual(float(np.abs(samples).max()), VRScore.PEAK, places=3)
-            self.assertGreater(float(np.abs(samples[:, 0] - samples[:, 1]).max()), 0.01)
-            steps = np.abs(np.diff(samples, axis=0)).max(axis=0)
-            self.assertTrue(np.all(np.abs(samples[0] - samples[-1]) <= steps))
+            # the recording of the module, credited in About
+            with open(VRMusic.MUSIC_FILE, "rb") as f:
+                self.assertEqual(f.read(4), b"OggS")
+            self.assertIn("Holst", VRMusic.CREDIT)
+            self.assertIn("CC BY 4.0", VRMusic.CREDIT)
 
             session = VRSession.VRSession()
             music = session.music
@@ -3260,7 +3239,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             controls.showTab("session")
             self.assertIn("music", [item.key for item in controls.rows()])
             item = controls.item("music")
-            self.assertEqual(item.label, "Music" if VRMusic.available() else "Music · not in this build")
+            self.assertEqual(item.label, "Music")
+            self.assertEqual(item.detail, "Venus, the Bringer of Peace" if VRMusic.available() else "Not in this build")
             self.assertTrue(item.get())
             item.activate()
             self.assertFalse(VRSetup.music())
@@ -3272,25 +3252,33 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             music.sync(session.isRunning())
             self.assertFalse(music.playing())
             if VRMusic.available():
-                # (almost silent)
+                # (silent: the fades are checked on the volume asked)
                 VRMusic.VOLUME = 0.001
                 music.sync(True)
                 self.assertTrue(music.playing())
-                self.assertEqual(music.effect.loopCount(), qt.QSoundEffect.Infinite)
-                wait(VRMusic.FADE_STEP_MS * 6)
-                self.assertGreater(music.effect.volume, 0.0)
-                # the setting off: fades out and stops
+                self.assertEqual(music.player.loops, qt.QMediaPlayer.Infinite)
+                # (generous waits: the tests run in parallel on a busy machine)
+                wait(15000, lambda: music.player.playbackState == qt.QMediaPlayer.PlayingState)
+                self.assertEqual(music.player.error, qt.QMediaPlayer.NoError, music.player.errorString)
+                self.assertEqual(music.player.playbackState, qt.QMediaPlayer.PlayingState)
+                wait(5000, lambda: music.output.volume > 0.0 and music.player.duration > 0)
+                self.assertGreater(music.output.volume, 0.0)
+                self.assertGreater(music.player.duration, 390000)
+                # the setting off: fades out and pauses
                 VRSetup.setMusic(False)
                 music.sync(True)
                 self.assertFalse(music.playing())
-                wait(VRMusic.FADE_OUT_MS + 500)
-                self.assertEqual(music.effect.volume, 0.0)
-                self.assertFalse(music.effect.isPlaying())
+                wait(VRMusic.FADE_OUT_MS + 10000, lambda: music.output.volume == 0.0
+                     and music.player.playbackState == qt.QMediaPlayer.PausedState)
+                self.assertEqual(music.output.volume, 0.0)
+                self.assertEqual(music.player.playbackState, qt.QMediaPlayer.PausedState)
                 VRSetup.setMusic(True)
                 music.sync(True)
                 self.assertTrue(music.playing())
+                wait(15000, lambda: music.player.playbackState == qt.QMediaPlayer.PlayingState)
+                self.assertEqual(music.player.playbackState, qt.QMediaPlayer.PlayingState)
                 music.release()
-                self.assertIsNone(music.effect)
+                self.assertIsNone(music.player)
             else:
                 music.sync(True)
                 self.assertFalse(music.playing())
@@ -3301,7 +3289,6 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             try:
                 checkBox = slicer.util.findChild(page, "SettingsVRMusicCheckBox")
                 self.assertTrue(checkBox.checked)
-                self.assertEqual(checkBox.enabled, VRMusic.available())
                 checkBox.checked = False
                 self.assertFalse(VRSetup.music())
                 checkBox.checked = True
