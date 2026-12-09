@@ -143,7 +143,7 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroReprojectParametersNode : public vtkMRML
     SpectralLinear,
     SpectralCubic,
     SpectralOverlap,       ///< channel overlap (flux conserving)
-    SpectralAuto           ///< overlap for wider output channels, cubic otherwise
+    SpectralAuto           ///< overlap for wider output channels, linear otherwise
   };
 
   /// Channels matched by frequency or by velocity (each input with its rest
@@ -211,7 +211,7 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroReprojectParametersNode : public vtkMRML
   vtkSetStdStringFromCharMacro(SaultVolumeNodeID);
   vtkGetCharFromStdStringMacro(SaultVolumeNodeID);
 
-  /// Manual grid: celestial frame (ICRS, FK5, FK4, GALACTIC, SUPERGALACTIC)
+  /// Manual grid: celestial frame (ICRS, FK5, FK4, GALACTIC, SUPERGALACTIC, ECLIPTIC)
   vtkSetStdStringFromCharMacro(CelestialFrame);
   vtkGetCharFromStdStringMacro(CelestialFrame);
 

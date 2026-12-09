@@ -91,8 +91,10 @@ try:
                                           for beam in case["beams"]] if found else []})
     json.dump(results, open(os.path.join(WORK, "beams_slicerastro.json"), "w"))
     print("SlicerAstro outputs written to", WORK)
+    status = 0
 except Exception:
     traceback.print_exc()
     print("FAILED")
+    status = 1
 sys.stdout.flush()
-slicer.util.exit(0)
+slicer.util.exit(status)

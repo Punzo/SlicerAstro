@@ -81,7 +81,19 @@ void FromBeam(const Beam& beam, double result[3])
 }
 
 //----------------------------------------------------------------------------
-// GaussianDeconvolver::deconvolve (CASA): Wild (1970)
+// Deconvolution of Gaussian beams: Wild, J. P. 1970, Aust. J. Phys. 23, 113
+// (https://ui.adsabs.harvard.edu/abs/1970AuJPh..23..113W), as CASA
+// GaussianDeconvolver::deconvolve. A Gaussian of FWHM (a, b) and position
+// angle theta has the second moments (up to 1 / (8 ln 2))
+//   alpha = a^2 cos^2(theta) + b^2 sin^2(theta)       (north)
+//   beta  = a^2 sin^2(theta) + b^2 cos^2(theta)       (east)
+//   gamma = 2 (b^2 - a^2) sin(theta) cos(theta)       (-2 covariance)
+// which add under convolution. The source is the difference of the
+// moments of the convolved Gaussian and of the beam: with s = alpha + beta,
+// t = sqrt((alpha - beta)^2 + gamma^2), its axes are sqrt((s +- t) / 2) and
+// its position angle atan2(-gamma, alpha - beta) / 2. It exists if
+// alpha >= 0, beta >= 0 and s >= t (positive definite difference); within
+// 10% of the square of the smallest axis it is a point source (CASA).
 int DeconvolveBeams(const Beam& convolved, const Beam& beam, Beam& result)
 {
   const double majorSource = convolved.Major, minorSource = convolved.Minor, thetaSource = convolved.PA;
@@ -145,7 +157,15 @@ bool Deconvolvable(const Beam& large, const Beam& small)
 }
 
 //----------------------------------------------------------------------------
-// CasaImageBeamSet::getCommonBeam (iterative)
+// Common beam: CasaImageBeamSet::getCommonBeam of CASA (imsmooth / ia.commonbeam,
+// https://casadocs.readthedocs.io/en/stable/api/tt/casatasks.analysis.imsmooth.html):
+// the largest beam if every beam deconvolves from it; otherwise, with the
+// largest beam A made circular by a scaling of the axes, the ellipse
+// enclosing A and the beam B that does not deconvolve (major axis of B,
+// minor axis the radius of A), scaled back and grown by 0.1% until both
+// deconvolve, replaces A, and the search is repeated. Not the minimum area
+// ellipse (radio-beam, https://radio-beam.readthedocs.io, solves that
+// problem), but the CASA result.
 bool CommonBeamOf(std::vector<Beam> beams, Beam& result)
 {
   std::vector<Beam> valid;
@@ -254,6 +274,9 @@ void vtkAstroBeams::PrintSelf(ostream& os, vtkIndent indent)
 }
 
 //----------------------------------------------------------------------------
+// Solid angle of a Gaussian beam of FWHM major, minor: the integral of
+// exp(-4 ln 2 (x^2 / major^2 + y^2 / minor^2)) = pi major minor / (4 ln 2)
+// (1.1331 major minor)
 double vtkAstroBeams::Area(double major, double minor)
 {
   return vtkMath::Pi() / (4. * std::log(2.)) * major * minor;
@@ -278,7 +301,8 @@ int vtkAstroBeams::Deconvolve(const double convolved[3], const double beam[3], d
 //----------------------------------------------------------------------------
 void vtkAstroBeams::Convolve(const double beam1[3], const double beam2[3], double result[3])
 {
-  // sum of the covariances: as the deconvolution formula with + signs
+  // the second moments of convolved Gaussians add: as the deconvolution
+  // formula (Wild 1970) with + signs
   const Beam a = ToBeam(beam1), b = ToBeam(beam2);
   const double alpha = std::pow(a.Major * std::cos(a.PA), 2) + std::pow(a.Minor * std::sin(a.PA), 2) +
                        std::pow(b.Major * std::cos(b.PA), 2) + std::pow(b.Minor * std::sin(b.PA), 2);

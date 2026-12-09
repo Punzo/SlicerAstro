@@ -105,19 +105,26 @@ int CelestialFrameOf(const wcsprm* wcs, double& equinox)
 }
 
 //----------------------------------------------------------------------------
+/// Representative time of the observation (MJD, UTC): MJD-AVG (or DATE-AVG,
+/// converted by WCSLIB), else MJD-OBS (DATE-OBS). FITS WCS paper III (Greisen
+/// et al. 2006, sect. 7): MJD-AVG / DATE-AVG give "a representative time for
+/// the whole observation", for the velocities with respect to the
+/// geocentre and the barycentre; DATE-OBS "refers to the beginning of an
+/// observation and hence is not entirely suitable" (the rotation of the
+/// Earth changes the topocentric correction by up to 0.9 km/s in 12 hours).
 double ObservationMJD(const wcsprm* wcs)
 {
   if (!wcs)
     {
     return 0.;
     }
-  if (wcs->mjdobs != UNDEFINED && wcs->mjdobs > 0.)
-    {
-    return wcs->mjdobs;
-    }
   if (wcs->mjdavg != UNDEFINED && wcs->mjdavg > 0.)
     {
     return wcs->mjdavg;
+    }
+  if (wcs->mjdobs != UNDEFINED && wcs->mjdobs > 0.)
+    {
+    return wcs->mjdobs;
     }
   return 0.;
 }
@@ -406,6 +413,12 @@ bool SpectralPixel(wcsprm* wcs, double world, double& pixel)
 } // end of anonymous namespace
 
 //----------------------------------------------------------------------------
+// Spectral value <-> frequency with WCSLIB specx (Greisen et al. 2006, A&A
+// 446, 747, https://doi.org/10.1051/0004-6361:20053818, Table 3):
+// VRAD = c (f0 - f) / f0, VOPT = c (f0 / f - 1), ZOPT = f0 / f - 1,
+// VELO = c (f0^2 - f^2) / (f0^2 + f^2), BETA = VELO / c, WAVE = c / f,
+// AWAV = WAVE / n(WAVE) (air), WAVN = f / c, ENER = h f, AFRQ = 2 pi f.
+// FELO (AIPS optical velocity axes) is VOPT.
 bool vtkAstroReprojector::SpectralValueToFrequency(const char* type, double value, double restFrequency,
                                                    double& frequency)
 {
@@ -487,6 +500,11 @@ wcsprm* vtkAstroReprojector::MakeWCS(const CelestialGrid& celestial, const Spect
     lon = "SLON";
     lat = "SLAT";
     }
+  else if (frame == "ECLIPTIC")
+    {
+    lon = "ELON";
+    lat = "ELAT";
+    }
   std::snprintf(wcs->ctype[0], 72, "%s-%s", lon.c_str(), projection.c_str());
   std::snprintf(wcs->ctype[1], 72, "%s-%s", lat.c_str(), projection.c_str());
   std::strcpy(wcs->cunit[0], "deg");
@@ -499,8 +517,13 @@ wcsprm* vtkAstroReprojector::MakeWCS(const CelestialGrid& celestial, const Spect
   // the longitude increases to the left
   wcs->cdelt[0] = -std::fabs(celestial.PixelSize[0]);
   wcs->cdelt[1] = std::fabs(celestial.PixelSize[1]);
-  // rotation of the axes: PC matrix of CROTA2 (WCS paper II, eq. 189, with
-  // the signed CDELT)
+  // rotation of the axes: the AIPS CROTA2 = rho as the CD matrix of FITS WCS
+  // paper II (Calabretta & Greisen 2002, sect. 6.1): CD1_1 = CDELT1 cos rho,
+  // CD1_2 = -CDELT2 sin rho, CD2_1 = CDELT1 sin rho, CD2_2 = CDELT2 cos rho;
+  // PC_ij = CD_ij / CDELT_i (paper I, eq. 3), with the signed CDELT. Pixel
+  // coordinates: integers at the pixel centres, the first pixel from 0.5 to
+  // 1.5 (paper I, sect. 2.1.4). LONPOLE and LATPOLE: the defaults of paper
+  // II (sect. 2.2), north up at the reference point.
   const double rotation = celestial.Rotation * DEG2RAD;
   wcs->pc[0 * naxis + 0] = std::cos(rotation);
   wcs->pc[0 * naxis + 1] = -std::sin(rotation) * wcs->cdelt[1] / wcs->cdelt[0];
@@ -511,6 +534,13 @@ wcsprm* vtkAstroReprojector::MakeWCS(const CelestialGrid& celestial, const Spect
     {
     std::strcpy(wcs->radesys, frame.c_str());
     wcs->equinox = celestial.Equinox > 0. ? celestial.Equinox : (frame == "FK5" ? 2000. : 1950.);
+    }
+  else if (frame == "ECLIPTIC")
+    {
+    // mean ecliptic and equinox of EQUINOX (paper II, sect. 3.1: RADESYS and
+    // EQUINOX apply to ecliptic coordinates; its Table 6 example: FK5)
+    std::strcpy(wcs->radesys, "FK5");
+    wcs->equinox = celestial.Equinox > 0. ? celestial.Equinox : 2000.;
     }
   else if (frame == "ICRS")
     {
@@ -585,6 +615,7 @@ bool vtkAstroReprojector::GetCelestialGrid(const wcsprm* wcs, const int dimensio
   const int frame = CelestialFrameOf(wcs, equinox);
   grid.Frame = frame == vtkAstroFrames::Galactic ? "GALACTIC" :
                frame == vtkAstroFrames::Supergalactic ? "SUPERGALACTIC" :
+               frame == vtkAstroFrames::Ecliptic ? "ECLIPTIC" :
                frame == vtkAstroFrames::FK5 ? "FK5" :
                frame == vtkAstroFrames::FK4 ? "FK4" :
                frame == vtkAstroFrames::FK4NoETerms ? "FK4-NO-E" : "ICRS";
@@ -593,6 +624,8 @@ bool vtkAstroReprojector::GetCelestialGrid(const wcsprm* wcs, const int dimensio
   grid.Projection = ctype.size() >= 8 ? UpperCase(ctype.substr(5, 3)) : "SIN";
   if (grid.Projection == "NCP")
     {
+    // NCP is SIN with PV2_1 = 0, PV2_2 = cot(delta0) (paper II, sect.
+    // 6.1.2): a new grid uses the orthographic SIN
     grid.Projection = "SIN";
     }
   grid.Size[0] = dimensions[0];
@@ -623,7 +656,8 @@ bool vtkAstroReprojector::GetCelestialGrid(const wcsprm* wcs, const int dimensio
   const double yEast = dy * cosLat, yNorth = world[9] - world[7];
   grid.PixelSize[0] = std::sqrt(xEast * xEast + xNorth * xNorth);
   grid.PixelSize[1] = std::sqrt(yEast * yEast + yNorth * yNorth);
-  // rotation (CROTA2): the +y axis is at -CROTA2 from north through east
+  // rotation (CROTA2, the inverse of the CD matrix above): the +y axis is at
+  // -CROTA2 from north through east
   grid.Rotation = -std::atan2(yEast, yNorth) / DEG2RAD;
   if (std::fabs(grid.Rotation) < 1.e-10)
     {
@@ -665,8 +699,12 @@ bool vtkAstroReprojector::GetSpectralGrid(const wcsprm* wcs, int channels, Spect
 namespace
 {
 //----------------------------------------------------------------------------
-// Bessel function J1 (Abramowitz & Stegun 9.4.4 and 9.4.6, |error| < 1e-7):
-// std::cyl_bessel_j is not available on every platform (libc++)
+// Bessel function J1: the polynomial approximations of Abramowitz & Stegun,
+// Handbook of Mathematical Functions (1964), 9.4.4 (|x| <= 3, x^-1 J1(x) in
+// (x/3)^2, |error| < 1.3e-8) and 9.4.6 (x >= 3, J1 = x^-1/2 f1 cos(theta1)
+// in 3/x, |error| < 4e-8 for f1, 9e-8 for theta1),
+// https://personal.math.ubc.ca/~cbm/aands/page_370.htm. std::cyl_bessel_j is
+// not available on every platform (libc++).
 double BesselJ1(double x)
 {
   const double ax = std::fabs(x);
@@ -695,9 +733,15 @@ double AngularDistanceRadians(double lon1, double lat1, double lon2, double lat2
 }
 
 //----------------------------------------------------------------------------
-// Catmull-Rom (Keys a = -0.5) weights of the offsets -1, 0, 1, 2: the
-// bicubic interpolation of casacore (Interpolate2D cubic, central
-// differences for the derivatives)
+// Cubic convolution weights of the offsets -1, 0, 1, 2 at the fractional
+// position t (Keys 1981, IEEE Trans. ASSP 29, 1153,
+// https://doi.org/10.1109/TASSP.1981.1163711): the kernel
+//   W(s) = (a+2)|s|^3 - (a+3)|s|^2 + 1        (|s| <= 1)
+//   W(s) = a|s|^3 - 5a|s|^2 + 8a|s| - 4a      (1 < |s| < 2)
+// with a = -1/2 (Catmull-Rom spline), the only value for which the
+// interpolation is third order (exact for quadratics). The bicubic
+// interpolation of casacore (Interpolate2D cubic, central differences for
+// the derivatives) is the same kernel.
 void CubicWeights(double t, double w[4])
 {
   const double t2 = t * t, t3 = t2 * t;
@@ -707,6 +751,8 @@ void CubicWeights(double t, double w[4])
   w[3] = 0.5 * (t3 - t2);
 }
 
+// normalized sinc: sin(pi x) / (pi x); Lanczos-3 kernel sinc(x) sinc(x / 3)
+// (Duchon 1979, https://doi.org/10.1175/1520-0450(1979)018%3C1016:LFIOAT%3E2.0.CO;2)
 double Sinc(double x)
 {
   if (x == 0.)
@@ -848,7 +894,9 @@ bool ReferenceDirectionICRS(const wcsprm* wcs, double direction[2])
 
 //----------------------------------------------------------------------------
 /// Frequency in the spectral frame of to of a frequency measured in the
-/// frame of from, in the direction (ICRS) of the source. Unknown frames
+/// frame of from (relativistic Doppler factors of the velocities of the
+/// frames, vtkAstroFrames::ConvertFrequency, as casacore MFrequency::Convert).
+/// In the direction (ICRS) of the source. Unknown frames
 /// (no SPECSYS): no conversion (noted in sameFrame = false).
 bool ConvertSpectralFrame(double frequency, const wcsprm* from, const wcsprm* to, const double direction[2],
                           double& result, std::string& warning)
@@ -873,7 +921,7 @@ bool ConvertSpectralFrame(double frequency, const wcsprm* from, const wcsprm* to
       !vtkAstroFrames::ConvertFrequency(barycentric, vtkAstroFrames::Barycentric, toFrame, direction[0],
                                         direction[1], ObservationMJD(to), to->obsgeo, result))
     {
-    warning = "topocentric or geocentric spectral frame without the date (MJD-OBS) or the position "
+    warning = "topocentric or geocentric spectral frame without the date (MJD-AVG or MJD-OBS) or the position "
               "(OBSGEO) of the observation";
     return false;
     }
@@ -1013,6 +1061,11 @@ bool MakeSpectralWeights(const wcsprm* outputWCS, int outputChannels, const wcsp
     ChannelWeights& channelWeights = weights[channel];
     if (channelMethod == vtkAstroReprojector::SpectralOverlap)
       {
+      // fraction of each input channel [k - 1/2, k + 1/2] in the output
+      // channel [low, high] (input channel units), normalized by the
+      // covered width: the mean of the input channels, flux conserving
+      // (as SpectRes, Carnall 2017, https://arxiv.org/abs/1705.05165); blank
+      // if less than half of the channel is covered
       overlapChannels[channel] = 1;
       const double width = high - low;
       double covered = 0.;
@@ -1099,7 +1152,10 @@ bool ContainsCaseInsensitive(const std::string& text, const char* part)
 
 //----------------------------------------------------------------------------
 /// Sky offsets -> pixel offsets at the reference pixel of a WCS: M (2x2,
-/// pixels per degree; columns: east, north), pixel solid angle (deg^2)
+/// pixels per degree; columns: east, north), pixel solid angle (deg^2) =
+/// 1 / |det M| (finite differences of the WCS, one half pixel: the
+/// projection and the rotation included). A sky covariance C (deg^2, east
+/// and north) is M C M^T in pixels.
 bool PixelJacobian(const wcsprm* wcs, double M[2][2], double& pixelArea)
 {
   WCSCopy copy(wcs);
@@ -1216,14 +1272,34 @@ void FFT2D(std::vector<vtkFFT::ComplexNumber>& values, std::size_t px, std::size
 }
 
 //----------------------------------------------------------------------------
+/// Covariance (deg^2; east, north) of a Gaussian of FWHM (major, minor) and
+/// position angle (degrees, from north through east)
+void SkyCovariance(const double beam[3], double sky[2][2])
+{
+  const double fwhmToSigma = 1. / (2. * std::sqrt(2. * std::log(2.)));
+  const double sMajor = beam[0] * fwhmToSigma, sMinor = beam[1] * fwhmToSigma, pa = beam[2] * DEG2RAD;
+  const double major[2] = {std::sin(pa), std::cos(pa)}, minor[2] = {std::cos(pa), -std::sin(pa)};
+  for (int r = 0; r < 2; r++)
+    {
+    for (int c = 0; c < 2; c++)
+      {
+      sky[r][c] = sMajor * sMajor * major[r] * major[c] + sMinor * sMinor * minor[r] * minor[c];
+      }
+    }
+}
+
+//----------------------------------------------------------------------------
 /// Convolve an input to a target beam (CASA Image2DConvolver targetres):
-/// a new float image, or the input if no convolution is needed
+/// a new float image, or the input if no convolution is needed.
+/// noiseFactor: the rms noise of the result over the rms noise of the input
+/// (see the noise model below; 1 without convolution).
 bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target[3],
                     vtkSmartPointer<vtkImageData>& result, std::string& bunit, std::string& error,
-                    const std::atomic<bool>* cancel)
+                    const std::atomic<bool>* cancel, double& noiseFactor)
 {
   result = input.Data;
   bunit = input.BUnit;
+  noiseFactor = 1.;
   const bool perPixel = ContainsCaseInsensitive(input.BUnit, "/PIXEL");
   const bool perBeam = ContainsCaseInsensitive(input.BUnit, "/BEAM");
   double kernel[3] = {0., 0., 0.};
@@ -1266,17 +1342,8 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
     return false;
     }
   // covariance of the kernel on the sky (east, north; deg^2), in pixels
-  const double fwhmToSigma = 1. / (2. * std::sqrt(2. * std::log(2.)));
-  const double sMajor = kernel[0] * fwhmToSigma, sMinor = kernel[1] * fwhmToSigma, pa = kernel[2] * DEG2RAD;
-  const double major[2] = {std::sin(pa), std::cos(pa)}, minor[2] = {std::cos(pa), -std::sin(pa)};
   double sky[2][2];
-  for (int r = 0; r < 2; r++)
-    {
-    for (int c = 0; c < 2; c++)
-      {
-      sky[r][c] = sMajor * sMajor * major[r] * major[c] + sMinor * sMinor * minor[r] * minor[c];
-      }
-    }
+  SkyCovariance(kernel, sky);
   double pix[2][2];
   for (int r = 0; r < 2; r++)
     {
@@ -1300,9 +1367,24 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
     }
   const double inverse[2][2] = {{pix[1][1] / determinant, -pix[0][1] / determinant},
                                 {-pix[1][0] / determinant, pix[0][0] / determinant}};
-  const double largest = 0.5 * (pix[0][0] + pix[1][1]) +
-                         std::sqrt(0.25 * (pix[0][0] - pix[1][1]) * (pix[0][0] - pix[1][1]) + pix[0][1] * pix[0][1]);
-  const int half = std::min(256, static_cast<int>(std::ceil(4. * std::sqrt(largest))));
+  const double spread = std::sqrt(0.25 * (pix[0][0] - pix[1][1]) * (pix[0][0] - pix[1][1]) + pix[0][1] * pix[0][1]);
+  const double largest = 0.5 * (pix[0][0] + pix[1][1]) + spread;
+  const double smallest = 0.5 * (pix[0][0] + pix[1][1]) - spread;
+  // A kernel narrower than about a pixel (sigma < 1 pixel along its minor
+  // axis, frequent for the common beam of similar beams) is not represented
+  // by its samples at the pixel centres: the samples of a sub-pixel Gaussian
+  // rotated with respect to the pixel axes keep only the pixels on its major
+  // axis, the convolved beam is narrower than the target (the peaks of point
+  // sources too high: 4-7% for the common beam of 43" x 43" and 58" x 29"
+  // beams on 7.2" pixels). For well sampled data (band limited, a few
+  // pixels per beam) the convolution with a Gaussian of covariance S (pixels)
+  // is exact in the Fourier domain with its analytic transform
+  //   K(u) = 2 pi sqrt(det S) exp(-2 pi^2 u^T S u)   (u: cycles per pixel)
+  // (e.g. Bracewell, The Fourier Transform and its Applications, ch. 6):
+  // used for these kernels. The samples of the Gaussian are exact to
+  // exp(-2 pi^2 sigma^2) < 3e-9 (Poisson summation) for sigma >= 1 pixel.
+  const bool analytic = smallest < 1.;
+  const int half = std::min(256, std::max(analytic ? 8 : 0, static_cast<int>(std::ceil(4. * std::sqrt(largest)))));
   const int size = 2 * half + 1;
   std::vector<double> weights(static_cast<std::size_t>(size) * size);
   double volume = 0.;
@@ -1316,11 +1398,20 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
       volume += w;
       }
     }
-  // scale factor: Jy/beam keeps the peak of point sources (CASA: pixel area /
-  // kernel area * target area / input area; the sum of the sampled kernel is
-  // used for kernel area / pixel area, which is also right for kernels
-  // smaller than a pixel, e.g. a target beam close to the beam of the data),
-  // Jy/pixel: unit peak kernel (Jy/beam result), other units: unit volume
+  if (analytic)
+    {
+    // integral of the unit peak Gaussian (pixels): the sum of its samples
+    // for a well sampled kernel
+    volume = 2. * vtkMath::Pi() * std::sqrt(determinant);
+    }
+  // Scale factor. Jy/beam: the peak of a point source is its flux at any
+  // resolution, so the unit-sum convolution (which keeps the integral,
+  // sum(I) * pixel area = S * Omega_beam) is multiplied by
+  // Omega_target / Omega_input, Omega = pi / (4 ln 2) * major * minor (CASA
+  // Image2DConvolver: pixel area / kernel area * target area / input area;
+  // volume is the kernel area in pixels). Jy/pixel: a unit peak kernel (the
+  // target beam itself) gives Jy/beam. Other units (K, surface brightness):
+  // a unit-sum kernel keeps the brightness of extended emission.
   double scale = 1. / volume;
   if (perPixel)
     {
@@ -1330,6 +1421,65 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
     {
     scale = vtkAstroBeams::Area(target[0], target[1]) / vtkAstroBeams::Area(input.Beam[0], input.Beam[1]) / volume;
     }
+
+  // Noise of the result. The result is s (K * I), K the kernel of unit
+  // integral and covariance S, s = scale * volume (Omega_target / Omega_input
+  // for Jy/beam, 1 for K, the kernel area for Jy/pixel). For a stationary
+  // noise of variance sigma^2 and autocorrelation rho, the variance of K * n
+  // is sigma^2 integral (K * K)(u) rho(u) du, with K * K a Gaussian of
+  // covariance 2 S (unit integral):
+  // - data with a beam B (radio images: the noise is correlated as the
+  //   beam, rho(u) = exp(-u^T B^-1 u / 2), approximating the dirty beam by
+  //   the clean beam; e.g. Condon 1997, PASP 109, 166,
+  //   https://doi.org/10.1086/133871, for the noise correlated over the beam):
+  //     sigma' / sigma = s (det B / det(B + 2 S))^(1/4)
+  //   (determinants in any linear coordinates, e.g. deg^2 on the sky); for
+  //   Jy/beam data, B + S = T (the target beam) and
+  //     sigma' / sigma = (Omega_T / Omega_B) (det B / det(2 T - B))^(1/4),
+  //   e.g. 1.51 for a circular beam smoothed to twice its FWHM;
+  // - data without a beam (noise independent from pixel to pixel, e.g.
+  //   Jy/pixel images): sigma' / sigma = s sqrt(sum_i k_i^2), k the samples
+  //   of K (Parseval: the integral of |K(u)|^2 over the band for the
+  //   analytic kernels).
+  {
+  const double s = scale * volume;
+  if (input.Beam[0] > 0. && input.Beam[1] > 0. && !perPixel)
+    {
+    double beamSky[2][2];
+    SkyCovariance(input.Beam, beamSky);
+    const double sum[2][2] = {{beamSky[0][0] + 2. * sky[0][0], beamSky[0][1] + 2. * sky[0][1]},
+                              {beamSky[1][0] + 2. * sky[1][0], beamSky[1][1] + 2. * sky[1][1]}};
+    const double detB = beamSky[0][0] * beamSky[1][1] - beamSky[0][1] * beamSky[1][0];
+    const double detSum = sum[0][0] * sum[1][1] - sum[0][1] * sum[1][0];
+    noiseFactor = s * std::pow(detB / detSum, 0.25);
+    }
+  else if (analytic)
+    {
+    // band integral of exp(-4 pi^2 u^T S u), u in [-1/2, 1/2)^2 (cycles
+    // per pixel), midpoint rule
+    const int n = 128;
+    double band = 0.;
+    for (int b = 0; b < n; b++)
+      {
+      const double v = (b + 0.5) / n - 0.5;
+      for (int a = 0; a < n; a++)
+        {
+        const double u = (a + 0.5) / n - 0.5;
+        band += std::exp(-4. * vtkMath::Pi() * vtkMath::Pi() * (pix[0][0] * u * u + 2. * pix[0][1] * u * v + pix[1][1] * v * v));
+        }
+      }
+    noiseFactor = s * std::sqrt(band / (n * n));
+    }
+  else
+    {
+    double squares = 0.;
+    for (double w : weights)
+      {
+      squares += (w / volume) * (w / volume);
+      }
+    noiseFactor = s * std::sqrt(squares);
+    }
+  }
 
   int dims[3];
   input.Data->GetDimensions(dims);
@@ -1347,8 +1497,8 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
   // kernel is exactly their product), with the FFT for large rotated kernels
   // (the kernel is even: its FFT is real; data and mask are the real and
   // imaginary parts of one complex FFT).
-  const bool separable = std::fabs(pix[0][1]) <= 1.e-12 * std::max(pix[0][0], pix[1][1]);
-  const bool useFFT = !separable && size > 15;
+  const bool separable = !analytic && std::fabs(pix[0][1]) <= 1.e-12 * std::max(pix[0][0], pix[1][1]);
+  const bool useFFT = analytic || (!separable && size > 15);
   std::vector<double> kernelX, kernelY;
   if (separable)
     {
@@ -1383,11 +1533,27 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
         kernel[x + px * y].r = weights[(a + half) + static_cast<std::size_t>(size) * (b + half)];
         }
       }
-    FFT2D(kernel, px, py, py, false);
     kernelFFT.resize(px * py);
-    for (std::size_t index = 0; index < px * py; index++)
+    if (analytic)
       {
-      kernelFFT[index] = kernel[index].r;
+      for (std::size_t y = 0; y < py; y++)
+        {
+        const double v = (y <= py / 2 ? static_cast<double>(y) : static_cast<double>(y) - py) / py;
+        for (std::size_t x = 0; x < px; x++)
+          {
+          const double u = (x <= px / 2 ? static_cast<double>(x) : static_cast<double>(x) - px) / px;
+          const double q = pix[0][0] * u * u + 2. * pix[0][1] * u * v + pix[1][1] * v * v;
+          kernelFFT[x + px * y] = volume * std::exp(-2. * vtkMath::Pi() * vtkMath::Pi() * q);
+          }
+        }
+      }
+    else
+      {
+      FFT2D(kernel, px, py, py, false);
+      for (std::size_t index = 0; index < px * py; index++)
+        {
+        kernelFFT[index] = kernel[index].r;
+        }
       }
     planeFFT.resize(px * py);
     }
@@ -1596,6 +1762,12 @@ bool vtkAstroReprojector::FitCelestialGrid(const std::vector<Input>& inputs, boo
     }
   grid.PixelSize[0] = grid.PixelSize[1] = pixelSize;
 
+  // Union / intersection grid (as reproject find_optimal_celestial_wcs): the
+  // centre is the normalized mean of the unit vectors of points along the
+  // boundaries of the inputs (in the frame of the grid), north up (or the
+  // rotation given), then the extent of the boundaries projected on the
+  // grid gives its size (union: all the boxes, intersection: their common
+  // box); the projection is centred on the data, where it is least distorted.
   // centre: mean direction of the boundaries, in the frame of the grid
   grid.Size[0] = grid.Size[1] = 1;
   grid.Center[0] = grid.Center[1] = 0.;
@@ -1830,7 +2002,8 @@ struct PreparedInput
   vtkSmartPointer<vtkImageData> Data;
   int Dims[3] = {1, 1, 1};
   bool PerPixel = false;
-  double Weight = 1.;
+  /// rms noise of Data (after the convolution; 0: unknown)
+  double Noise = 0.;
   // output pixel -> input pixel (from 0; NaN outside)
   std::vector<double> X, Y;
   // Jy/pixel: output pixel area / input pixel area
@@ -1843,6 +2016,9 @@ struct PreparedInput
   std::vector<double> InputArea;  // exact, Jy/pixel: steradians
   std::vector<ChannelWeights> Spectral;
   std::vector<char> SpectralOverlapChannels;
+  /// noise of each output channel over the noise of an input channel:
+  /// sqrt(sum w_j^2) / sum w_j (independent channels)
+  std::vector<double> SpectralNoise;
   double Pointing[2] = {0., 0.};  // frame of the output
   vtkImageData* PrimaryBeamData = nullptr;
 };
@@ -2035,30 +2211,27 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
       }
     std::string bunit = input.BUnit;
     item.Data = input.Data;
+    double noiseFactor = 1.;
     if (options.TargetBeamEnabled)
       {
       std::string error;
-      if (!ConvolveToBeam(input, options.TargetBeam, item.Data, bunit, error, &cancelled))
+      if (!ConvolveToBeam(input, options.TargetBeam, item.Data, bunit, error, &cancelled, noiseFactor))
         {
         outputs.Error = cancelled ? "cancelled" : error;
         return false;
         }
       }
+    item.Noise = input.Noise > 0. ? input.Noise * noiseFactor : 0.;
     if (p == 0)
       {
       beamUnit = bunit;
       }
     item.Data->GetDimensions(item.Dims);
     item.PerPixel = ContainsCaseInsensitive(bunit, "/PIXEL");
-    item.Weight = 1.;
-    if (options.NoiseWeighting)
+    if (options.NoiseWeighting && !(item.Noise > 0.))
       {
-      if (!(input.Noise > 0.))
-        {
-        outputs.Error = input.Name + ": the noise of the data is needed for noise weighting";
-        return false;
-        }
-      item.Weight = 1. / (input.Noise * input.Noise);
+      outputs.Error = input.Name + ": the noise of the data is needed for noise weighting";
+      return false;
       }
     advance(1.);
     if (cancelled)
@@ -2095,7 +2268,9 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
         }
       }
     }
-    // local ratio of the pixel areas (Jacobian of the map)
+    // local ratio of the pixel areas: |det d(x, y) / d(i, j)| of the map
+    // output pixel -> input pixel (central differences), the number of input
+    // pixels in an output pixel (Jy/pixel: flux = value * ratio)
     item.AreaRatio.assign(planeSize, 1.);
     {
     std::vector<double>& X = item.X;
@@ -2123,7 +2298,13 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
       });
     }
 
-    // area average: supersampled output pixels -> input pixels
+    // Area average: each output pixel is sampled by S x S points (centres of
+    // sub-pixels, mapped to the input); the value is
+    //   I_out = sum_k n_k I_k / sum_k n_k
+    // with n_k / S^2 the fraction of the points in input pixel k (nearest
+    // pixel), and the coverage sum_k n_k / S^2. Flux conserving to the
+    // accuracy of the sampling (S = 2 points per input pixel and axis by
+    // default; the exact overlap below is the limit S -> infinity).
     if (options.Spatial == AreaAverage)
       {
       int S = options.Supersampling;
@@ -2214,6 +2395,13 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
     // exact overlap: spherical quadrilaterals of the pixels (Montage)
     if (options.Spatial == ExactOverlap)
       {
+      // Exact overlap (the algorithm of Montage, mProjectPP / mProject, and
+      // of astropy reproject_exact, ThirdParty/overlap): the pixels are
+      // spherical quadrilaterals (corners joined by great circles); for each
+      // output pixel o and each input pixel k near it, the area of their
+      // intersection a_ok (steradians) gives
+      //   I_out = sum_k a_ok I_k / sum_k a_ok,  coverage = sum_k a_ok / Omega_o,
+      // exact for surface brightness; Jy/pixel: flux = sum_k a_ok F_k / Omega_k.
       const int cnx = nx + 1, cny = ny + 1;
       const int inx = item.Dims[0], iny = item.Dims[1];
       // corners of the output pixels: sky (frame of the output) and input pixels
@@ -2396,6 +2584,25 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
       outputs.Warnings.push_back(input.Name + ": " + warning);
       }
     }
+    // noise of the output channels: a channel is sum_j w_j J_j / sum_j w_j
+    // (interpolation: sum_j w_j = 1; overlap: the mean of the channels), of
+    // variance sigma^2 sum_j w_j^2 / (sum_j w_j)^2 for independent channels
+    // (e.g. 1 / n for the mean of n channels). Hanning-smoothed channels are
+    // correlated: their mean is noisier than this.
+    item.SpectralNoise.assign(nz, 1.);
+    for (int k = 0; k < nz; k++)
+      {
+      double sum = 0., squares = 0.;
+      for (const std::pair<int, double>& weight : item.Spectral[k])
+        {
+        sum += weight.second;
+        squares += weight.second * weight.second;
+        }
+      if (std::fabs(sum) > 0.)
+        {
+        item.SpectralNoise[k] = std::sqrt(squares) / std::fabs(sum);
+        }
+      }
 
     // primary beam: pointing in the frame of the output
     if (usesPrimaryBeam)
@@ -2417,11 +2624,48 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
         }
       else
         {
+        // pointing centre: OBSRA, OBSDEC are equatorial (the RADESYS and
+        // EQUINOX of the header, with their defaults; also for data in
+        // Galactic or ecliptic coordinates): converted to the frame of the
+        // data, then as the data. Without them, the reference position
+        // (CRVAL), which is the pointing centre of the images made by the
+        // imaging tasks but not of cutouts or regridded data (warning).
         double lon = input.Pointing[0], lat = input.Pointing[1];
         if (std::isnan(lon) || std::isnan(lat))
           {
           lon = input.WCS->crval[input.WCS->lng];
           lat = input.WCS->crval[input.WCS->lat];
+          outputs.Warnings.push_back(input.Name + ": no pointing centre (OBSRA, OBSDEC) in the header: the primary "
+                                     "beam is centred on the reference position (CRVAL)");
+          }
+        else
+          {
+          // frame of OBSRA, OBSDEC: given (the RADESYS and EQUINOX of the
+          // header: WCSLIB clears them for Galactic axes), else from the WCS
+          double dataEquinox = 0., pointingEquinox = input.PointingEquinox;
+          const int dataFrame = CelestialFrameOf(input.WCS, dataEquinox);
+          int pointingFrame = input.PointingFrame;
+          if (pointingFrame == vtkAstroFrames::CelestialUnknown)
+            {
+            const double headerEquinox =
+              (input.WCS->equinox == UNDEFINED || !(input.WCS->equinox > 0.)) ? 0. : input.WCS->equinox;
+            pointingFrame =
+              vtkAstroFrames::GetCelestialFrame("RA---TAN", input.WCS->radesys, headerEquinox, pointingEquinox);
+            }
+          if (pointingFrame != dataFrame || pointingEquinox != dataEquinox)
+            {
+            double converted[2];
+            if (dataFrame == vtkAstroFrames::CelestialUnknown ||
+                !vtkAstroFrames::ConvertCelestial(lon, lat, pointingFrame, pointingEquinox, dataFrame, dataEquinox,
+                                                  ObservationMJD(input.WCS), converted))
+              {
+              outputs.Error = input.Name + ": the pointing centre (OBSRA, OBSDEC) could not be converted to the "
+                              "coordinates of the data";
+              return false;
+              }
+            lon = converted[0];
+            lat = converted[1];
+            }
           }
         CelestialConverter toOutput(input.WCS, outputWCS);
         if (!toOutput.Valid || !toOutput.Convert(lon, lat))
@@ -2485,8 +2729,15 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
   float* outSault = outputs.Sault ? static_cast<float*>(outputs.Sault->GetScalarPointer()) : nullptr;
   const float blank = std::numeric_limits<float>::quiet_NaN();
 
-  // exponents of the combinations (CASA linearmosaic, Sault et al. 1996):
-  // numerator weight A^alpha, denominator A^beta, noise of the input A^-gamma
+  // Exponents of the combinations (Sault, Staveley-Smith & Brouw 1996, A&AS
+  // 120, 375, https://doi.org/10.1051/aas:1996287; CASA linearmosaic; Miriad
+  // linmos): the input J_p is A^n I_p (n = 0 corrected, 1 not corrected, 2
+  // multiplied by the beam), the output is
+  //   sum(w A^alpha J_p) / sum(w A^beta),
+  // optimal: A^alpha J_p = A^2 I_p, beta = 2; primary beam weighted:
+  // A^alpha J_p = A I_p, beta = 1; the noise of J_p is sigma A^-gamma
+  // (gamma = 1 - n: the noise of the observation is sigma before the beam
+  // correction).
   int alpha = 0, beta = 0, gamma = 0;
   if (options.Combine == CombineOptimal)
     {
@@ -2541,7 +2792,11 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
           }
         }
       const double frequency = channelFrequencies[k];
-      const double noise2 = item.Source->Noise * item.Source->Noise;
+      // noise of this channel of the input (after the convolution and the
+      // spectral resampling) and its weight
+      const double channelNoise = item.Noise * item.SpectralNoise[k];
+      const double noise2 = channelNoise * channelNoise;
+      const double inputWeight = options.NoiseWeighting ? 1. / noise2 : 1.;
       vtkSMPTools::For(0, ny, [&](vtkIdType first, vtkIdType last)
         {
         for (vtkIdType j = first; j < last; j++)
@@ -2608,6 +2863,9 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
                 const double rho = AngularDistanceRadians(outputWorld[2 * o], outputWorld[2 * o + 1],
                                                           item.Pointing[0], item.Pointing[1]);
                 const double lambda = SPEED_OF_LIGHT / frequency;
+                // Gaussian: FWHM = k lambda / D (k = 1.13: ALMA 12 m antennas);
+                // Airy: (2 J1(x) / x)^2, x = pi D sin(rho) / lambda (uniformly
+                // illuminated aperture, FWHM 1.029 lambda / D)
                 if (options.PrimaryBeam == GaussianPrimaryBeam)
                   {
                   const double fwhm = options.PrimaryBeamFactor * lambda / item.Source->DishDiameter;
@@ -2625,13 +2883,15 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
                 continue;
                 }
               }
-            const double w = item.Weight * covered;
+            const double w = inputWeight * covered;
             const double coefficient = w * Power(A, alpha);
             numerator[o] += coefficient * value;
             denominator[o] += w * Power(A, beta);
             coverage[o] += covered;
             if (outSensitivity)
               {
+              // variance of the numerator: sum(c^2 var(J_p)); the noise of
+              // the inputs is independent (separate pointings)
               variance[o] += coefficient * coefficient * noise2 * Power(A, -2 * gamma);
               }
             }
@@ -2662,8 +2922,11 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
         }
       if (outSault)
         {
-        // Sault, Staveley-Smith & Brouw (1996): flux correct where the
-        // weight is above SaultFraction of its peak, flat noise below
+        // Sault, Staveley-Smith & Brouw (1996, eq. 2), as Miriad linmos
+        // options=taper (scale = min(1, sigma_t sqrt(W))): flux correct where
+        // the weight W is above W_t = SaultFraction of its peak, below it
+        // I sqrt(W / W_t), of noise 1 / sqrt(W_t) (optimal mosaic, noise
+        // weights)
         const double threshold = options.SaultFraction * peak;
         const double factor = threshold > 0. ? std::min(1., std::sqrt(denominator[o] / threshold)) : 1.;
         outSault[offset + o] = good ? static_cast<float>(result * factor) : blank;

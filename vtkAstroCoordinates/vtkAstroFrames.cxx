@@ -40,9 +40,38 @@ const double SPEED_OF_LIGHT = 299792458.0; // m/s
 
 //----------------------------------------------------------------------------
 // Velocities of the Sun relative to the kinematic frames (m/s, J2000
-// equatorial unit vectors): casacore MeasTable (velocityLSRK,
-// velocityLSR, velocityLSRGal, velocityLGROUP, velocityCMB, index 0), the
-// conventions of the FITS WCS paper III.
+// equatorial unit vectors): the values of casacore MeasTable
+// (velocityLSRK, velocityLSR, velocityLSRGal, velocityLGROUP, velocityCMB,
+// index 0 = J2000; measures/Measures/MeasTable.cc,
+// https://github.com/casacore/casacore), so that the conversions agree with
+// CASA. The SPECSYS names are those of the FITS WCS paper III (Greisen et
+// al. 2006, A&A 446, 747, https://doi.org/10.1051/0004-6361:20053818,
+// Table 12, which gives approximate velocities and directions; for LOCALGRP
+// and CMBDIPOL other ones than casacore, see below):
+// - LSRK: standard solar motion, 20 km/s towards (RA, Dec) = (18h, +30 deg)
+//   at B1900, (l, b) ~ (56, 23) deg (Gordon 1976, in Methods of Experimental
+//   Physics 12C; paper III, Table 12);
+// - LSRD (dynamical LSR): (U, V, W) = (9, 12, 7) km/s (Delhaye 1965,
+//   in Galactic Structure), 16.55 km/s towards (l, b) = (53.13, 25.02) deg;
+// - GALACTOC: LSRD plus the Galactic rotation of the LSR, 220 km/s towards
+//   (l, b) = (90, 0) (IAU 1985, Kerr & Lynden-Bell 1986, MNRAS 221, 1023,
+//   https://doi.org/10.1093/mnras/221.4.1023);
+// - LOCALGRP: 308 km/s towards (l, b) = (105, -7) deg (Yahil, Tammann &
+//   Sandage 1977, ApJ 217, 903, https://doi.org/10.1086/155636). Paper III
+//   (Table 12) quotes 300 km/s towards (90, 0) (de Vaucouleurs 1976, the
+//   correction 300 sin l cos b of RC2): 16.5 deg away, differences of the
+//   projected velocity up to 88 km/s. Data labelled LOCALGRP by other
+//   software may use that definition;
+// - CMBDIPOL: 369.5 km/s towards (l, b) = (264.4, 48.4) deg (COBE era).
+//   Paper III (Table 12) quotes 368 km/s towards (263.85, 48.25) (WMAP,
+//   Bennett et al. 2003; differences up to 3 km/s) and advises that "its
+//   use at present should be restricted".
+//   Planck 2018 (Planck Collaboration 2020, A&A 641, A1,
+//   https://doi.org/10.1051/0004-6361/201833880) gives 369.82 +- 0.11 km/s
+//   towards (264.021, 48.253) deg: 0.29 deg away, differences of the
+//   projected velocity below 2 km/s. The casacore value is kept (CASA).
+// The observer of a frame moves at -V relative to the barycentre: its
+// velocity towards a source in direction s is -V . s (FrameSteps).
 const double LSRK_VELOCITY = 20.0e3;
 const double LSRK_DIRECTION[3] = {0.0145021, -0.865863, 0.500071};
 const double LSRD_VELOCITY = 16.552945357246848e3; // sqrt(9^2 + 12^2 + 7^2) km/s
@@ -216,6 +245,18 @@ void FK5J2000ToGalacticMatrix(double matrix[3][3])
 }
 
 //----------------------------------------------------------------------------
+// ICRS -> mean ecliptic and equinox of a Julian equinox: IAU 2006 precession
+// (Fukushima-Williams angles) and mean obliquity (ERFA eraEcm06, as astropy
+// BarycentricMeanEcliptic / GeocentricMeanEcliptic for distant sources):
+// ecliptic = matrix * icrs. The equinox is a Julian epoch in TT.
+void ICRSToEclipticMatrix(double equinox, double matrix[3][3])
+{
+  double date1 = 0., date2 = 0.;
+  eraEpj2jd(equinox, &date1, &date2);
+  eraEcm06(date1, date2, matrix);
+}
+
+//----------------------------------------------------------------------------
 // Galactic -> Supergalactic (de Vaucouleurs: north pole at galactic
 // (47.37, 6.32) degrees, origin at (137.37, 0) degrees)
 void GalacticToSupergalacticMatrix(double matrix[3][3])
@@ -278,6 +319,10 @@ bool ToICRS(double longitude, double latitude, int frame, double equinox, double
       eraTrxp(matrix, fk5J2000, icrs);
       return true;
       }
+    case vtkAstroFrames::Ecliptic:
+      ICRSToEclipticMatrix(equinox, matrix);
+      eraTrxp(matrix, vector, icrs);
+      return true;
     case vtkAstroFrames::Galactic:
     case vtkAstroFrames::Supergalactic:
       {
@@ -344,6 +389,14 @@ bool FromICRS(const double icrs[3], int frame, double equinox, double fk4Epoch, 
       FromVector(vector, result);
       return true;
       }
+    case vtkAstroFrames::Ecliptic:
+      {
+      double ecliptic[3];
+      ICRSToEclipticMatrix(equinox, matrix);
+      eraRxp(matrix, const_cast<double*>(icrs), ecliptic);
+      FromVector(ecliptic, result);
+      return true;
+      }
     case vtkAstroFrames::Galactic:
     case vtkAstroFrames::Supergalactic:
       {
@@ -372,7 +425,11 @@ bool FromICRS(const double icrs[3], int frame, double equinox, double fk4Epoch, 
 
 //----------------------------------------------------------------------------
 // relativistic Doppler factor of an observer moving towards the source at
-// velocity (m/s)
+// velocity v (m/s, along the line of sight): f_observer / f_rest =
+// sqrt((1 + v/c) / (1 - v/c)) (longitudinal Doppler effect). Successive
+// steps multiply, as casacore: the projected velocities are composed along
+// the line of sight, the transverse motions are neglected (time dilation,
+// (v/c)^2 / 2 < 1e-6 of the frequency for these velocities).
 double DopplerFactor(double velocity)
 {
   const double beta = velocity / SPEED_OF_LIGHT;
@@ -491,7 +548,8 @@ int vtkAstroFrames::GetCelestialFrame(const char* longitudeCType, const char* ra
     {
     return vtkAstroFrames::Supergalactic;
     }
-  if (ctype.compare(0, 2, "RA") != 0)
+  const bool ecliptic = ctype.compare(0, 4, "ELON") == 0;
+  if (ctype.compare(0, 2, "RA") != 0 && !ecliptic)
     {
     return vtkAstroFrames::CelestialUnknown;
     }
@@ -500,6 +558,17 @@ int vtkAstroFrames::GetCelestialFrame(const char* longitudeCType, const char* ra
   if (system.empty())
     {
     system = !hasEquinox ? "ICRS" : (equinox < 1984.0 ? "FK4" : "FK5");
+    }
+  if (ecliptic)
+    {
+    // the ecliptic of the equinox (paper II: EQUINOX applies to ecliptic
+    // coordinates too); not the FK4 (Besselian) ecliptic
+    if (system != "ICRS" && system != "FK5")
+      {
+      return vtkAstroFrames::CelestialUnknown;
+      }
+    equinoxOut = hasEquinox ? equinox : 2000.0;
+    return vtkAstroFrames::Ecliptic;
     }
   if (system == "ICRS")
     {
@@ -529,6 +598,7 @@ const char* vtkAstroFrames::GetCelestialFrameName(int frame)
     case vtkAstroFrames::FK4NoETerms: return "FK4-NO-E";
     case vtkAstroFrames::Galactic: return "Galactic";
     case vtkAstroFrames::Supergalactic: return "Supergalactic";
+    case vtkAstroFrames::Ecliptic: return "Ecliptic";
     default: return "unknown";
     }
 }

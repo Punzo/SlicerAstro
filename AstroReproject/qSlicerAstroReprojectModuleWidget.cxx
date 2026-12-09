@@ -687,17 +687,20 @@ void qSlicerAstroReprojectModuleWidgetPrivate::buildGrid(QWidget* parent, QVBoxL
     "use Area average or Exact overlap). 0.5: pixels twice as small (finer sampling, no new information: the "
     "resolution is set by the beam)."));
   this->CelestialFrameComboBox = this->addChoice(sky, skyBlock, Tr("Frame"), "CelestialFrameComboBox",
-    QStringList() << "ICRS" << Tr("FK5 (equatorial)") << Tr("FK4 (equatorial)") << Tr("Galactic") << Tr("Supergalactic"),
-    QStringList() << "ICRS" << "FK5" << "FK4" << "GALACTIC" << "SUPERGALACTIC",
+    QStringList() << "ICRS" << Tr("FK5 (equatorial)") << Tr("FK4 (equatorial)") << Tr("Galactic") << Tr("Supergalactic")
+                  << Tr("Ecliptic"),
+    QStringList() << "ICRS" << "FK5" << "FK4" << "GALACTIC" << "SUPERGALACTIC" << "ECLIPTIC",
     Tr("Celestial coordinate system of the output. The inputs are converted (ERFA, as astropy)."),
     QStringList()
     << Tr("ICRS: the modern equatorial system (RA, Dec), within 0.02\" of FK5 J2000.")
     << Tr("FK5: equatorial RA, Dec at the equinox below (J2000 for most data).")
     << Tr("FK4: equatorial RA, Dec of older data (B1950), with the elliptic aberration terms.")
     << Tr("Galactic longitude and latitude (l, b).")
-    << Tr("Supergalactic longitude and latitude (SGL, SGB)."));
+    << Tr("Supergalactic longitude and latitude (SGL, SGB).")
+    << Tr("Ecliptic longitude and latitude (λ, β): the plane of the Earth's orbit, mean ecliptic and "
+          "equinox below (J2000 for most data); solar system and zodiacal light, some infrared all-sky maps."));
   this->EquinoxField = this->addField(sky, skyBlock, Tr("Equinox"), "EquinoxField", 1800., 2200., 1, QString(),
-    Tr("Equinox of the FK5 (Julian, e.g. 2000) or FK4 (Besselian, e.g. 1950) frame."));
+    Tr("Equinox of the FK5 or ecliptic (Julian, e.g. 2000) or FK4 (Besselian, e.g. 1950) frame."));
   this->ProjectionComboBox = this->addChoice(sky, skyBlock, Tr("Projection"), "ProjectionComboBox",
     QStringList() << Tr("SIN (orthographic)") << Tr("TAN (gnomonic)") << Tr("ARC (zenithal equidistant)")
                   << Tr("ZEA (zenithal equal area)") << Tr("STG (stereographic)") << Tr("CAR (plate carree)")
@@ -798,11 +801,15 @@ void qSlicerAstroReprojectModuleWidgetPrivate::buildGrid(QWidget* parent, QVBoxL
     << Tr("LSRK: kinematic local standard of rest (20 km/s towards RA 18h, Dec +30 deg, B1900); radio "
           "observatories and Galactic data.")
     << Tr("LSRD: dynamical local standard of rest (9, 12, 7 km/s in Galactic coordinates).")
-    << Tr("Topocentric: the observatory (needs DATE-OBS/MJD-OBS and OBSGEO in the headers).")
+    << Tr("Topocentric: the observatory (needs the date, MJD-AVG/DATE-AVG or MJD-OBS/DATE-OBS, and OBSGEO in the headers).")
     << Tr("Geocentric: the centre of the Earth (needs the date of the observation).")
-    << Tr("Galactocentric: the centre of the Galaxy (LSRD + 220 km/s of Galactic rotation).")
-    << Tr("Local Group barycentre (308 km/s).")
-    << Tr("Frame of the cosmic microwave background (dipole, 369.5 km/s)."));
+    << Tr("Galactocentric: the centre of the Galaxy (LSRD + 220 km/s of Galactic rotation towards Galactic "
+          "(l, b) = (90\u00b0, 0\u00b0)).")
+    << Tr("Local Group barycentre: the Sun moves at 308 km/s towards Galactic (l, b) = (105°, -7°), as "
+          "CASA. Data from other software may use 300 km/s towards (90°, 0°) (FITS WCS paper III): up "
+          "to 88 km/s different.")
+    << Tr("Frame of the cosmic microwave background: the Sun moves at 369.5 km/s towards Galactic (l, b) = "
+          "(264.4°, 48.4°), as CASA (Planck 2018: 369.8 km/s, 0.3° away; within 2 km/s)."));
   this->RestFrequencyField = this->addField(spectral, spectralBlock, Tr("Rest frequency"), "RestFrequencyField",
     0., 1.e9, 6, "MHz", Tr("Rest frequency of the line, for velocity axes: HI 1420.405752 MHz, CO(1-0) "
                            "115271.2018 MHz, CO(2-1) 230538.0 MHz, CO(3-2) 345795.99 MHz."));
@@ -972,7 +979,8 @@ void qSlicerAstroReprojectModuleWidgetPrivate::buildMosaic(QWidget* parent, QVBo
     << Tr("Airy pattern of a uniformly illuminated dish of the given diameter.")
     << Tr("Primary beam data (values 0-1) chosen for each input below."));
   this->DishDiameterField = this->addField(grid, content, Tr("Dish diameter"), "DishDiameterField", 0., 1000., 2, "m",
-    Tr("Diameter of the antennas: VLA and WSRT 25 m, ALMA 12 m, ATCA 22 m, MeerKAT 13.5 m."));
+    Tr("Diameter of the antennas: VLA and WSRT 25 m, ALMA 12 m, ATCA 22 m, MeerKAT 13.5 m. The defaults (25 m, "
+       "FWHM 1.13 λ/D of ALMA) are not those of one array: set both for your data."));
   this->PrimaryBeamFactorField = this->addField(grid, content, Tr("FWHM"), "PrimaryBeamFactorField", 0.1, 5., 3,
     QString::fromUtf8("λ/D"), Tr("FWHM of the Gaussian primary beam in units of wavelength / dish diameter (1.13 for "
                                "ALMA, about 1.02-1.2 for other arrays, depending on the illumination)."));
@@ -987,7 +995,9 @@ void qSlicerAstroReprojectModuleWidgetPrivate::buildMosaic(QWidget* parent, QVBo
   this->InputWeights->setObjectName("InputWeights");
   this->InputWeights->setToolTip(Tr(
     "Per input: the noise (data units; auto: the noise estimated by SlicerAstro when the data were loaded) used by "
-    "the noise weights and the sensitivity output, and the primary beam data (with Primary beam = Data)."));
+    "the noise weights and the sensitivity output (scaled for the convolution to the target beam and for the "
+    "channel resampling, e.g. 1/sqrt(2) for channels twice as wide), and the primary beam data (with Primary beam "
+    "= Data)."));
   this->InputWeightsLayout = new QGridLayout(this->InputWeights);
   this->InputWeightsLayout->setContentsMargins(0, 0, 0, 0);
   this->InputWeightsLayout->setHorizontalSpacing(6);
@@ -1002,10 +1012,11 @@ void qSlicerAstroReprojectModuleWidgetPrivate::buildMosaic(QWidget* parent, QVBo
   this->ComputeWeightCheckBox->setToolTip(Tr(
     "Also create a volume with the sum of the weights at each pixel (where and how much the inputs contribute)."));
   this->addRow(grid, QString(), this->ComputeWeightCheckBox);
-  this->ComputeSensitivityCheckBox = new QCheckBox(Tr("Coverage (sensitivity)"), content);
+  this->ComputeSensitivityCheckBox = new QCheckBox(Tr("Sensitivity (expected noise)"), content);
   this->ComputeSensitivityCheckBox->setObjectName("ComputeSensitivityCheckBox");
   this->ComputeSensitivityCheckBox->setToolTip(Tr(
-    "Also create a volume with the expected noise of the result at each pixel (needs the noise of every input)."));
+    "Also create a volume with the expected noise of the result at each pixel (needs the noise of every input; "
+    "the convolution and the channel resampling are included)."));
   this->addRow(grid, QString(), this->ComputeSensitivityCheckBox);
   this->SaultImageCheckBox = new QCheckBox(Tr("Sault-weighted"), content);
   this->SaultImageCheckBox->setObjectName("SaultImageCheckBox");
@@ -1101,7 +1112,11 @@ void qSlicerAstroReprojectModuleWidgetPrivate::connectFields()
   QObject::connect(this->SpectralGridModeComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), q,
     [this, ready](int)
     {
-    if (ready() && this->parametersNode->GetSpectralGridMode() == Parameters::SpectralManual)
+    // the manual channels, and those covering the inputs or their common
+    // range (axis, frame, rest frequency, width), start from the input
+    const int mode = ready() ? this->parametersNode->GetSpectralGridMode() : -1;
+    if (mode == Parameters::SpectralManual || mode == Parameters::SpectralUnion ||
+        mode == Parameters::SpectralIntersection)
       {
       this->logic()->SetManualGridFromInput(this->parametersNode, false, true, false);
       }
@@ -1258,7 +1273,7 @@ void qSlicerAstroReprojectModuleWidgetPrivate::updateVisibility()
     {
     this->setRowVisible(field, manual || fitted);
     }
-  this->setRowVisible(this->EquinoxField, (manual || fitted) && (frame == "FK5" || frame == "FK4"));
+  this->setRowVisible(this->EquinoxField, (manual || fitted) && (frame == "FK5" || frame == "FK4" || frame == "ECLIPTIC"));
   for (QWidget* field : std::vector<QWidget*>{this->CenterLongitudeField, this->CenterLatitudeField,
                                               this->PixelSizeYField, this->SizeXField, this->SizeYField,
                                               this->ManualGridButtons})

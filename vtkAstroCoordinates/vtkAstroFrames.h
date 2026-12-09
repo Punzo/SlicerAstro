@@ -28,7 +28,17 @@
 /// Celestial frames: ICRS, FK5 (any Julian equinox, IAU 1976 precession),
 /// FK4 (any Besselian equinox, Newcomb precession, with or without the
 /// E-terms of aberration), Galactic (IAU 1958, defined from FK5 J2000 as
-/// astropy and the FITS WCS paper II) and Supergalactic (de Vaucouleurs).
+/// astropy and the FITS WCS paper II), Supergalactic (de Vaucouleurs) and
+/// ecliptic (mean ecliptic and equinox of a Julian equinox, IAU 2006
+/// precession and obliquity: ERFA eraEcm06, as astropy BarycentricMeanEcliptic;
+/// FITS ELON/ELAT with RADESYS FK5 or ICRS, FITS WCS paper II, sect. 3.1).
+/// The ecliptic is a rotation of the mean equator of the equinox E about the
+/// direction of the equinox by the mean obliquity eps(E) (eps(J2000) =
+/// 84381.406" = 23.4392794 deg, Capitaine et al. 2003, A&A 412, 567,
+/// https://doi.org/10.1051/0004-6361:20031539):
+///   x_ecl = x_eq, y_ecl = cos(eps) y_eq + sin(eps) z_eq,
+///   z_ecl = -sin(eps) y_eq + cos(eps) z_eq.
+/// Helioecliptic coordinates (HLON, HLAT) are not supported.
 /// ICRS <-> FK5: the FK5 frame tie (ERFA eraFk5hip). The conventions are
 /// those of astropy; casacore differs (Galactic defined from FK4 B1950:
 /// up to ~0.5 arcsec). FK4 <-> FK5 assumes zero proper motion in FK5 at the
@@ -63,7 +73,8 @@ public:
     FK4,
     FK4NoETerms,
     Galactic,
-    Supergalactic
+    Supergalactic,
+    Ecliptic          ///< mean ecliptic and equinox (Julian equinox)
     };
 
   enum SpectralFrame
@@ -80,11 +91,14 @@ public:
     };
 
   /// Celestial frame of a WCS: CTYPE of the longitude (e.g. "RA---SIN",
-  /// "GLON-CAR", "SLON-TAN"), RADESYS (may be empty) and EQUINOX (0: not
-  /// given). Defaults of the FITS standard (WCS paper II): no RADESYS ->
-  /// ICRS if there is no EQUINOX, FK4 if EQUINOX < 1984, FK5 otherwise;
-  /// no EQUINOX -> 2000 for FK5, 1950 for FK4. equinoxOut: the equinox used (Julian for
-  /// FK5, Besselian for FK4; 0 for the other frames).
+  /// "GLON-CAR", "SLON-TAN", "ELON-CAR"), RADESYS (may be empty) and EQUINOX
+  /// (0: not given). Defaults of the FITS standard (WCS paper II, sect.
+  /// 3.1): no RADESYS -> ICRS if there is no EQUINOX, FK4 if EQUINOX < 1984,
+  /// FK5 otherwise; no EQUINOX -> 2000 for FK5, 1950 for FK4. RADESYS and
+  /// EQUINOX apply to ecliptic coordinates too: ecliptic of an FK5 or ICRS
+  /// equinox (default 2000); FK4 ecliptic coordinates are not supported.
+  /// equinoxOut: the equinox used (Julian for FK5 and ecliptic, Besselian
+  /// for FK4; 0 for the other frames).
   static int GetCelestialFrame(const char* longitudeCType, const char* radesys,
                                double equinox, double& equinoxOut);
   static const char* GetCelestialFrameName(int frame);

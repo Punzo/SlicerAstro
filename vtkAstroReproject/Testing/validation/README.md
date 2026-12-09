@@ -19,7 +19,7 @@ python compare.py <Antennae data dir> <work dir> [<Montage bin dir>]
 
 Montage: build it from source (`make`; BSD-3, https://github.com/Caltech-IPAC/Montage).
 
-## Results (2026-11-14)
+## Results (2026-11-14, reproduced identically on 2026-12-10)
 
 astropy 8.0.2, reproject 0.21.0, python-casacore 3.8.1, Montage 2ef5000,
 radio-beam 0.3.10. Columns: voxels compared, voxels valid only in the
@@ -99,6 +99,8 @@ resolution and channels (astropy convolution, numpy)
   pairs of channels; SlicerAstro keeps the pairs with one blank channel
   (coverage 0.5).
 - Not compared with an external tool: the matching of channels by velocity
-  (CASA imregrid with `specAsVelocity`, not in python-casacore) and the
-  primary beam weighted mosaics (CASA linearmosaic): both have analytic tests
-  in `AstroReproject/Testing/Python/AstroReprojectTest.py`.
+  (CASA imregrid with `specAsVelocity`, not in python-casacore), the
+  primary beam weighted mosaics (CASA linearmosaic) and the propagation of
+  the noise (convolution, channel resampling; no external tool computes it):
+  they have analytic and Monte Carlo tests in
+  `AstroReproject/Testing/Python/AstroReprojectTest.py`.

@@ -65,14 +65,14 @@ for tag, source, method in (("R_on_south_nearest", "Antennae_R", "nearest-neighb
 
 print("casacore ImageRegrid (CASA imregrid)")
 from casacore.images import image
-for tag, source, axes, interpolation in (("Rfk5_on_south_nearest", "Antennae_R_FK5", [0, 1], "nearest"),
-                                         ("Rfk5_on_south_bilinear", "Antennae_R_FK5", [0, 1], "linear"),
-                                         ("Rfk5_on_south_bicubic", "Antennae_R_FK5", [0, 1], "cubic"),
-                                         ("Rfk5_on_south_lanczos", "Antennae_R_FK5", [0, 1], "lanczos"),
-                                         ("R_on_south_bilinear", "../Antennae_R", [0, 1], "linear"),
-                                         ("south_vrad_bary_linear", "Antennae_CO_South_3D", [0], "linear"),
-                                         ("south_vrad_bary_nearest", "Antennae_CO_South_3D", [0], "nearest")):
-    path = f"{WORK}/{source}.fits" if not source.startswith("..") else f"{DATA}/{source[3:]}.fits"
+for tag, source, axes, interpolation in (("Rfk5_on_south_nearest", f"{WORK}/Antennae_R_FK5", [0, 1], "nearest"),
+                                         ("Rfk5_on_south_bilinear", f"{WORK}/Antennae_R_FK5", [0, 1], "linear"),
+                                         ("Rfk5_on_south_bicubic", f"{WORK}/Antennae_R_FK5", [0, 1], "cubic"),
+                                         ("Rfk5_on_south_lanczos", f"{WORK}/Antennae_R_FK5", [0, 1], "lanczos"),
+                                         ("R_on_south_bilinear", f"{DATA}/Antennae_R", [0, 1], "linear"),
+                                         ("south_vrad_bary_linear", f"{WORK}/Antennae_CO_South_3D", [0], "linear"),
+                                         ("south_vrad_bary_nearest", f"{WORK}/Antennae_CO_South_3D", [0], "nearest")):
+    path = source + ".fits"
     reference = image(f"{WORK}/{tag}.fits")
     result = image(path).regrid(axes, reference.coordinates(), outshape=list(reference.shape()),
                                 interpolation=interpolation, decimate=0)
@@ -156,4 +156,6 @@ reference[~interior] = np.nan
 smoothed[~interior] = np.nan
 compareArrays("CO South to a 3\" beam (25 px from blanks)", reference, smoothed)
 channels, _ = cube(f"{WORK}/south_chan2.fits")
-compareArrays("CO South channels x2: mean of channel pairs", 0.5 * (data[0:34:2] + data[1:35:2]), channels[:17])
+pairs = data.shape[0] // 2  # output channel k = input channels 2k, 2k + 1 (a last single channel is not compared)
+compareArrays("CO South channels x2: mean of channel pairs", 0.5 * (data[0:2 * pairs:2] + data[1:2 * pairs:2]),
+              channels[:pairs])

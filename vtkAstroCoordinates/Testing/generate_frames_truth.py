@@ -9,8 +9,8 @@ import math
 import astropy
 import erfa
 import astropy.units as u
-from astropy.coordinates import (FK4, FK5, ICRS, LSRD, LSRK, EarthLocation, FK4NoETerms, Galactic,
-                                 SkyCoord, SpectralCoord, Supergalactic)
+from astropy.coordinates import (FK4, FK5, ICRS, LSRD, LSRK, BarycentricMeanEcliptic, EarthLocation, FK4NoETerms,
+                                 Galactic, SkyCoord, SpectralCoord, Supergalactic)
 from astropy.time import Time
 import warnings
 warnings.simplefilter("ignore")
@@ -41,6 +41,17 @@ for lon, lat in POSITIONS:
     ra1975, dec1975 = erfa.c2s(vector)
     values["FK5_J1975"] = (round(math.degrees(float(erfa.anp(ra1975))), 10), round(math.degrees(float(dec1975)), 10))
     print("    %r," % values)
+print("]")
+
+# ecliptic: mean ecliptic and equinox (IAU 2006, as ERFA eraEcm06), J2000 and J2050
+print("ECLIPTIC = [")
+for lon, lat in POSITIONS:
+    source = SkyCoord(lon * u.deg, lat * u.deg, frame=FK5(equinox="J2000"))
+    values = {}
+    for name, equinox in (("J2000", "J2000"), ("J2050", "J2050")):
+        converted = source.transform_to(BarycentricMeanEcliptic(equinox=equinox))
+        values[name] = (round(float(converted.lon.deg), 10), round(float(converted.lat.deg), 10))
+    print("    %r," % (((lon, lat), values),))
 print("]")
 
 # FK4 precession (within FK4, with the E-terms of each equinox)

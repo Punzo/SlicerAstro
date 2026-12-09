@@ -24,6 +24,7 @@
 
 // SlicerAstro includes
 #include <vtkAstroBeams.h>
+#include <vtkAstroFrames.h>
 #include <vtkAstroReprojector.h>
 #include <vtkFITSReader.h>
 
@@ -44,6 +45,9 @@
 
 // WCSLIB includes
 #include <wcslib.h>
+
+// vtksys includes
+#include <vtksys/SystemInformation.hxx>
 
 // STD includes
 #include <algorithm>
@@ -411,9 +415,18 @@ bool MakeInputs(vtkMRMLScene* scene, vtkMRMLAstroReprojectParametersNode* pnode,
       vtkMRMLVolumeNode* beam = vtkMRMLVolumeNode::SafeDownCast(scene->GetNodeByID(beams[index].c_str()));
       input.PrimaryBeam = beam ? beam->GetImageData() : nullptr;
       }
-    // pointing centre: OBSRA/OBSDEC if in the header (the data centre otherwise)
+    // pointing centre: OBSRA/OBSDEC if in the header (the data centre
+    // otherwise), equatorial in the frame of the RADESYS and EQUINOX of the
+    // header (also for Galactic or ecliptic data: WCSLIB clears them for
+    // non-equatorial axes)
     input.Pointing[0] = AttributeDouble(volume, "SlicerAstro.OBSRA", std::numeric_limits<double>::quiet_NaN());
     input.Pointing[1] = AttributeDouble(volume, "SlicerAstro.OBSDEC", std::numeric_limits<double>::quiet_NaN());
+    {
+    const char* radesys = volume->GetAttribute("SlicerAstro.RADESYS");
+    input.PointingFrame = vtkAstroFrames::GetCelestialFrame("RA---TAN", radesys ? radesys : "",
+                                                            AttributeDouble(volume, "SlicerAstro.EQUINOX", 0.),
+                                                            input.PointingEquinox);
+    }
     input.DishDiameter = pnode->GetDishDiameter();
     input.Frequency = AttributeDouble(volume, "SlicerAstro.ObservedFrequency", 0.);
     inputs.push_back(input);
@@ -1176,7 +1189,7 @@ std::string vtkSlicerAstroReprojectLogic::DescribeOutputGrid(vtkMRMLAstroReproje
   text << ", " << celestial.Projection << " " << celestial.Frame;
   if (celestial.Equinox > 0.)
     {
-    text << " " << (celestial.Frame == "FK5" ? "J" : "B") << celestial.Equinox;
+    text << " " << (celestial.Frame == "FK4" || celestial.Frame == "FK4-NO-E" ? "B" : "J") << celestial.Equinox;
     }
   text.precision(6);
   text << ", centre (" << celestial.Center[0] << ", " << celestial.Center[1] << ") deg";
@@ -1357,6 +1370,22 @@ bool vtkSlicerAstroReprojectLogic::StartReproject(vtkMRMLAstroReprojectParameter
   if (!outputWCS)
     {
     this->LastError = error;
+    return false;
+    }
+  // an output larger than the memory (e.g. channels of another line or
+  // width) is refused instead of failing to allocate
+  const double outputBytes = 4. * dims[0] * dims[1] * std::max(1, dims[2]);
+  vtksys::SystemInformation information;
+  information.RunMemoryCheck();
+  const double memoryBytes = static_cast<double>(information.GetTotalPhysicalMemory()) * 1024. * 1024.;
+  if (memoryBytes > 0. && outputBytes > memoryBytes)
+    {
+    std::ostringstream text;
+    text.precision(3);
+    text << "the output grid (" << dims[0] << " x " << dims[1] << " x " << std::max(1, dims[2]) << " voxels, "
+         << outputBytes / (1024. * 1024. * 1024.) << " GB) is larger than the memory ("
+         << memoryBytes / (1024. * 1024. * 1024.) << " GB): check the channels and the pixel size";
+    this->LastError = text.str();
     return false;
     }
 

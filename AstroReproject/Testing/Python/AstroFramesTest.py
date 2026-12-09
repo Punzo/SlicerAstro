@@ -22,6 +22,14 @@ CELESTIAL = [
     {'ICRS': (266.4049920525, -28.9360053584), 'FK5': (266.405, -28.936), 'FK4': (265.6107443935, -28.9166126447), 'FK4_B1900': (264.8173956121, -28.8933802621), 'FK4NoETerms': (265.6108488871, -28.9166179659), 'Galactic': (0.0001488702, 8.70141e-05), 'Supergalactic': (185.786021463, 42.3104475196), 'FK5_J1975': (266.0079449749, -28.9267906391)},
     {'ICRS': (44.9993409234, 89.5000021213), 'FK5': (45.0, 89.5), 'FK4': (28.6946851993, 89.275198025), 'FK4_B1900': (20.2848461088, 89.0212079475), 'FK4NoETerms': (28.692418463, 89.2751076507), 'Galactic': (123.2296751827, 26.7045645757), 'Supergalactic': (26.00683343, 15.4491351551), 'FK5_J1975': (35.3697643883, 89.3933073795)},
 ]
+# ecliptic: astropy 8.0.3 BarycentricMeanEcliptic (from FK5 J2000 positions)
+ECLIPTIC = [
+    ((10.68458, 41.26917), {'J2000': (27.8492628089, 33.3490254442), 'J2050': (28.5441855668, 33.3525883434)}),
+    ((359.9, -30.0), {'J2000': (346.9787774919, -27.2671455734), 'J2050': (347.6806305602, -27.2680281267)}),
+    ((150.0, 60.0), {'J2000': (127.0370102814, 44.0366752362), 'J2050': (127.7397765143, 44.0415026612)}),
+    ((266.405, -28.936), {'J2000': (266.8395187541, -5.5361556329), 'J2050': (267.5380624737, -5.5426766138)}),
+    ((45.0, 89.5), {'J2000': (89.123678273, 66.2046923028), 'J2050': (89.8233268766, 66.2111986315)}),
+]
 FK4_PRECESSION = [
     ((10.68458, 41.26917), (10.0007600837, 40.9952961442)),
     ((359.9, -30.0), (359.2586448171, -30.2783899625)),
@@ -48,7 +56,7 @@ class AstroFramesTest(ScriptedLoadableModule):
         self.parent.dependencies = []
         self.parent.contributors = ["Davide Punzo (Kapteyn Astronomical Institute)"]
         self.parent.helpText = """
-Test of the celestial (ICRS, FK5, FK4, Galactic, Supergalactic) and spectral
+Test of the celestial (ICRS, FK5, FK4, Galactic, Supergalactic, ecliptic) and spectral
 (topocentric, geocentric, barycentric, LSRK, LSRD) reference frames of
 vtkAstroFrames against astropy.
 """
@@ -82,6 +90,7 @@ class AstroFramesTestTest(ScriptedLoadableModuleTest):
         self.test_FramesFromHeaders()
         self.test_Celestial()
         self.test_FK4Precession()
+        self.test_Ecliptic()
         self.test_Spectral()
 
     def test_FramesFromHeaders(self):
@@ -98,7 +107,13 @@ class AstroFramesTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(F.GetCelestialFrame("RA---TAN", "ICRS ", 2000., equinox), F.ICRS)
         self.assertEqual(F.GetCelestialFrame("GLON-CAR", "", 0., equinox), F.Galactic)
         self.assertEqual(F.GetCelestialFrame("SLON-CAR", "", 0., equinox), F.Supergalactic)
-        self.assertEqual(F.GetCelestialFrame("ELON-CAR", "", 0., equinox), F.CelestialUnknown)
+        # ecliptic: RADESYS and EQUINOX apply (FITS WCS paper II, sect. 3.1)
+        self.assertEqual(F.GetCelestialFrame("ELON-CAR", "", 0., equinox), F.Ecliptic)
+        self.assertEqual(float(equinox), 2000.)
+        self.assertEqual(F.GetCelestialFrame("ELON-CAR", "FK5", 2050., equinox), F.Ecliptic)
+        self.assertEqual(float(equinox), 2050.)
+        self.assertEqual(F.GetCelestialFrame("ELON-CAR", "FK4", 1950., equinox), F.CelestialUnknown)
+        self.assertEqual(F.GetCelestialFrame("HLON-CAR", "", 0., equinox), F.CelestialUnknown)
         for name, frame in (("TOPOCENT", F.Topocentric), ("GEOCENTR", F.Geocentric), ("BARYCENT", F.Barycentric),
                             ("HELIOCEN", F.Barycentric), ("LSRK", F.LSRK), ("lsrd", F.LSRD), ("GALACTOC", F.Galactocentric),
                             ("LOCALGRP", F.LocalGroup), ("CMBDIPOL", F.CMB), ("SOURCE", F.SpectralUnknown)):
@@ -132,6 +147,27 @@ class AstroFramesTestTest(ScriptedLoadableModuleTest):
                                                          self.frames.FK4, 1900., 0., result))
             error = separationMilliarcsec(result, b1900)
             self.assertLess(error, 0.5, f"FK4 {b1950}: {error:.3f} mas")
+
+    def test_Ecliptic(self):
+        """FK5 J2000 -> mean ecliptic and equinox of J2000 and J2050, and back,
+        against astropy (BarycentricMeanEcliptic): 0.1 mas; the pole of the
+        ecliptic is at (RA, Dec) = (270, 90 - obliquity), obliquity 84381.406"
+        (IAU 2006)."""
+        F = self.frames
+        for fk5, values in ECLIPTIC:
+            for name, equinox in (("J2000", 2000.), ("J2050", 2050.)):
+                result = [0., 0.]
+                self.assertTrue(F.ConvertCelestial(fk5[0], fk5[1], F.FK5, 2000., F.Ecliptic, equinox, 0., result))
+                error = separationMilliarcsec(result, values[name])
+                self.assertLess(error, 0.1, f"{fk5} -> ecliptic {name}: {error:.3f} mas")
+                back = [0., 0.]
+                self.assertTrue(F.ConvertCelestial(values[name][0], values[name][1], F.Ecliptic, equinox, F.FK5, 2000.,
+                                                   0., back))
+                self.assertLess(separationMilliarcsec(back, fk5), 0.1)
+        pole = [0., 0.]
+        self.assertTrue(F.ConvertCelestial(0., 90., F.Ecliptic, 2000., F.ICRS, 0., 0., pole))
+        self.assertLess(separationMilliarcsec(pole, (270., 90. - 84381.406 / 3600.)), 30.)  # frame bias: 23 mas
+        self.assertEqual(F.GetCelestialFrameName(F.Ecliptic), "Ecliptic")
 
     def test_Spectral(self):
         """Topocentric frequencies to the other frames: 0.1 m/s (velocities of

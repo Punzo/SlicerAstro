@@ -67,6 +67,134 @@ struct wcsprm;
 /// Blank voxels (NaN) are missing data. The computations run with
 /// vtkSMPTools; memory: the output, the spatial maps of the inputs (one plane
 /// each) and a few planes.
+///
+/// \section reproject_math Computations and references
+///
+/// Coordinates. Pixel <-> world with WCSLIB (Calabretta & Greisen 2002,
+/// "Representations of celestial coordinates in FITS", A&A 395, 1077,
+/// https://doi.org/10.1051/0004-6361:20021327; Greisen et al. 2006, paper
+/// III below; https://www.atnf.csiro.au/people/mcalabre/WCS/; the framework:
+/// Greisen & Calabretta 2002, "Representations of world coordinates in
+/// FITS", A&A 395, 1061, https://doi.org/10.1051/0004-6361:20021326, paper
+/// I). Celestial frames (ICRS, FK5, FK4, FK4-NO-E, Galactic, supergalactic,
+/// mean ecliptic of a Julian equinox, IAU 2006 as ERFA eraEcm06; the RADESYS
+/// and EQUINOX defaults of paper II, sect. 3.1) with vtkAstroFrames (ERFA,
+/// https://github.com/liberfa/erfa); the FK4 (Besselian) ecliptic and
+/// helioecliptic axes (HLON, HLAT) are not converted (only to the same axes).
+/// The time of the observation (frame conversions): MJD-AVG, else MJD-OBS
+/// (paper III, sect. 7). An output pixel
+/// is mapped to an input pixel through the sky: no small-angle or
+/// flat-sky approximation.
+///
+/// Spatial interpolation (voxel centres at integer pixels, t = fractional
+/// offset):
+/// - bilinear: exact for f = a + b x + c y + d x y;
+/// - bicubic: separable cubic convolution of Keys (1981), "Cubic convolution
+///   interpolation for digital image processing", IEEE Trans. ASSP 29, 1153,
+///   https://doi.org/10.1109/TASSP.1981.1163711, with a = -1/2
+///   (Catmull-Rom): weights of the offsets -1, 0, 1, 2
+///     (-t^3 + 2t^2 - t)/2, (3t^3 - 5t^2 + 2)/2, (-3t^3 + 4t^2 + t)/2, (t^3 - t^2)/2;
+///   third order: exact for quadratics, error f''' t (1-t)(1-2t)/6 on cubics
+///   (as casacore Interpolate2D cubic);
+/// - Lanczos-3: w(x) = sinc(x) sinc(x/3), |x| < 3 (Duchon 1979, J. Appl.
+///   Meteor. 18, 1016, https://doi.org/10.1175/1520-0450(1979)018%3C1016:LFIOAT%3E2.0.CO;2),
+///   normalized by the sum of the weights (flat images stay flat);
+/// - area average: mean over S x S points of the output pixel (S = 2 per
+///   input pixel by default), the coverage is the fraction of the points on
+///   data;
+/// - exact overlap: area of the spherical polygons (pixel corners joined by
+///   great circles) intersecting each output pixel, the algorithm of
+///   Montage (Berriman et al., http://montage.ipac.caltech.edu) used by
+///   astropy reproject (https://reproject.readthedocs.io): flux conserving
+///   on the sphere.
+/// Surface brightness (Jy/beam, K) is resampled as is; Jy/pixel is
+/// multiplied by the local ratio of the pixel solid angles (the Jacobian of
+/// the pixel map, or the exact areas): the total flux is kept.
+///
+/// Spectral axes (Greisen et al. 2006, "Representations of spectral
+/// coordinates in FITS", A&A 446, 747, https://doi.org/10.1051/0004-6361:20053818,
+/// Table 3; WCSLIB spx): with f0 the rest frequency,
+///   radio velocity      VRAD = c (f0 - f) / f0,
+///   optical velocity    VOPT = c (f0 / f - 1) = c (lambda - lambda0) / lambda0,
+///   relativistic        VELO = c (f0^2 - f^2) / (f0^2 + f^2),
+///   wavelength          WAVE = c / f.
+/// Channels uniform in one quantity and labelled with another use the
+/// non-linear algorithm codes of paper III (e.g. VOPT-V2W: optical velocity
+/// sampled uniformly in VELO).
+/// Spectral frames: the frequency of the observer of frame F is
+/// f_F = f_bary * prod D(v_i), with D(v) = sqrt((1 + v/c) / (1 - v/c)) the
+/// relativistic Doppler factor of an observer moving towards the source at
+/// v_i = -V_i . s (V_i: velocity of the Sun in the frame, s: direction of the
+/// source); see vtkAstroFrames for the velocities and their sources.
+/// Channel weights: nearest, linear, Catmull-Rom (as above), or the overlap
+/// of the channels: w_k = |[l, h] intersect [k - 1/2, k + 1/2]| / covered
+/// (flux-conserving resampling, as Carnall 2017, SpectRes,
+/// https://arxiv.org/abs/1705.05165): the mean of the covered input channels,
+/// the noise of n averaged channels drops by sqrt(n).
+///
+/// Linear mosaics (Sault, Staveley-Smith & Brouw 1996, "An approach to
+/// interferometric mosaicing", A&AS 120, 375, https://doi.org/10.1051/aas:1996287;
+/// CASA linearmosaic, https://casadocs.readthedocs.io/en/stable/api/tt/casatools.linearmosaic.html;
+/// Miriad linmos, https://www.atnf.csiro.au/computing/software/miriad/doc/linmos.html):
+/// for pointings p with primary beam A_p, noise sigma_p, weight
+/// w_p = 1 / sigma_p^2 (noise weighting) or 1, and I_p the primary beam
+/// corrected image (I_p = I_obs / A_p),
+///   optimal (minimum variance):  I = sum(w_p A_p^2 I_p) / sum(w_p A_p^2),
+///   primary beam weighted:       I = sum(w_p A_p I_p) / sum(w_p A_p),
+///   mean:                        I = sum(w_p I_p) / sum(w_p).
+/// The inputs may be corrected (I_p), not corrected (A_p I_p, flat noise) or
+/// multiplied by the beam (A_p^2 I_p): the powers of A_p are adapted so that
+/// the same estimator is computed. The weight image is the denominator.
+/// Noise: the variance of the corrected input is sigma_p^2 / A_p^2, so
+///   sigma(I) = sqrt(sum(c_p^2 sigma_p^2 / A_p^2)) / sum(w_p A_p^beta)
+/// with c_p the coefficient of I_p; for the optimal mosaic with noise
+/// weights sigma(I) = 1 / sqrt(sum(A_p^2 / sigma_p^2)) (the sensitivity
+/// image, Miriad linmos options=sensitivity). sigma_p is the noise of the
+/// input after the steps that change it:
+///   sigma_p = sigma_in f_conv f_spec,
+/// - convolution to the target beam T with the kernel S (unit integral,
+///   flux scale s): f_conv = s (det B / det(B + 2 S))^(1/4) for data with a
+///   beam B (noise correlated as the beam; Condon 1997, PASP 109, 166,
+///   https://doi.org/10.1086/133871), i.e. for Jy/beam
+///   (Omega_T / Omega_B) (det B / det(2 T - B))^(1/4); s sqrt(sum k_i^2)
+///   for data without a beam (independent pixels);
+/// - spectral resampling with the channel weights w_j:
+///   f_spec = sqrt(sum w_j^2) / sum w_j (independent channels: 1 / sqrt(n)
+///   for the mean of n channels).
+/// The spatial resampling keeps the noise (noise correlated over several
+/// output pixels, e.g. radio data with a few pixels per beam).
+/// Sault image (Sault et al. 1996, eq. 2; Miriad linmos options=taper):
+///   I_S = I min(1, sqrt(W / W_t)),  W = sum(w_p A_p^2),
+/// flux correct where W >= W_t and of uniform noise 1 / sqrt(W_t) outside
+/// (for the optimal mosaic with noise weights). Miriad takes
+/// W_t = 1 / max(sigma_p)^2, here W_t = SaultFraction * max(W). (CASA
+/// linearmosaic saultweightimage scales the image by W or W^2 below the
+/// threshold, which is not continuous at the threshold.)
+/// Primary beams, rho = angular distance from the pointing centre (OBSRA,
+/// OBSDEC, equatorial, converted to the frame of the data; else the
+/// reference of the WCS, with a warning), lambda = c / f at the frequency of
+/// each output channel (in the spectral frame of the output: it differs from
+/// the observed frequency by v/c, at most about 1.3e-3 for the CMB frame,
+/// i.e. 0.1% of the beam width):
+///   Gaussian: A = exp(-4 ln 2 rho^2 / FWHM^2), FWHM = k lambda / D
+///     (k = 1.13 by default, the tapered illumination of the ALMA 12 m
+///     antennas, ALMA Technical Handbook, https://almascience.org/documents-and-tools);
+///   Airy (uniformly illuminated circular aperture):
+///     A = (2 J1(x) / x)^2, x = pi D sin(rho) / lambda, FWHM = 1.029 lambda / D,
+///     first null 1.220 lambda / D (Born & Wolf, Principles of Optics, 8.5.2);
+///   or a primary beam volume on the grid of the data.
+/// Pixels where A < PrimaryBeamCutoff are not used. The frequency of an image
+/// without spectral axis: Input::Frequency, else the rest frequency.
+///
+/// Resolution (vtkAstroBeams): Gaussian beams of FWHM (major, minor) and
+/// position angle; area Omega = pi major minor / (4 ln 2). The kernel to
+/// reach a target beam is the deconvolution (Wild 1970, Aust. J. Phys. 23,
+/// 113, https://ui.adsabs.harvard.edu/abs/1970AuJPh..23..113W) of the target by the beam of the data; Jy/beam data are scaled by
+/// Omega_target / Omega_data (point sources keep their peak). Blanks and
+/// edges: normalized convolution (Knutsson & Westin 1993, CVPR,
+/// https://doi.org/10.1109/CVPR.1993.341081), blank where less than half of
+/// the kernel is on data. Kernels narrower than a pixel: the analytic
+/// Fourier transform of the Gaussian.
 class VTK_ASTRO_REPROJECT_EXPORT vtkAstroReprojector
 {
 public:
@@ -126,10 +254,17 @@ public:
     double Beam[3] = {0., 0., 0.}; ///< FWHM major, minor (deg), position angle (deg)
     double Noise = 0.;             ///< rms (data units), <= 0: unknown
     vtkImageData* PrimaryBeam = nullptr;
-    /// pointing centre (degrees, celestial frame of the input); NaN: the
-    /// reference value of the WCS (CRVAL)
+    /// pointing centre (degrees; OBSRA, OBSDEC: equatorial, in the frame of
+    /// the RADESYS and EQUINOX of the WCS, also for Galactic or ecliptic
+    /// data); NaN: the reference value of the WCS (CRVAL)
     double Pointing[2] = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
-    double DishDiameter = 25.;     ///< metres
+    /// frame of Pointing (vtkAstroFrames, e.g. from the RADESYS and EQUINOX
+    /// of the header) and its equinox; CelestialUnknown (-1): the RADESYS
+    /// and EQUINOX of the WCS (cleared by WCSLIB for non-equatorial axes:
+    /// ICRS)
+    int PointingFrame = -1;
+    double PointingEquinox = 0.;
+    double DishDiameter = 25.;     ///< metres (with Options::PrimaryBeamFactor)
     /// observed frequency (Hz) of images without a spectral axis (e.g. the
     /// removed single-channel axis of continuum images); 0: unknown
     double Frequency = 0.;
@@ -178,7 +313,7 @@ public:
                   const std::atomic<bool>* cancel = nullptr);
 
   /// Celestial grid: frame ("ICRS", "FK5", "FK4", "GALACTIC",
-  /// "SUPERGALACTIC"), equinox (FK5/FK4), projection code ("TAN", "SIN",
+  /// "SUPERGALACTIC", "ECLIPTIC"), equinox (FK5/FK4/ECLIPTIC), projection code ("TAN", "SIN",
   /// "ARC", "ZEA", "CAR", "AIT", "SFL", ...), centre (degrees, at the centre
   /// of the image), pixel sizes (degrees, positive: the longitude increases
   /// to the left), rotation (degrees, as the FITS CROTA2: the +y axis is at
