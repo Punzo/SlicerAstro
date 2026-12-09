@@ -19,16 +19,19 @@ IMAGES_WIDTH = {
     "workbench_home": 1600, "workbench_overview": 1600, "workbench_mask": 1600, "workbench_sources": 1600,
     "workbench_measure": 1600, "workbench_moments": 1600, "workbench_profiles": 1600, "workbench_pvslice": 1600,
     "workbench_contours": 1600, "workbench_contours_cube": 1600, "workbench_contours_dss": 1600, "workbench_scenes": 1600, "workbench_light": 1600, "workbench_model": 1600, "workbench_error_log": 1600,
+    "workbench_product_cube": 1600, "workbench_product_map": 1600, "workbench_product_drag": 1600,
+    "workbench_reproject_galactic": 1600, "workbench_reproject_mosaic": 1600,
     "hero_3d": 1200, "hero_mask": 1200, "astrovr_scene": 1200, "astrovr_mask": 1200,
     "workbench_header": None, "workbench_scrubber": None, "workbench_datasets": None,
     "workbench_inspector_display": None, "workbench_model_rings": None, "workbench_about_shortcuts": None, "workbench_vr_button": None,
+    "workbench_cards": None,
     "astrovr_panel_view": 512, "astrovr_panel_paint": 512, "astrovr_panel_measure": 512,
     "astrovr_panel_session": 512,
 }
 
 # crops of full-height panels: cut below their content (the bottom margin as
 # the top one)
-TRIM_BOTTOM = {"workbench_datasets", "workbench_inspector_display"}
+TRIM_BOTTOM = {"workbench_datasets", "workbench_cards", "workbench_inspector_display"}
 
 # the parts of the Workbench, numbered on the overview
 PARTS = ["header", "rail", "datasets", "views", "scrubber", "inspector", "status"]

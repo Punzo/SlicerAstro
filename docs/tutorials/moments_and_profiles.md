@@ -1,4 +1,4 @@
-# 3. Moment maps, spectra and contours
+# 4. Moment maps, spectra and contours
 
 In this tutorial you compute the moment maps of the largest galaxy of
 WEIN069 with its SoFiA mask, the integrated spectrum of the cube, and draw

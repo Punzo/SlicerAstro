@@ -1,4 +1,4 @@
-# 6. WEIN069 in virtual reality
+# 7. WEIN069 in virtual reality
 
 AstroVR shows a 3D view in a virtual reality headset: the cube floats in
 front of you in a crystal ball, under the Milky Way or in your room. You move
@@ -86,3 +86,5 @@ with the right index finger.
 
 The mask painted in the headset is the mask of the Mask tab on the desktop:
 it is there when you take off the headset, ready for the moment maps.
+
+Next: [Reprojection and mosaics](reproject.md).

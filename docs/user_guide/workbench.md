@@ -103,19 +103,35 @@ Each dataset (cube, image or spectrum) has a card:
   **integrated spectrum**;
 - the size, and chips with the channel width, the line (e.g. HI 21 cm) and
   the beam;
-- **active** on the dataset shown in the views. A click on another card
-  shows it in the views, keeping the zoom, the channel and the camera;
-- its **products** below it: masks (with their number of segments),
-  catalogues (with their number of sources), moment maps, smoothed or
-  blanked cubes, PV diagrams, models. A click on a product shows it;
+- **active** on the dataset shown in the views;
+- its **products** below it (on the active card): masks (with their number
+  of segments), catalogues (with their number of sources), moment maps,
+  smoothed or blanked cubes, PV diagrams, reprojected data, models;
 - **HI contours** chips: the contours of another dataset drawn over this one
   (e.g. an HI cube over an optical image), shown or hidden with a click;
 - the **bin**, which removes the dataset, and its products too if you
   choose.
 
 The filter at the top shows the datasets whose name, object or line contains
-the text. **Drag a card onto a view** to show it in that view only (the 3D
-view renders it).
+the text.
+
+### Show data in the views
+
+| Action | Result |
+|---|---|
+| click a card | the dataset becomes active and is shown in all the views; data on the same sky grid keep the zoom, the pan, the channel and the 3D camera |
+| click the active card | the dataset back in every view: the products shown in its place and the data dropped on single views go away |
+| click a cube product (smoothed, blanked, reprojected cube, model) | shown in place of the dataset in all its views (channel map, position-velocity, 3D); the dataset stays active; click again: the dataset back |
+| click a map product (moment map, PV diagram) | shown in one map view (the one already showing a map, otherwise the yellow view, otherwise the red one); click again: the dataset back |
+| click a mask | shown or hidden in the views of its cube |
+| click a catalogue | its sources in the **Sources** tab |
+| drag a card or a product onto a view | shown in that view only: a slice view shows it, the 3D view renders a cube (the camera is kept on the same sky grid), the plot view shows the spectrum of a cube, a mask is shown there too |
+
+A product dropped on a view keeps its dataset active; a cube of another
+dataset makes that dataset active. The **Show** buttons of the result cards
+in the Process panels do the same as a click on the product. The tutorial
+[Datasets, products and views](../tutorials/datasets_and_views.md) goes
+through each case on WEIN069.
 
 ## Views
 
@@ -370,6 +386,75 @@ versions of SlicerAstro and of its libraries (with a button to copy them),
 the folders, the shortcuts and the credits.
 
 ![About SlicerAstro: the shortcuts](../images/workbench_about_shortcuts.webp)
+
+## Shortcuts
+
+The keys act on the active view: click in a view first. On macOS, `Ctrl` is
+`Cmd`. The same list is in **About › Shortcuts**.
+
+| Workbench | |
+|---|---|
+| `Ctrl+Shift+W` | open or close the Workbench (full Slicer) |
+| `Ctrl+Shift+T` | switch between the dark and light theme |
+| `Space` | play or pause the channels |
+| `F1` | About SlicerAstro |
+| `Ctrl+3` | Python console (developer button) |
+| `Ctrl+0` | error log (error log button) |
+| click in a view | make it the active view (the scrubber moves it) |
+
+| Datasets | |
+|---|---|
+| click a card | show the dataset in all the views (zoom, channel and cameras kept) |
+| click the active card | the dataset back in every view |
+| click a product | show it in place of the dataset (a cube: all its views; a map: one map view); click again: the dataset back |
+| click a mask, a catalogue | show or hide the mask; the sources in the Sources tab |
+| drag a card or a product | show it in that view only (3D view: rendered; plot view: its spectrum) |
+
+| Channel scrubber | |
+|---|---|
+| click or drag on the spectrum | go to that channel (the scrubber takes the keys below) |
+| `←` `→`, `↓` `↑` | previous or next channel |
+| `Page Up`, `Page Down` | ten channels forward or back |
+| `Home`, `End` | first or last channel |
+
+| Slice views | |
+|---|---|
+| mouse wheel, `←` `→`, `b` `f` | previous or next channel (slice) |
+| `Ctrl`+wheel, right-drag | zoom |
+| middle-drag, `Shift`+left-drag | pan |
+| `Shift`+move | move the crosshair in all the views |
+| `r` | reset zoom and pan |
+| `[` `]` | previous or next data as background |
+| `t` | show or hide the foreground |
+| double-click | maximize the view or restore the layout |
+
+| Colour-function tool (header) | |
+|---|---|
+| 2D view: left-drag `←` `→` | contrast: narrower or wider window of the 2D colour function |
+| 2D view: left-drag `↑` `↓` | brightness: the window moves along the data values |
+| 3D view: left-drag `←` `→` | move the 3D colour function along the data values |
+| 3D view: left-drag `↑` `↓` | more or less opaque |
+| pointer button | back to navigation (Inspect shows the new values) |
+
+| 3D views | |
+|---|---|
+| left-drag, arrows | rotate |
+| right-drag, `Ctrl`+wheel, `+` `-` | zoom |
+| middle-drag, `Shift`+left-drag | pan |
+| `Home`, `End`, `Page Down` | look from an axis (with `Shift`: the opposite one) |
+| `Insert`, `Keypad 0` | reset the camera |
+| `Ctrl+B` | tilt lock |
+
+| Segment Editor: AstroCloudLasso | |
+|---|---|
+| `n` `m` | lower or raise the minimum threshold |
+| `k` `l` | lower or raise the maximum threshold |
+| `c` | update the last lasso when the threshold range changes, on or off |
+| `x` | fill or erase |
+
+In the headset, AstroVR has its own controls: see
+[the controllers](virtual_reality.md#the-controllers) and
+[the hands](virtual_reality.md#the-hands).
 
 ## Python console
 

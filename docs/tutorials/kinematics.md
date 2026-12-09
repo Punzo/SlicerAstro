@@ -1,4 +1,4 @@
-# 5. Kinematics: PV slices and 3DBarolo
+# 6. Kinematics: PV slices and 3DBarolo
 
 In this tutorial you cut a position-velocity slice through WEIN069 and fit a
 tilted-ring model of its largest galaxy with 3DBarolo (Di Teodoro &

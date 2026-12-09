@@ -73,4 +73,4 @@ Click **Scenes** in the rail, type a name (e.g. "WEIN069 first look") and
 of the views. Open it again later from **Scenes** or from **Recent** on the
 Home page.
 
-Next: [Sources, masks and measurements](sources_and_masks.md).
+Next: [Datasets, products and views](datasets_and_views.md).

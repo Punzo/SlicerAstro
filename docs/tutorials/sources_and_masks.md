@@ -1,4 +1,4 @@
-# 2. Sources, masks and measurements
+# 3. Sources, masks and measurements
 
 SoFiA 2 (Westmeier et al. 2021) found three sources in WEIN069. In this
 tutorial you load its mask and catalogue, look at the sources, edit the mask
@@ -30,8 +30,8 @@ Open the **Mask** tab of the inspector:
   the **Cloud Lasso** of SlicerAstro. The Cloud Lasso draws a lasso around a
   cloud of emission and keeps the voxels within a range of intensities,
   from 3 times the noise by default (`n` `m` lower or raise the minimum,
-  `k` `l` the maximum, `c` applies the last lasso again with the new range,
-  `x` switches between fill and erase);
+  `k` `l` the maximum, `c` turns on or off the update of the last lasso
+  when the range changes, `x` switches between fill and erase);
 - **Export** saves the mask as a FITS mask (one integer per source, like
   SoFiA's).
 

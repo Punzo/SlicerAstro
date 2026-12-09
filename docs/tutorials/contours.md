@@ -1,4 +1,4 @@
-# 4. Contours
+# 5. Contours
 
 In this tutorial you draw contours of a data cube over its own channel maps
 (WEIN069), then the HI of a galaxy over an optical image: the column density

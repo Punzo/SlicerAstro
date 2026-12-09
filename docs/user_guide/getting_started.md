@@ -45,7 +45,10 @@ a tidal tail. The Workbench shows it at once:
   and value under the cursor.
 
 The **Datasets** list on the left shows each dataset with a preview and its
-products (masks, catalogues, moment maps, smoothed cubes). The **inspector**
+products (masks, catalogues, moment maps, smoothed cubes). A click on a card
+shows the dataset in all the views, a click on a product shows it in place
+of the dataset, and a card or a product dragged onto a view is shown in that
+view only ([tutorial](../tutorials/datasets_and_views.md)). The **inspector**
 on the right has tabs for the dataset: **Inspect** (facts, colours,
 contours, 3D), **Mask**, **Sources**, **Measure**, **Process** (the
 analysis steps) and **Model** (3DBarolo).
@@ -66,8 +69,9 @@ analysis steps) and **Model** (3DBarolo).
 | right-drag, `Ctrl`+wheel | zoom |
 | middle-drag, `Shift`+left-drag | pan |
 
-All the shortcuts are in **About › Shortcuts** (`F1`). The
-[AstroWorkbench](workbench.md) page describes each part of the interface.
+All the shortcuts are in **About › Shortcuts** (`F1`) and in
+[Shortcuts](workbench.md#shortcuts). The [AstroWorkbench](workbench.md) page
+describes each part of the interface.
 
 ## A typical analysis of an HI data cube
 
@@ -85,7 +89,8 @@ All the shortcuts are in **About › Shortcuts** (`F1`). The
 7. **Model**: a tilted-ring model of the kinematics with 3DBarolo
    ([tutorial](../tutorials/kinematics.md)).
 8. **Process › Reproject**: overlay the data on images at other wavelengths,
-   or combine several observations.
+   or combine several observations
+   ([tutorial](../tutorials/reproject.md)).
 9. **Scenes**: save the scene with a picture of the views.
 
 Each step is also a module of the **Astronomy** category (see

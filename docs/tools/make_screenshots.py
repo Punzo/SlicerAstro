@@ -93,6 +93,16 @@ def threeDWidget():
     return None
 
 
+def threeDKey():
+    """The key of the 3D view of the layout in the Workbench (3D0 may be
+    the hidden view of the headset)."""
+    layoutManager = slicer.app.layoutManager()
+    for index in range(layoutManager.threeDViewCount):
+        if layoutManager.threeDWidget(index) is threeDWidget():
+            return f"3D{index}"
+    return "3D0"
+
+
 def threeDView(index=0):
     return threeDWidget().threeDView()
 
@@ -733,9 +743,165 @@ def shot_vrpanel():
         controls.paint().save(os.path.join(OUT, f"astrovr_panel_{tab[0]}.png"))
 
 
+def smoothCube(wb, cube):
+    """Process > Smooth with the default filter (intensity-driven gradient):
+    a smoothed copy of the cube, a product of the dataset."""
+    wb.inspector.tabs["Process"].click()
+    wb.inspector.showStep(0)
+    wait(1.0)
+    # the panel of the step in the inspector (the module panel would
+    # arrange the views to compare the input and the output)
+    panel = find("PipelinePanel_AstroSmoothing")
+    parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroSmoothingParametersNode")
+    parameters.SetInputVolumeNodeID(cube.GetID())
+    find("ApplyButton", panel).click()
+    waitJobs()
+    wb.refresh()
+    wait(1.5)
+    for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
+        if node is not cube and node.GetName().startswith(cube.GetName() + "_Filtered"):
+            return node
+    return None
+
+
+def shot_products():
+    """The Datasets drawer: a click on a product (the smoothed cube in all the
+    views of WEIN069, the velocity field in one channel-map view) and
+    products dragged onto single views."""
+    wb = fresh()
+    cube, _ = openDataset(wb, "WEIN069", "WEIN069_MASK")
+    smoothed = smoothCube(wb, cube)
+    moments = computeMoments(wb, cube, theMask(cube))
+    wb.inspector.tabs["Inspect"].click()
+    wb.setViewLayout(2)
+    wait(1.0)
+    wb.onDatasetClicked(cube)
+    wait(1.0)
+    arrange(wb)
+    zoom3D(1.8, azimuth=20, elevation=25)
+    render(3.0)
+    save("workbench_cards", wb.drawer)
+    # the smoothed cube in place of WEIN069 in all its views
+    wb.showProduct(smoothed.GetID())
+    wait(1.0)
+    render(3.0)
+    save("workbench_product_cube")
+    # back (the active card clicked), then the velocity field: one map view
+    wb.onDatasetClicked(cube)
+    wait(1.0)
+    wb.showProduct(moments["FIRSTMOMENTMAP"].GetID())
+    wait(1.0)
+    render(3.0)
+    save("workbench_product_map")
+    # dragged: the smoothed cube onto the 3D view (rendered there only), the
+    # velocity dispersion onto the position-velocity view
+    wb.onDatasetClicked(cube)
+    wait(1.0)
+    wb.setMaskShown(theMask(cube), False)
+    wait(0.5)
+    wb.dropNode(threeDKey(), smoothed.GetID())
+    wb.dropNode("Green", moments["SECONDMOMENTMAP"].GetID())
+    wait(1.0)
+    arrange(wb)
+    render(3.0)
+    save("workbench_product_drag")
+
+
+def reprojectPanel(wb):
+    """Process > Reproject in the inspector, and its parameters."""
+    wb.inspector.tabs["Process"].click()
+    wb.inspector.showStep(6)
+    wait(1.5)
+    panel = find("PipelinePanel_AstroReproject")
+    parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroReprojectParametersNode")
+    return panel, parameters
+
+
+def runReprojection(wb, panel, source):
+    find("ApplyButton", panel).click()
+    wait(1.0)
+    waitJobs()
+    wait(1.0)
+    wb.refresh()
+    wait(1.0)
+    for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
+        inputs = node.GetAttribute("SlicerAstro.ReprojectInputs")
+        if inputs and source.GetID() in inputs.split(";"):
+            return node
+    return None
+
+
+def shot_reprojectgalactic():
+    """Process > Reproject: WEIN069 on a grid in Galactic coordinates, with
+    channels twice as wide."""
+    from slicer import vtkMRMLAstroReprojectParametersNode as P
+    wb = fresh()
+    cube, = openDataset(wb, "WEIN069")
+    wb.setViewLayout(2)
+    wait(1.0)
+    panel, parameters = reprojectPanel(wb)
+    parameters.SetInputVolumeNodeID(cube.GetID())
+    parameters.SetSpatialGridMode(P.SpatialUnion)
+    parameters.SetCelestialFrame("GALACTIC")
+    parameters.SetSpectralGridMode(P.SpectralResample)
+    parameters.SetSpectralResampleFactor(2.0)
+    wait(1.0)
+    result = runReprojection(wb, panel, cube)
+    if result is not None:
+        wb.showProduct(result.GetID())
+        wait(1.0)
+    arrange(wb, channel=22)
+    zoom3D(1.8, azimuth=20, elevation=25)
+    render(3.0)
+    save("workbench_reproject_galactic")
+
+
+def shot_reprojectmosaic():
+    """Process > Reproject: the mosaic of the two ALMA CO(2-1) fields of the
+    Antennae (north and south)."""
+    from slicer import vtkMRMLAstroReprojectParametersNode as P
+    wb = fresh()
+    # the sample Antennae_CO: the two fields
+    import SampleData
+    SampleData.SampleDataLogic().downloadSamples("Antennae_CO")
+    north = slicer.util.getNode("Antennae_CO_North")
+    south = slicer.util.getNode("Antennae_CO_South")
+    wb.refresh()
+    wait(1.0)
+    wb.activate(north)
+    wait(1.0)
+    maximumQuality()
+    wait(2.5)
+    wb.setViewLayout(2)
+    wait(1.0)
+    panel, parameters = reprojectPanel(wb)
+    parameters.SetInputVolumeNodeID(north.GetID())
+    wait(0.5)
+    panel.addInputVolume(south)
+    # as in the panel: the channels covering the inputs start from the
+    # axis, frame, rest frequency and width of the input
+    find("SpatialGridModeComboBox", panel).setCurrentIndex(P.SpatialUnion)
+    find("SpectralGridModeComboBox", panel).setCurrentIndex(P.SpectralUnion)
+    parameters.SetCombination(P.CombineMean)
+    # the two fields have different beams: both convolved to their common beam
+    parameters.SetResolutionMode(P.ResolutionCommonBeam)
+    wait(0.5)
+    print("ASTRO-SHOT-GRID", find("GridSummaryLabel", panel).text)
+    wait(1.0)
+    result = runReprojection(wb, panel, north)
+    if result is not None:
+        wb.showProduct(result.GetID())
+        wait(1.0)
+    arrange(wb, channel=17)
+    zoom3D(1.6, azimuth=20, elevation=25)
+    render(3.0)
+    save("workbench_reproject_mosaic")
+
+
 SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_sources, shot_measure, shot_moments, shot_profiles,
          shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_vr, shot_vrmask,
-         shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model]
+         shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_reprojectgalactic,
+         shot_reprojectmosaic]
 
 
 def main():

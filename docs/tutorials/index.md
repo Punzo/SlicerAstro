@@ -7,7 +7,8 @@ of the Perseus-Pisces filament (Ramatsoku et al. 2016). It comes with a
 SoFiA 2 mask and catalogue of its sources (sample **WEIN069_MASK**). Both are
 samples of SlicerAstro, a click away on the Home page. The contours tutorial
 also uses NGC 2403 (its HI cube and an optical image of the Digitized Sky
-Survey).
+Survey), and the reprojection tutorial the two ALMA CO fields of the
+Antennae galaxies.
 
 ![WEIN069 in 3D: the volume rendering and the SoFiA mask](../images/hero_3d.webp)
 
@@ -21,35 +22,49 @@ Load WEIN069, move through the channels, look at it in 3D, change the
 colours.
 :::
 
-:::{grid-item-card} 2. Sources, masks and measurements
+:::{grid-item-card} 2. Datasets, products and views
+:link: datasets_and_views
+:link-type: doc
+A click on a dataset or on a product, a drag onto one view: what each
+shows where.
+:::
+
+:::{grid-item-card} 3. Sources, masks and measurements
 :link: sources_and_masks
 :link-type: doc
 The SoFiA mask and catalogue, editing a mask, measuring on the sky.
 :::
 
-:::{grid-item-card} 3. Moment maps, spectra and contours
+:::{grid-item-card} 4. Moment maps, spectra and contours
 :link: moments_and_profiles
 :link-type: doc
 Moment maps of the largest galaxy, the integrated spectrum, contours.
 :::
 
-:::{grid-item-card} 4. Contours
+:::{grid-item-card} 5. Contours
 :link: contours
 :link-type: doc
 Contours of WEIN069 over its channel maps; the HI column density of
 NGC 2403 over the DSS image.
 :::
 
-:::{grid-item-card} 5. Kinematics: PV slices and 3DBarolo
+:::{grid-item-card} 6. Kinematics: PV slices and 3DBarolo
 :link: kinematics
 :link-type: doc
 A position-velocity slice and a tilted-ring model of the largest galaxy.
 :::
 
-:::{grid-item-card} 6. WEIN069 in virtual reality
+:::{grid-item-card} 7. WEIN069 in virtual reality
 :link: astrovr
 :link-type: doc
 The cube in the headset, under the Milky Way or in your room.
+:::
+
+:::{grid-item-card} 8. Reprojection and mosaics
+:link: reproject
+:link-type: doc
+WEIN069 in Galactic coordinates with wider channels; a mosaic of two CO
+fields of the Antennae.
 :::
 
 :::{grid-item-card} Python scripting
@@ -63,9 +78,11 @@ The same steps from Python, a turning 3D view and movies.
 :hidden:
 
 first_cube
+datasets_and_views
 sources_and_masks
 moments_and_profiles
 contours
 kinematics
 astrovr
+reproject
 ```
