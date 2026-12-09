@@ -391,7 +391,7 @@ class VRControls:
             Item("hands", "Hand gestures", icon="hand", get=VRSetup.handGestures, set=VRSetup.setHandGestures),
             # the cards beside the hands: what each button or gesture does
             Item("hints", "Hints beside the hands", icon="help", get=VRSetup.hints, set=VRSetup.setHints),
-            # the drone in the headset (VRMusic; none without Qt Multimedia)
+            # the theme in the headset (VRMusic; none without Qt Multimedia)
             Item("music", lambda: "Music" if VRMusic.available() else "Music · not in this build",
                  icon="music", get=VRSetup.music, set=self.setMusic),
             # stopping inside an event of the headset: after the event
@@ -436,7 +436,7 @@ class VRControls:
                 setMarkupsShown(self.session, True)
 
     def setMusic(self, on):
-        """The music row: the setting, and the drone at once."""
+        """The music row: the setting, and the music at once."""
         VRSetup.setMusic(on)
         self.session.music.sync(self.session.isRunning())
 

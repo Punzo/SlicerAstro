@@ -73,7 +73,8 @@ def setHints(enabled):
 
 
 def music():
-    """An ambient drone while in the headset (default on): see VRMusic."""
+    """The theme of AstroVR (violin, harp and strings) while in the
+    headset (default on): see VRMusic."""
     return _flag(SETTINGS_MUSIC, True)
 
 

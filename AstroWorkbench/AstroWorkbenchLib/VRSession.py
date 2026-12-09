@@ -12,8 +12,8 @@ blend or XR_FB_passthrough). SlicerVirtualReality makes a new connection to
 switch it: the session puts the scene and the panel on the new one, where the
 user was.
 
-Music (VRSetup.music: the settings and the panel): an ambient drone while
-in the headset (VRMusic).
+Music (VRSetup.music: the settings and the panel): the theme of AstroVR
+while in the headset (VRMusic).
 """
 
 import os
@@ -516,8 +516,7 @@ class VRSession:
         self.lastMessage = f"In the headset · {result['runtime']}"
         self.lastError = None
         self.notify()
-        # (the first time the drone is made: after the start)
-        qt.QTimer.singleShot(0, lambda: self.music.sync(self.isRunning()))
+        self.music.sync(True)
         return True
 
     def setFailure(self, stage, result, error="", viewNodeID=None):

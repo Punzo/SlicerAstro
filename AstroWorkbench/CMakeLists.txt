@@ -22,6 +22,7 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/VRMarkups.py
   ${MODULE_NAME}Lib/VRMusic.py
   ${MODULE_NAME}Lib/VRNavigation.py
+  ${MODULE_NAME}Lib/VRScore.py
   ${MODULE_NAME}Lib/VRScene.py
   ${MODULE_NAME}Lib/VRSession.py
   ${MODULE_NAME}Lib/VRSetup.py
@@ -29,6 +30,7 @@ set(MODULE_PYTHON_SCRIPTS
 
 set(MODULE_PYTHON_RESOURCES
   Resources/Icons/${MODULE_NAME}.png
+  Resources/VR/AstroVRTheme.wav
   Resources/VR/MilkyWay.jpg
   Resources/VR/Hands/left.glb
   Resources/VR/Hands/right.glb

@@ -77,7 +77,7 @@ public:
   /// The hint cards beside the hands in the headset (default true;
   /// AstroWorkbenchLib.VRSetup)
   static bool virtualRealityHints();
-  /// An ambient drone while in the headset (default true;
+  /// The theme of AstroVR while in the headset (default true;
   /// AstroWorkbenchLib.VRSetup and VRMusic)
   static bool virtualRealityMusic();
 

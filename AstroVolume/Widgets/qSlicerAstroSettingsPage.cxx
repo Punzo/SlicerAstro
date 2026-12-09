@@ -199,8 +199,8 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->VRMusicCheckBox = new QCheckBox(Tr("Play music"), this);
   d->VRMusicCheckBox->setObjectName("SettingsVRMusicCheckBox");
 #ifdef Slicer_BUILD_MULTIMEDIA_SUPPORT
-  this->addRow(vr, Tr("Music"), Tr("An ambient drone while in the headset, made by SlicerAstro. Also in the "
-                                    "Session tab of the panel in the headset."),
+  this->addRow(vr, Tr("Music"), Tr("The theme of AstroVR while in the headset: a soft violin over a harp and "
+                                    "strings."),
                d->VRMusicCheckBox);
 #else
   d->VRMusicCheckBox->setEnabled(false);

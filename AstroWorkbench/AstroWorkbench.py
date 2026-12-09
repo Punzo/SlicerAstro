@@ -3206,8 +3206,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.delayDisplay("Test passed")
 
     def test_VirtualRealityMusic(self):
-        """Without a headset: the drone of AstroVR (a seamless stereo loop
-        within its peak), on by default, off from the panel and the
+        """Without a headset: the theme of AstroVR (the score: whole bars
+        of known chords; the sound file of the module: a seamless stereo
+        loop within its peak), on by default, off from the panel and the
         settings; played and faded out with Qt Multimedia when the
         application has it."""
         import time
@@ -3215,7 +3216,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
         import numpy as np
 
-        from AstroWorkbenchLib import VRMusic, VRSession, VRSetup
+        from AstroWorkbenchLib import VRMusic, VRScore, VRSession, VRSetup
 
         def wait(ms):
             end = time.monotonic() + ms / 1000
@@ -3230,19 +3231,27 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         try:
             self.assertTrue(VRSetup.music())
 
-            # the sound: stereo, within its peak, the two channels apart,
-            # no jump where the loop starts again
-            rate = 8000
-            samples = VRMusic.synthesize(seconds=6.0, rate=rate)
-            self.assertEqual(samples.shape, (6 * rate, 2))
-            self.assertAlmostEqual(float(np.abs(samples).max()), VRMusic.PEAK, places=4)
+            # the score: a bar of beats each, the chords known
+            self.assertAlmostEqual(VRScore.frequency("A4"), 440.0)
+            self.assertAlmostEqual(VRScore.pitch("D", 65.0), VRScore.frequency("D2"))
+            self.assertEqual(len(VRScore.THEME), len(VRScore.HARMONY))
+            for measure in VRScore.THEME:
+                self.assertAlmostEqual(sum(beats for _, beats in measure), VRScore.BEATS_PER_BAR)
+            for chords in VRScore.HARMONY:
+                self.assertTrue(all(chord in VRScore.CHORDS for chord in chords))
+
+            # the theme of the module (written by VRScore): stereo, the
+            # length of the score, within its peak, no jump where the loop
+            # starts again
+            seconds = len(VRScore.HARMONY) * VRScore.BEATS_PER_BAR * 60.0 / VRScore.TEMPO_BPM
+            with wave.open(VRMusic.THEME_FILE) as f:
+                self.assertEqual((f.getnchannels(), f.getframerate()), (2, VRScore.SAMPLE_RATE))
+                self.assertEqual(f.getnframes(), int(round(seconds * VRScore.SAMPLE_RATE)))
+                samples = np.frombuffer(f.readframes(f.getnframes()), "<i2").reshape(-1, 2) / 32767.0
+            self.assertAlmostEqual(float(np.abs(samples).max()), VRScore.PEAK, places=3)
             self.assertGreater(float(np.abs(samples[:, 0] - samples[:, 1]).max()), 0.01)
             steps = np.abs(np.diff(samples, axis=0)).max(axis=0)
-            self.assertTrue(np.all(np.abs(samples[0] - samples[-1]) <= steps * 1.01))
-            path = os.path.join(slicer.app.temporaryPath, "AstroVRMusic.wav")
-            VRMusic.writeWav(path, samples, rate)
-            with wave.open(path) as f:
-                self.assertEqual((f.getnchannels(), f.getframerate(), f.getnframes()), (2, rate, 6 * rate))
+            self.assertTrue(np.all(np.abs(samples[0] - samples[-1]) <= steps))
 
             session = VRSession.VRSession()
             music = session.music
@@ -3265,10 +3274,6 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             if VRMusic.available():
                 # (almost silent)
                 VRMusic.VOLUME = 0.001
-                path = VRMusic.filePath()
-                self.assertTrue(path.startswith(slicer.app.cachePath))
-                with wave.open(path) as f:
-                    self.assertEqual(f.getnframes(), int(VRMusic.LOOP_SECONDS * VRMusic.SAMPLE_RATE))
                 music.sync(True)
                 self.assertTrue(music.playing())
                 self.assertEqual(music.effect.loopCount(), qt.QSoundEffect.Infinite)
