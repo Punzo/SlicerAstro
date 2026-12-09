@@ -163,15 +163,89 @@ def runtime(name=None):
     return steamVRRuntime() if name == "SteamVR" else openXRRuntime()
 
 
-def hint(name):
-    """What to do when the runtime or the headset is missing."""
+def system():
+    """linux, windows or macos: the instructions differ."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def runtimeKind(found):
+    """The OpenXR runtime by its name or its manifest (a dict of runtime() or
+    of check()): meta, steamvr, wivrn, monado, virtualdesktop, or "" (another
+    one, or none)."""
+    found = found or {}
+    name = found.get("name") or found.get("runtime") or ""
+    text = f"{name} {found.get('manifest') or ''}".lower()
+    for kind, words in (("meta", ("oculus", "meta horizon", "meta quest")), ("steamvr", ("steamvr", "steamxr")),
+                        ("wivrn", ("wivrn",)), ("monado", ("monado",)),
+                        ("virtualdesktop", ("virtualdesktop", "virtual desktop", "vdxr"))):
+        if any(word in text for word in words):
+            return kind
+    return ""
+
+
+# what to do, by platform
+_STEAMVR = ("Install Steam and SteamVR, start SteamVR once with the headset connected, then try again (or choose "
+            "the backend OpenXR in Settings > Virtual reality).")
+_RUNTIME = {
+    "linux": ("Start an OpenXR runtime: WiVRn for Meta Quest and other standalone headsets (start the WiVRn "
+              "server on the computer, then connect from the WiVRn app in the headset) or Monado for headsets "
+              "on the cable (start monado-service)."),
+    "windows": ("Make the software of the headset the active OpenXR runtime: Meta Horizon Link for Meta Quest "
+                "(in the app, Settings > General > OpenXR Runtime: Set Meta Horizon Link as active) or SteamVR "
+                "(SteamVR settings, OpenXR: set SteamVR as the OpenXR runtime). Then connect the headset."),
+}
+_CONNECTION = {
+    "linux": {
+        "wivrn": ("Put on the headset (it must be awake) and connect it to WiVRn: start the WiVRn server on the "
+                  "computer, then the WiVRn app in the headset; over the USB cable, adb devices must list the "
+                  "headset. The app and the server must have the same version."),
+        "monado": ("Connect the headset on the cable, put it on (it must be awake), and check that "
+                   "monado-service is running and finds it."),
+        "steamvr": "Start SteamVR, check that it sees the headset, put the headset on, then try again.",
+        "": ("Put on the headset (it must be awake) and connect it to the OpenXR runtime (WiVRn: the WiVRn "
+             "app in the headset connected to the server; Monado: monado-service running)."),
+    },
+    "windows": {
+        "meta": ("Put on the headset (it must be awake) and start Quest Link in it (Settings > System > Quest "
+                 "Link), over the USB cable or Air Link; the Meta Horizon Link app must be running and see the "
+                 "headset."),
+        "steamvr": "Start SteamVR, check that it sees the headset, put the headset on, then try again.",
+        "virtualdesktop": ("Start the Virtual Desktop Streamer on the computer and connect to it from Virtual "
+                           "Desktop in the headset."),
+        "": ("Put on the headset (it must be awake) and connect it with the software of the headset (Meta "
+             "Horizon Link: start Quest Link in the headset; SteamVR: SteamVR must see the headset)."),
+    },
+}
+_MAC = ("Use SlicerAstro on Linux or Windows: there is no virtual reality on macOS (neither OpenXR nor SteamVR "
+        "runs these headsets there, and SlicerVirtualReality does not exist for it).")
+
+
+def hint(name, stage="runtime", found=None):
+    """What to do when virtual reality cannot start, for this platform: the
+    stage of the checks (module, runtime, connection), the backend (name) and
+    the runtime found (a dict of runtime() or of check())."""
+    platform = system()
+    if platform == "macos":
+        return _MAC
+    if stage == "module":
+        return ("Install the SlicerVirtualReality extension (Extensions Manager), then restart. In the "
+                "SlicerAstro application it is included: reinstall the application.")
+    found = found if found is not None else runtime(name)
     if name == "SteamVR":
-        return "Install Steam and SteamVR, start SteamVR once, then connect the headset."
-    if sys.platform.startswith("linux"):
-        return ("Start an OpenXR runtime: WiVRn (Meta Quest and other standalone headsets: start the WiVRn "
-                "server, then the WiVRn app in the headset) or Monado (headsets on the cable).")
-    return ("Make the software of the headset the active OpenXR runtime (Meta Horizon Link, SteamVR, "
-            "Windows Mixed Reality) and connect the headset.")
+        if stage == "runtime" or not found.get("found", True):
+            return _STEAMVR
+        return _CONNECTION[platform]["steamvr"]
+    if stage == "runtime":
+        if found.get("manifest") and found.get("name"):
+            return (f"The active OpenXR runtime ({found['name']}) points to a library that is missing: reinstall "
+                    f"it, or make another runtime active. {_RUNTIME[platform]}")
+        return _RUNTIME[platform]
+    choices = _CONNECTION[platform]
+    return choices.get(runtimeKind(found), choices[""])
 
 
 # ----------------------------------------------------------------------------
@@ -181,16 +255,16 @@ def check(name=None):
     name = name or backend()
     result = {"ok": False, "backend": name, "runtime": "", "message": "", "hint": ""}
     if not moduleAvailable():
-        result.update(stage="module", message="Virtual reality is not available: SlicerVirtualReality is "
-                      "not installed (it does not exist for macOS).",
-                      hint="On Linux and Windows install the SlicerVirtualReality extension.")
+        message = ("Virtual reality is not available on macOS." if system() == "macos" else
+                   "Virtual reality is not available: SlicerVirtualReality is not installed.")
+        result.update(stage="module", message=message, hint=hint(name, "module"))
         return result
     found = runtime(name)
     result["runtime"] = found["name"]
     result["manifest"] = found["manifest"]
     result["library"] = found["library"]
     if not found["found"]:
-        result.update(stage="runtime", message=found["message"], hint=hint(name))
+        result.update(stage="runtime", message=found["message"], hint=hint(name, "runtime", found))
         return result
     result.update(ok=True, stage="ready", message=found["message"])
     return result
@@ -224,12 +298,14 @@ class SetupTest(qt.QObject):
             return
         self.logic = logic
         self.base = result
+        self.found = runtime(self.name)
         logic.SetVirtualRealityXRBackend(logicBackendId(self.name))
         logic.SetVirtualRealityConnected(True)
         error = self.connectionError()
         if error is not None:
             self.disconnect()
-            self.base.update(ok=False, stage="connection", message=error, hint=hint(self.name))
+            self.base.update(ok=False, stage="connection", message=error,
+                             hint=hint(self.name, "connection", self.found))
             self.finish(self.base)
             return
         logic.SetVirtualRealityActive(True)
@@ -249,7 +325,8 @@ class SetupTest(qt.QObject):
         error = self.connectionError()
         self.disconnect()
         if error is not None:
-            self.base.update(ok=False, stage="connection", message=error, hint=hint(self.name))
+            self.base.update(ok=False, stage="connection", message=error,
+                             hint=hint(self.name, "connection", self.found))
         else:
             self.base.update(stage="connected", message=f"{self.base['message']} The headset answered: "
                              "the 3D view was shown in it for a moment.")

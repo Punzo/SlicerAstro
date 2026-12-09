@@ -341,8 +341,9 @@ did not give it: see the setup of your headset).
 ## Troubleshooting
 
 - **A warning badge on the headset button**: the last start failed; the
-  message (and its details) says why. Fix the cause, then click the button
-  again.
+  message says why and what to do on your system (WiVRn or Monado on Linux,
+  Meta Horizon Link or SteamVR on Windows), and its details list the runtime
+  and the error. Fix the cause, then click the button again.
 - **Test the setup** tells what is missing: no OpenXR runtime (start WiVRn,
   Monado, Meta Horizon Link or SteamVR), no SteamVR, or no answer from the
   headset (put it on and wake it, check the cable or the Wi-Fi).

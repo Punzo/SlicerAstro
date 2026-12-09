@@ -52,6 +52,27 @@ def qtPlatform():
     return os.environ.get("QT_QPA_PLATFORM", "unknown")
 
 
+def systemLines():
+    """The system, for the details of a failure: what matters on each
+    platform (where the OpenXR loader looks for the runtime)."""
+    platform = VRSetup.system()
+    lines = [f"System: {platform} ({sys.platform}), Qt platform {qtPlatform()}"]
+    if platform == "linux":
+        lines[0] += f", session {os.environ.get('XDG_SESSION_TYPE', 'unknown')}"
+    if platform == "macos":
+        return lines
+    lines.append(f"XR_RUNTIME_JSON: {os.environ.get('XR_RUNTIME_JSON', 'not set')}")
+    if platform == "windows":
+        registry = [p for p, source in VRSetup.openXRManifestCandidates() if source == "registry"]
+        lines.append("Active OpenXR runtime (registry HKLM\\SOFTWARE\\Khronos\\OpenXR\\1, ActiveRuntime): "
+                     f"{registry[0] if registry else 'not set'}")
+    else:
+        sources = [f"{path} ({source}{', found' if os.path.exists(path) else ''})"
+                   for path, source in VRSetup.openXRManifestCandidates()]
+        lines.append("Where the OpenXR loader looks: " + "; ".join(sources))
+    return lines
+
+
 # what went wrong, in a few words, by the stage of the checks (VRSetup.check)
 FAILURE_TEXTS = {
     "module": "Virtual reality is not available on this computer.",
@@ -440,7 +461,8 @@ class VRSession(qt.QObject):
             logic.SetVirtualRealityConnected(False)
             self.mirrorViews(remove=True)
             self.separateInteraction(vrViewNode, False)
-            self.lastMessage = f"No connection to the headset ({error}). {VRSetup.hint(result['backend'])}"
+            self.lastMessage = (f"No connection to the headset ({error}). "
+                                f"{VRSetup.hint(result['backend'], 'connection', result)}")
             self.setFailure("connection", result, error, viewNode.GetID() if viewNode is not None else None)
             self.notify()
             return False
@@ -467,7 +489,8 @@ class VRSession(qt.QObject):
         3D view that tried (viewNodeID)."""
         result = result or {}
         backend = result.get("backend") or VRSetup.backend()
-        hint = result.get("hint") or VRSetup.hint(backend)
+        hint = result.get("hint") or VRSetup.hint(
+            backend, "connection" if stage in ("connection", "reconnection") else stage, result)
         lines = [
             f"What happened: {result.get('message') or FAILURE_TEXTS.get(stage, '')}".strip(),
             f"What to do: {hint}",
@@ -481,14 +504,8 @@ class VRSession(qt.QObject):
         if result.get("library"):
             lines.append(f"Runtime library: {result['library']}")
         lines.append(f"Error of SlicerVirtualReality: {error or 'none'}")
-        lines += [
-            "",
-            f"System: {sys.platform}, Qt platform {qtPlatform()}, "
-            f"session {os.environ.get('XDG_SESSION_TYPE', 'unknown')}",
-            f"XR_RUNTIME_JSON: {os.environ.get('XR_RUNTIME_JSON', 'not set')}",
-            "",
-            "Settings > Virtual reality > Test the setup checks the runtime and the headset again.",
-        ]
+        lines += ["", *systemLines()]
+        lines += ["", "Settings > Virtual reality > Test the setup checks the runtime and the headset again."]
         self.lastError = {
             "stage": stage,
             "text": FAILURE_TEXTS.get(stage, "Virtual reality could not start."),

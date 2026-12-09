@@ -1928,6 +1928,63 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             shutil.rmtree(folder, ignore_errors=True)
         self.delayDisplay("Test passed")
 
+    def test_VirtualRealityHintsByPlatform(self):
+        """What to do when virtual reality cannot start is told for the
+        platform: WiVRn and Monado on Linux, Meta Horizon Link and SteamVR on
+        Windows, no virtual reality on macOS; by the stage and the runtime;
+        the details of a failure tell the system of the platform."""
+        from AstroWorkbenchLib import VRSession, VRSetup
+
+        system = VRSetup.system
+        meta = {"found": True, "name": "Oculus", "manifest": r"C:\Program Files\Oculus\oculus_openxr_64.json"}
+        wivrn = {"found": True, "name": "WiVRn", "manifest": "/usr/share/openxr/1/openxr_wivrn.json"}
+        try:
+            VRSetup.system = lambda: "windows"
+            runtimeHint = VRSetup.hint("OpenXR", "runtime", {"found": False, "name": "", "manifest": ""})
+            self.assertIn("Meta Horizon Link", runtimeHint)
+            self.assertNotIn("WiVRn", runtimeHint)
+            connection = VRSetup.hint("OpenXR", "connection", meta)
+            self.assertIn("Quest Link", connection)
+            self.assertNotIn("WiVRn", connection)
+            self.assertIn("SteamVR", VRSetup.hint("OpenXR", "connection", {"found": True, "name": "SteamVR"}))
+            # the result of check() names the runtime as "runtime"
+            self.assertIn("Quest Link", VRSetup.hint("OpenXR", "connection", {"runtime": "Oculus"}))
+            details = VRSession.systemLines()
+            self.assertTrue(any("ActiveRuntime" in line for line in details))
+            self.assertFalse(any("session" in line for line in details))
+
+            VRSetup.system = lambda: "linux"
+            runtimeHint = VRSetup.hint("OpenXR", "runtime", {"found": False, "name": "", "manifest": ""})
+            self.assertIn("WiVRn", runtimeHint)
+            self.assertNotIn("Meta Horizon Link", runtimeHint)
+            self.assertIn("WiVRn app", VRSetup.hint("OpenXR", "connection", wivrn))
+            self.assertIn("monado-service", VRSetup.hint("OpenXR", "connection", {"found": True, "name": "Monado"}))
+            missing = VRSetup.hint("OpenXR", "runtime", {"found": False, "name": "Gone", "manifest": "/x.json"})
+            self.assertIn("Gone", missing)
+            self.assertIn("reinstall", missing)
+            details = VRSession.systemLines()
+            self.assertTrue(any("OpenXR loader" in line for line in details))
+            self.assertFalse(any("ActiveRuntime" in line for line in details))
+
+            VRSetup.system = lambda: "macos"
+            for stage in ("module", "runtime", "connection"):
+                text = VRSetup.hint("OpenXR", stage, {"found": False})
+                self.assertIn("Linux or Windows", text)
+                self.assertNotIn("WiVRn", text)
+                self.assertNotIn("Install the SlicerVirtualReality", text)
+            details = VRSession.systemLines()
+            self.assertFalse(any("XR_RUNTIME_JSON" in line for line in details))
+
+            # SteamVR: the same on Linux and Windows
+            for platform in ("linux", "windows"):
+                VRSetup.system = lambda platform=platform: platform
+                self.assertIn("Install Steam", VRSetup.hint("SteamVR", "runtime", {"found": False}))
+                self.assertIn("sees the headset", VRSetup.hint("SteamVR", "connection", {"found": True}))
+                self.assertIn("Extensions Manager", VRSetup.hint("OpenXR", "module"))
+        finally:
+            VRSetup.system = system
+        self.delayDisplay("Test passed")
+
     def test_VirtualRealityScene(self):
         """The scene of the headset in a normal 3D view: the Milky Way all
         around, the orb around the data (through the corners of its
