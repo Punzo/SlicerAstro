@@ -176,7 +176,9 @@ same with their own buttons.
 The sky stays level with the floor while the data turn. **Y** (or *Back to
 the start* on the panel) brings the orb back in front of you.
 
-The controllers are drawn as glass, so they do not hide the data. The right
+The controllers are drawn as glass, so they do not hide the data. On the
+Meta Quest controllers the letters of the buttons (**A**, **B**, **X**,
+**Y**, and **☰** for the menu button) float above them, facing you. The right
 controller has a ray: the pointer of the panel.
 
 ## The hands
@@ -188,15 +190,21 @@ brighter at the edges and fading at the wrist.
 | Gesture | Action |
 | --- | --- |
 | **Left palm** towards you, hand open | The panel shows above the hand; it hides when you turn the palm away |
+| **Both palms** towards you, hands open, held 1 s | Back to the start: the orb in front of you (as **Y**) |
 | **Right index finger** on the panel | Press the item it touches, as on a touch screen |
 | **Pinch** (right hand: thumb and index together), held | The tool that is on: the mask brush, or place or move markup points |
 | **Fist** (one hand), held | Take the data: they follow the hand, turned with it |
 | **Fists** (both hands), held | Move, turn and zoom: hands apart to zoom in, together to zoom out |
 
+A gesture counts only once it is held for a moment, so a hand that closes or
+turns by chance does nothing: the panel shows after about half a second, a
+fist takes the data after 0.4 s, a pinch acts after 0.3 s, and both palms go
+back to the start after 1 s. Letting go acts at once.
+
 To use the panel with bare hands:
 
-1. Open the left hand and turn its palm towards your eyes: the panel appears
-   above it.
+1. Open the left hand and turn its palm towards your eyes: after about half
+   a second the panel appears above it.
 2. Bring the right index finger close to the panel: the item under the
    fingertip lights up.
 3. Push the fingertip through the panel to press the item. To press it (or
@@ -208,7 +216,7 @@ turn the left palm away or close the hand.
 Each gesture has its own shape, so a fist does not also count as a pinch. The
 tips of the thumb and index glow as they come together, so you see a pinch
 coming; the hand turns amber while pinching. The buttons that have no gesture
-(A, B, X, Y, the stick) are items of the panel. Without hand tracking of the
+(A, B, X, the stick) are items of the panel. Without hand tracking of the
 joints (some runtimes), a pinch of the right hand presses the item under the
 ray and a pinch of the left hand shows or hides the panel. Turn the gestures
 off with **Hand gestures** in the settings or on the panel (*Session* tab).

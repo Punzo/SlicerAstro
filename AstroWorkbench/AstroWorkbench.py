@@ -2365,7 +2365,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             def GetDeviceToWorldMatrixForDevice(self, device, matrix):
                 matrix.Identity()
                 matrix.SetElement(0, 3, -0.2 if device == vtk.vtkEventDataDevice.LeftController else 0.2)
+                if device == vtk.vtkEventDataDevice.HeadMountedDisplay:
+                    matrix.SetElement(0, 3, 0.0)
+                    matrix.SetElement(1, 3, 0.3)
+                    matrix.SetElement(2, 3, 0.4)
                 return True
+
+            def GetPhysicalViewUp(self):
+                return (0.0, 1.0, 0.0)
 
         saved = (VRSetup.handGestures(), VRSetup.passthrough())
         renderer = vtk.vtkRenderer()
@@ -2402,6 +2409,24 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 self.assertAlmostEqual(actor.GetUserMatrix().GetElement(0, 3), -0.2 if hand == VRHands.LEFT else 0.2)
                 self.assertGreater(actor.GetShaderProperty().GetNumberOfShaderReplacements(), 0)
             self.assertEqual(any(model.visible for model in window.models.values()), not glassControllers)
+            # the letters of the buttons of the Quest controllers: above their
+            # buttons, facing the eyes
+            if glassControllers:
+                for hand, letters in ((VRHands.LEFT, ["X", "Y", "menu"]), (VRHands.RIGHT, ["A", "B"])):
+                    labels = hands.buttonLabels[hand]
+                    self.assertEqual([text for text, _, _ in labels.labels], letters)
+                    for text, actor, local in labels.labels:
+                        self.assertTrue(actor.GetVisibility())
+                        matrix = actor.GetUserMatrix()
+                        self.assertAlmostEqual(matrix.GetElement(0, 3), local[0] + (-0.2 if hand == VRHands.LEFT else 0.2))
+                        self.assertAlmostEqual(matrix.GetElement(1, 3), local[1])
+                        toEyes = [(0.0, 0.3, 0.4)[i] - matrix.GetElement(i, 3) for i in range(3)]
+                        facing = sum(matrix.GetElement(i, 2) * toEyes[i] for i in range(3)) / vtk.vtkMath.Norm(toEyes)
+                        self.assertAlmostEqual(facing, 1.0, places=6)
+                        bounds = actor.GetMapper().GetInput().GetBounds()
+                        if text != "menu":
+                            self.assertAlmostEqual(bounds[3] - bounds[2], VRHands.LABEL_HEIGHT_M, places=6)
+            self.assertIsNone(VRHands.labelsForModel("/models/valve_index/left/scene.gltf", VRHands.LEFT))
             # the hands: the rings, the ray of the right hand to the panel,
             # the models hidden
             window.profiles = {0: "/interaction_profiles/ext/hand_interaction_ext",
@@ -2413,6 +2438,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertAlmostEqual(hands.rayLine.GetPoint2()[2], -0.3)
             self.assertFalse(any(model.visible for model in window.models.values()))
             self.assertFalse(any(actor.GetVisibility() for actor in hands.handActors()))
+            self.assertFalse(any(actor.GetVisibility() for labels in hands.buttonLabels.values()
+                                 for actor in labels.actors()))
             # with the joints (their positions): the hand models, skinned;
             # no rings; amber while pinching
             import numpy as np
@@ -2576,6 +2603,22 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertTrue(gestures.pinch)
             self.assertEqual(gestures.update(None), {"pinch"})
             self.assertFalse(gestures.tracked)
+            # with the time: a fist or a pinch counts once held, ends at once
+            gestures = VRGestures.HandGestures(VRGestures.RIGHT)
+            gestures.update(syntheticHand(VRHands.RIGHT), now=0.0)
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, closed=range(4)), now=1.0), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, closed=range(4)),
+                                             now=1.0 + VRGestures.HOLD_S["fist"] - 0.05), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, closed=range(4)),
+                                             now=1.0 + VRGestures.HOLD_S["fist"] + 0.01), {"fist"})
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT), now=2.0), {"fist"})
+            # a pinch let go before its time: nothing
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, pinch=True), now=3.0), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT), now=3.1), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, pinch=True), now=3.2), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, pinch=True),
+                                             now=3.2 + VRGestures.HOLD_S["pinch"] + 0.01), {"pinch"})
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT), now=4.0), {"pinch"})
             # the palm to the eyes: open, and the eyes in front of it
             for hand in (VRHands.LEFT, VRHands.RIGHT):
                 gestures = VRGestures.HandGestures(hand)
@@ -2590,8 +2633,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             hands.tracked = lambda hand: True
             controls.eyes = lambda: front
             controls.navigation.deviceGripIgnored = controls.gesturesOn
+            pointing = syntheticHand(VRHands.RIGHT, closed=(1, 2, 3))
             try:
-                hands.joints = {VRHands.LEFT: syntheticHand(VRHands.LEFT), VRHands.RIGHT: syntheticHand(VRHands.RIGHT)}
+                hands.joints = {VRHands.LEFT: syntheticHand(VRHands.LEFT), VRHands.RIGHT: pointing}
                 controls.updateGestures(now=10.0)
                 self.assertTrue(controls.gesturesOn(VRHands.LEFT) and controls.gesturesOn(VRHands.RIGHT))
                 self.assertFalse(controls.panelShown())
@@ -2607,18 +2651,22 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 # a fist grips (the grip of the runtime ignored)
                 hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, closed=range(4))
                 controls.updateGestures(now=11.0)
+                self.assertFalse(controls.navigation.gripped[VRHands.RIGHT])
+                controls.updateGestures(now=11.0 + VRGestures.HOLD_S["fist"] + 0.01)
                 self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
                 controls.navigation.onGrip(VRHands.RIGHT, vtk.vtkEventDataAction.Release)
                 self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
                 hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT)
-                controls.updateGestures(now=11.1)
+                controls.updateGestures(now=11.5)
                 self.assertFalse(controls.navigation.gripped[VRHands.RIGHT])
-                # the pinch: amber
+                # the pinch: amber, once held
                 hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, pinch=True)
-                controls.updateGestures(now=11.2)
+                controls.updateGestures(now=11.6)
+                self.assertFalse(hands.pinching[VRHands.RIGHT])
+                controls.updateGestures(now=11.6 + VRGestures.HOLD_S["pinch"] + 0.01)
                 self.assertTrue(hands.pinching[VRHands.RIGHT])
-                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT)
-                controls.updateGestures(now=11.3)
+                hands.joints[VRHands.RIGHT] = pointing
+                controls.updateGestures(now=12.0)
                 self.assertFalse(hands.pinching[VRHands.RIGHT])
                 # the finger on a tab: pointed in front, pressed once on the
                 # panel, again only once back
@@ -2658,12 +2706,36 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 # the hands lost: the gestures off, the grips let go
                 hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, closed=range(4))
                 controls.updateGestures(now=22.0)
+                controls.updateGestures(now=22.0 + VRGestures.HOLD_S["fist"] + 0.01)
                 self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
                 hands.joints = {VRHands.LEFT: None, VRHands.RIGHT: None}
-                controls.updateGestures(now=22.1)
+                controls.updateGestures(now=22.6)
                 self.assertFalse(controls.navigation.gripped[VRHands.RIGHT])
                 self.assertFalse(controls.gesturesOn(VRHands.LEFT))
                 self.assertEqual(controls.panelShown(), controls.panelVisible)
+                # both palms to the eyes, held: back to the start, once until
+                # they turn away; the panel does not show meanwhile
+                resets = []
+                session.resetView = lambda: resets.append(1)
+                controls.eyes = lambda: front
+                controls.palmShown = False
+                hands.joints = {VRHands.LEFT: syntheticHand(VRHands.LEFT), VRHands.RIGHT: syntheticHand(VRHands.RIGHT)}
+                controls.updateGestures(now=30.0)
+                controls.updateGestures(now=30.0 + VRControls.RESET_HOLD_S - 0.05)
+                self.assertEqual(resets, [])
+                self.assertFalse(controls.panelShown())
+                controls.updateGestures(now=30.0 + VRControls.RESET_HOLD_S + 0.01)
+                self.assertEqual(resets, [1])
+                controls.updateGestures(now=33.0)
+                self.assertEqual(resets, [1])
+                self.assertFalse(controls.panelShown())
+                hands.joints[VRHands.RIGHT] = pointing
+                controls.updateGestures(now=34.0)
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT)
+                controls.updateGestures(now=35.0)
+                controls.updateGestures(now=35.0 + VRControls.RESET_HOLD_S + 0.01)
+                self.assertEqual(resets, [1, 1])
+                del session.resetView
             finally:
                 del hands.tracked
                 del controls.eyes
@@ -2962,7 +3034,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertIn("A", [key for key, _ in rows])
             self.assertIn("Both grips", [key for key, _ in rows])
             title, rows = VRHints.hintRows(VRHands.LEFT, "joints", "")
-            self.assertEqual([key for key, _ in rows], ["Palm", "Fist"])
+            self.assertEqual([key for key, _ in rows], ["Palm", "Both palms", "Fist"])
             title, rows = VRHints.hintRows(VRHands.RIGHT, "joints", "Paint the mask")
             self.assertIn(("Pinch", "Paint the mask"), rows)
             self.assertIn("Pinch", [key for key, _ in VRHints.hintRows(VRHands.LEFT, "hand", "")[1]])
@@ -3007,7 +3079,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 controls.gesturesOn = lambda hand: True
                 hints.update()
                 self.assertEqual(left.content[0], "Left hand")
-                self.assertEqual([key for key, _ in left.content[1]], ["Palm", "Fist"])
+                self.assertEqual([key for key, _ in left.content[1]], ["Palm", "Both palms", "Fist"])
                 del controls.gesturesOn
                 # a hand not tracked: no card
                 del window.positions[vtk.vtkEventDataDevice.LeftController]

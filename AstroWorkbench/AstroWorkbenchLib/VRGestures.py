@@ -8,9 +8,13 @@ too):
     fist         the four fingers closed: take the data (one hand), move,
                  turn and zoom them (both hands; VRNavigation)
     palm         the left hand open, its palm towards the eyes: the panel
-                 is shown (VRControls)
+                 is shown (VRControls); both palms, held: back to the start
     poke         the right index tip on the panel: its items
                  (VRControls.updatePoke)
+
+A fist and a pinch count once held for HOLD_S (a hand closing or relaxing
+by chance does nothing); they end at once when the hand opens. The palms:
+their delays are in VRControls.
 
 The joints are in the world (the scale of the room in them): the
 distances are measured in the size of the hand (HAND_SIZE_JOINTS), so the
@@ -46,6 +50,8 @@ PINCH_OFF = 0.38
 # the palm and the eyes, on and off
 PALM_ON = 0.6
 PALM_OFF = 0.3
+# how long a gesture is held before it counts (s)
+HOLD_S = {"fist": 0.4, "pinch": 0.3}
 
 
 def palmNormal(points, hand):
@@ -70,14 +76,19 @@ class HandGestures:
         self.tracked = False
         self.fist = False
         self.pinch = False
+        # the shapes of the hand now, and since when (before HOLD_S)
+        self.shape = {"fist": False, "pinch": False}
+        self.since = {"fist": None, "pinch": None}
         self.palmFacing = False
         self.closed = [False] * len(FINGER_TIPS)
         self.pinchPoint = None
         self.indexTip = None
 
-    def update(self, points, eyes=None):
+    def update(self, points, eyes=None, now=None):
         """points: the 26 joints (world), or None (not tracked); eyes: the
-        head (world). The changes: a set of "fist", "pinch", "palm"."""
+        head (world); now: the time (s), a fist or a pinch counting once
+        held HOLD_S (None: at once, the shapes only). The changes: a set of
+        "fist", "pinch", "palm"."""
         before = (self.fist, self.pinch, self.palmFacing)
         if points is None:
             self.reset()
@@ -93,10 +104,12 @@ class HandGestures:
             reach = np.linalg.norm(points[tip] - palm) / size
             self.closed[index] = reach < (FINGER_OPEN if self.closed[index] else FINGER_CLOSED)
         closed = sum(self.closed)
-        self.fist = closed >= (3 if self.fist else 4)
+        fist = closed >= (3 if self.shape["fist"] else 4)
         apart = np.linalg.norm(points[THUMB_TIP] - points[INDEX_TIP]) / size
         # a fist is no pinch, though the thumb lies on the index
-        self.pinch = not self.fist and not self.closed[1] and apart < (PINCH_OFF if self.pinch else PINCH_ON)
+        pinch = not fist and not self.closed[1] and apart < (PINCH_OFF if self.shape["pinch"] else PINCH_ON)
+        self.fist = self.held("fist", fist, now)
+        self.pinch = self.held("pinch", pinch, now)
         self.pinchPoint = (points[THUMB_TIP] + points[INDEX_TIP]) / 2.0
         self.indexTip = points[INDEX_TIP]
         facing = False
@@ -109,6 +122,19 @@ class HandGestures:
                 facing = cosine > (PALM_OFF if self.palmFacing else PALM_ON)
         self.palmFacing = facing
         return self.changes(before)
+
+    def held(self, name, shape, now):
+        """The gesture on once its shape has lasted HOLD_S (at once
+        without a time), off at once."""
+        self.shape[name] = shape
+        if not shape:
+            self.since[name] = None
+            return False
+        if now is None:
+            return True
+        if self.since[name] is None:
+            self.since[name] = now
+        return now - self.since[name] >= HOLD_S[name]
 
     def changes(self, before):
         now = (self.fist, self.pinch, self.palmFacing)

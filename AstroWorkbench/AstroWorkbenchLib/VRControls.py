@@ -23,7 +23,8 @@ hints beside the hands (VRHints).
 
 With the controllers put down the hands (VRHands; their gestures read from
 their joints: VRGestures): the left palm turned to the eyes shows the
-panel, the right index finger touches its items (updatePoke), a pinch of
+panel, both palms held go back to the start, the right index finger
+touches its items (updatePoke), a pinch of
 the right hand paints with the mask brush (or places or drags markup
 points), fists move the scene; the other
 buttons are on the panel (the channel: its arrows). Without the joints the
@@ -77,9 +78,12 @@ POKE_PRESS_M = 0.008
 POKE_RELEASE_M = 0.02
 POKE_BEHIND_M = 0.04
 # the left palm to the eyes: the panel shows after PALM_SHOW_S, hides
-# PALM_HIDE_S after it turns away (not while the finger is on it)
-PALM_SHOW_S = 0.12
+# PALM_HIDE_S after it turns away (not while the finger is on it); both
+# palms to the eyes held RESET_HOLD_S: back to the start (once, until they
+# turn away)
+PALM_SHOW_S = 0.6
 PALM_HIDE_S = 0.5
+RESET_HOLD_S = 1.0
 
 # the dark colours of the Workbench theme (the headset is always dark: the
 # sky around), amber accent
@@ -748,6 +752,8 @@ class VRControls:
         self.palmSince = None
         self.palmLostAt = None
         self.palmShown = False
+        self.bothPalmsSince = None
+        self.bothPalmsDone = False
         self.pokeDepth = None
         self.poked = False
 
@@ -768,13 +774,14 @@ class VRControls:
 
     def updateGestures(self, now=None):
         """Before each frame: the gestures of the joints of the last frame;
-        a fist grips (VRNavigation), the right pinch paints (the brush), the
-        left palm shows the panel."""
+        a fist grips (VRNavigation), the right pinch is the tool on (the
+        brush, the markups), the left palm shows the panel, both palms held
+        go back to the start."""
         now = time.monotonic() if now is None else now
         eyes = self.eyes()
         for hand, gestures in self.gestures.items():
             points = self.hands.joints.get(hand) if self.hands.tracked(hand) else None
-            changes = gestures.update(points, eyes)
+            changes = gestures.update(points, eyes, now)
             if "fist" in changes:
                 self.navigation.setGrip(hand, gestures.fist)
             if "pinch" in changes:
@@ -786,6 +793,18 @@ class VRControls:
                         self.toolRelease()
                     self.redraw()
         left = self.gestures[VRHands.LEFT]
+        right = self.gestures[VRHands.RIGHT]
+        # both palms: back to the start (the panel does not show meanwhile)
+        if left.palmFacing and right.palmFacing:
+            if self.bothPalmsSince is None:
+                self.bothPalmsSince = now
+            if not self.bothPalmsDone and now - self.bothPalmsSince >= RESET_HOLD_S:
+                self.bothPalmsDone = True
+                self.session.resetView()
+            self.palmSince = None
+            return
+        self.bothPalmsSince = None
+        self.bothPalmsDone = False
         if left.palmFacing:
             self.palmLostAt = None
             if self.palmSince is None:

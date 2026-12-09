@@ -4,6 +4,7 @@ hands, and the bindings of SlicerVirtualReality make them act as the
 controllers:
 
     the left palm    turned to the eyes, the hand open: the panel shows
+    both palms       turned to the eyes, held: back to the start
     the right index  on the panel: its items, as a touch screen
     pinch (right)    the mask brush while held
     fist             grab; both fists: move, turn and zoom the scene
@@ -27,7 +28,9 @@ What is drawn at the hands:
   they come together, so a pinch is seen coming. Without joints (no hand
   tracking), a ring at the hand;
 - a controller: its model (the glTF files of SlicerVirtualReality, the ones
-  VTK draws, hidden) of glass too; the model of VTK where there is none.
+  VTK draws, hidden) of glass too; the model of VTK where there is none. On
+  the Meta Quest controllers the letters of the buttons (A, B, X, Y, and ☰
+  for the menu) float above them, facing the eyes (ButtonLabels).
 
 Glass: brighter at the edges, the data seen through it.
 
@@ -119,6 +122,24 @@ FADE_M = (-0.015, 0.012)
 # the models of the controllers of SlicerVirtualReality: the interaction
 # profile -> left/right glTF file
 CONTROLLER_MODELS = "openxr_controllermodels.json"
+
+# the letters of the buttons, by the folder of the model: for each hand the
+# normal of the face of the controller and the top of each button, in the
+# frame of the model (m; measured on the meshes of the WebXR Input Profiles);
+# "menu" is drawn as ☰ (the Meta button of the right controller: the system)
+BUTTON_LABELS = {
+    "meta_quest_touch_plus": {
+        LEFT: ((0.060, 0.852, -0.521),
+               (("X", (0.0028, 0.0109, -0.0182)), ("Y", (0.0135, 0.0033, -0.0284)),
+                ("menu", (-0.0150, 0.0117, -0.0144)))),
+        RIGHT: ((-0.062, 0.852, -0.520),
+                (("A", (-0.0027, 0.0109, -0.0182)), ("B", (-0.0135, 0.0033, -0.0283)))),
+    },
+}
+# the letters: their height, above the top of their button (m)
+LABEL_HEIGHT_M = 0.008
+LABEL_LIFT_M = 0.007
+LABEL_COLOR = (0.95, 0.70, 0.30)
 
 
 def device(hand):
@@ -226,6 +247,111 @@ def setGlass(actor, fade=False):
 def setPinchColor(actor, pinching):
     actor.GetShaderProperty().GetFragmentCustomUniforms().SetUniform3f(
         "glassColor", list(GLASS_COLORS["pinch" if pinching else "idle"]))
+
+
+# ----------------------------------------------------------------------------
+def glyph(text, height=LABEL_HEIGHT_M):
+    """A letter (or "menu": three bars) as polygons, `height` tall, centred
+    on the origin in the plane z = 0."""
+    if text == "menu":
+        append = vtk.vtkAppendPolyData()
+        bar = height * 0.16
+        for row in (-1, 0, 1):
+            plane = vtk.vtkPlaneSource()
+            y = row * height * 0.36
+            plane.SetOrigin(-height * 0.5, y - bar / 2, 0.0)
+            plane.SetPoint1(height * 0.5, y - bar / 2, 0.0)
+            plane.SetPoint2(-height * 0.5, y + bar / 2, 0.0)
+            append.AddInputConnection(plane.GetOutputPort())
+        append.Update()
+        return append.GetOutput()
+    letters = vtk.vtkVectorText()
+    letters.SetText(text)
+    letters.Update()
+    bounds = letters.GetOutput().GetBounds()
+    scale = height / max(bounds[3] - bounds[2], 1e-9)
+    transform = vtk.vtkTransform()
+    transform.Scale(scale, scale, scale)
+    transform.Translate(-(bounds[0] + bounds[1]) / 2, -(bounds[2] + bounds[3]) / 2, 0.0)
+    fit = vtk.vtkTransformPolyDataFilter()
+    fit.SetInputConnection(letters.GetOutputPort())
+    fit.SetTransform(transform)
+    fit.Update()
+    return fit.GetOutput()
+
+
+def labelsForModel(path, hand):
+    """The (normal, ((text, top), ...)) of the buttons of a controller model,
+    or None (no letters for it)."""
+    for folder, hands in BUTTON_LABELS.items():
+        if folder in path.replace("\\", "/").split("/"):
+            return hands.get(hand)
+    return None
+
+
+class ButtonLabels:
+    """The letters of the buttons of a controller: each above its button,
+    upright and facing the eyes."""
+
+    def __init__(self, renderer, name, normal, buttons):
+        self.renderer = renderer
+        self.labels = []
+        normal = np.asarray(normal, dtype=float)
+        normal /= np.linalg.norm(normal)
+        for text, top in buttons:
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputData(glyph(text))
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            actor.SetPickable(False)
+            actor.SetObjectName(f"{name}{text.capitalize()}")
+            prop = actor.GetProperty()
+            prop.SetLighting(False)
+            prop.SetColor(*LABEL_COLOR)
+            actor.SetVisibility(False)
+            renderer.AddActor(actor)
+            self.labels.append((text, actor, np.asarray(top, dtype=float) + LABEL_LIFT_M * normal))
+
+    def actors(self):
+        return [actor for _, actor, _ in self.labels]
+
+    def remove(self):
+        for actor in self.actors():
+            self.renderer.RemoveActor(actor)
+        self.labels = []
+
+    def hide(self):
+        for actor in self.actors():
+            actor.SetVisibility(False)
+
+    def update(self, pose, eyes, up):
+        """pose: the controller (model to world, vtkMatrix4x4); eyes: the
+        head (world); up: the up of the room (world)."""
+        if eyes is None:
+            self.hide()
+            return
+        model = np.array([[pose.GetElement(i, j) for j in range(4)] for i in range(4)])
+        scale = float(np.linalg.norm(model[:3, 0]))
+        up = np.asarray(up, dtype=float)
+        up /= max(np.linalg.norm(up), 1e-12)
+        for _, actor, local in self.labels:
+            center = (model @ np.append(local, 1.0))[:3]
+            z = np.asarray(eyes, dtype=float) - center
+            x = np.cross(up, z)
+            if np.linalg.norm(x) < 1e-12 or np.linalg.norm(z) < 1e-12:
+                actor.SetVisibility(False)
+                continue
+            x /= np.linalg.norm(x)
+            z /= np.linalg.norm(z)
+            y = np.cross(z, x)
+            matrix = vtk.vtkMatrix4x4()
+            for i in range(3):
+                matrix.SetElement(i, 0, x[i] * scale)
+                matrix.SetElement(i, 1, y[i] * scale)
+                matrix.SetElement(i, 2, z[i] * scale)
+                matrix.SetElement(i, 3, center[i])
+            actor.SetUserMatrix(matrix)
+            actor.SetVisibility(True)
 
 
 # ----------------------------------------------------------------------------
@@ -479,6 +605,7 @@ class VRHands:
         self.glows = {}
         self.controllers = {}
         self.controllerFiles = {}
+        self.buttonLabels = {}
         self.ray = None
         self.rayLine = None
         self.pinching = {LEFT: False, RIGHT: False}
@@ -536,6 +663,7 @@ class VRHands:
     def actors(self):
         actors = list(self.rings.values()) + self.handActors() + [glow.actor for glow in self.glows.values()]
         actors += [actor for actor in self.controllers.values() if actor is not None]
+        actors += [actor for labels in self.buttonLabels.values() if labels is not None for actor in labels.actors()]
         return actors + ([self.ray] if self.ray is not None else [])
 
     def remove(self):
@@ -548,6 +676,7 @@ class VRHands:
         self.glows = {}
         self.controllers = {}
         self.controllerFiles = {}
+        self.buttonLabels = {}
         self.ray = None
         self.rayLine = None
         self.renderer = None
@@ -592,6 +721,9 @@ class VRHands:
         old = self.controllers.get(hand)
         if old is not None:
             self.renderer.RemoveActor(old)
+        oldLabels = self.buttonLabels.pop(hand, None)
+        if oldLabels is not None:
+            oldLabels.remove()
         actor = None
         surface = loadControllerModel(path) if path else None
         if surface is not None:
@@ -605,6 +737,9 @@ class VRHands:
             actor.SetVisibility(False)
             setGlass(actor)
             self.renderer.AddActor(actor)
+            buttons = labelsForModel(path, hand)
+            if buttons is not None:
+                self.buttonLabels[hand] = ButtonLabels(self.renderer, f"AstroVRButtons{side(hand)}", *buttons)
         self.controllerFiles[hand] = path
         self.controllers[hand] = actor
         return actor
@@ -656,6 +791,9 @@ class VRHands:
             controller = self.controllers.get(hand)
             if controller is not None:
                 controller.SetVisibility(False)
+            labels = self.buttonLabels.get(hand)
+            if labels is not None:
+                labels.hide()
             joints = self.locateJoints(hand)
             self.joints[hand] = joints[0] if joints is not None else None
             if joints is not None and skinnedHand is not None:
@@ -688,7 +826,21 @@ class VRHands:
         if pose is not None:
             controller.SetUserMatrix(pose)
             setPinchColor(controller, pinching)
+        labels = self.buttonLabels.get(hand)
+        if labels is not None:
+            if pose is not None:
+                labels.update(pose, self.eyes(), self.renderWindow.GetPhysicalViewUp())
+            else:
+                labels.hide()
         self.setModelVisible(hand, pose is None)
+
+    def eyes(self):
+        """The head (world), or None."""
+        matrix = vtk.vtkMatrix4x4()
+        if self.renderWindow is None or not self.renderWindow.GetDeviceToWorldMatrixForDevice(
+                vtk.vtkEventDataDevice.HeadMountedDisplay, matrix):
+            return None
+        return [matrix.GetElement(i, 3) for i in range(3)]
 
     def setModelVisible(self, hand, visible):
         """The model of the controller VTK draws at a hand (the Quest

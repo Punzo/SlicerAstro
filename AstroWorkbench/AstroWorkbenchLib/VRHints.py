@@ -4,8 +4,8 @@ headset, without a manual. They follow what is in the hands:
 
 - the controllers: their buttons (A, B, X, Y, the sticks, the grips, the
   menu button, the trigger);
-- the bare hands, with their joints (VRGestures): the palm, the index on
-  the panel, the pinch, the fists;
+- the bare hands, with their joints (VRGestures): the palm, both palms, the
+  index on the panel, the pinch, the fists;
 - the bare hands without their joints: the pinches of the runtime.
 
 The line of the right trigger (or pinch) says what it does now: press the
@@ -65,6 +65,7 @@ def hintRows(hand, kind, trigger):
         if left:
             return "Left hand", [
                 ("Palm", "Turn it to you: the panel"),
+                ("Both palms", "Hold: back to the start"),
                 ("Fist", "Take the data"),
             ]
         return "Right hand", [
