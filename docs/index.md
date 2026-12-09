@@ -7,6 +7,8 @@ views with world coordinates (WCS), smoothing, masking, moment maps,
 profiles, position-velocity diagrams, kinematic modelling with 3DBarolo,
 reprojection and mosaicking, source catalogues and measurements on the sky.
 
+![The AstroWorkbench of SlicerAstro](_static/AstroWorkbench.png)
+
 ::::{grid} 2
 :gutter: 2
 
@@ -14,6 +16,18 @@ reprojection and mosaicking, source catalogues and measurements on the sky.
 :link: user_guide/getting_started
 :link-type: doc
 Install SlicerAstro, load a data cube and explore it.
+:::
+
+:::{grid-item-card} Tutorials
+:link: tutorials/index
+:link-type: doc
+Step by step on WEIN069: from the first cube to 3DBarolo and virtual reality.
+:::
+
+:::{grid-item-card} Python scripting
+:link: user_guide/scripting
+:link-type: doc
+Run the modules, turn the 3D view and make movies from Python.
 :::
 
 :::{grid-item-card} Modules
@@ -25,7 +39,7 @@ What each module does and how to use it.
 :::{grid-item-card} Developer guide
 :link: developer_guide/build
 :link-type: doc
-Build from source, architecture, tests and validation.
+Build from source, architecture, tests.
 :::
 
 :::{grid-item-card} Citing SlicerAstro
@@ -34,6 +48,13 @@ Build from source, architecture, tests and validation.
 References to cite when you use SlicerAstro.
 :::
 ::::
+
+```{toctree}
+:caption: Tutorials
+:maxdepth: 2
+
+tutorials/index
+```
 
 ```{toctree}
 :caption: User guide
@@ -47,6 +68,7 @@ user_guide/virtual_reality
 user_guide/sample_data
 user_guide/modules/index
 user_guide/measurements
+user_guide/scripting
 user_guide/troubleshooting
 ```
 
@@ -58,7 +80,6 @@ developer_guide/build
 developer_guide/architecture
 developer_guide/testing
 developer_guide/continuous_integration
-developer_guide/reprojection_validation
 ```
 
 ```{toctree}

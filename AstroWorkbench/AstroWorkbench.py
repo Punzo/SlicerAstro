@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import shutil
 
@@ -1380,6 +1381,32 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             developer.click()
             self.process()
             self.assertFalse(console.visible)
+
+        # error log button: the error log below the views, in the theme; a
+        # new error while it is hidden colours the button, seen once shown
+        errorLogButton = slicer.util.findChild(mainWindow, "ErrorLogButton")
+        errorLog = mainWindow.findChild("QDockWidget", "ErrorLogDockWidget")
+        if errorLog is not None:
+            if errorLog.visible:
+                errorLogButton.click()
+                self.process()
+            area = mainWindow.dockWidgetArea(errorLog)
+            logging.error("AstroWorkbench test: an error for the error log button")
+            self.process()
+            self.assertEqual(workbench().errorLogAlert, "err")
+            errorLogButton.click()
+            self.process()
+            self.assertTrue(errorLog.visible)
+            self.assertTrue(errorLogButton.checked)
+            self.assertIsNone(workbench().errorLogAlert)
+            self.assertEqual(mainWindow.dockWidgetArea(errorLog), qt.Qt.BottomDockWidgetArea)
+            clear = errorLog.findChild("QPushButton", "ClearButton")
+            self.assertEqual(clear.text, "Clear")
+            self.assertEqual(clear.property("astroRole"), "actionChip")
+            # closed with its own button: the error log button follows
+            errorLog.close()
+            self.process()
+            self.assertFalse(errorLogButton.checked)
 
         # leaving: the masks are shown in all the views again
         workbench().exit()
@@ -3490,30 +3517,79 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                         self.assertIn("What to do:", box.detailedText)
                         self.assertIn("Backend: OpenXR", box.detailedText)
                         self.assertIn("Error of SlicerVirtualReality:", box.detailedText)
-                        # the failure in the dialog of the start: no progress
-                        # bar, the OK button
-                        self.assertTrue(bar.vrProgress.isHidden())
+                        # the failure in a box of its own (the one of the
+                        # start closed): no progress bar, the OK button, the
+                        # whole text shown
+                        self.assertIsNone(box.findChild(qt.QWidget, "VirtualRealityProgress"))
                         self.assertTrue(box.button(qt.QMessageBox.Ok).visible)
+                        self.assertEqual(box.windowModality, qt.Qt.NonModal)
+                        informative = box.findChild(qt.QLabel, "qt_msgbox_informativelabel")
+                        self.assertGreaterEqual(informative.height, informative.heightForWidth(informative.width))
                         # the badge is drawn on the icon
                         badged = qt.QIcon(bar.vrButton.icon).pixmap(15, 15).toImage()
                         plain = Views.viewIcon("headset").pixmap(15, 15).toImage()
                         self.assertNotEqual(badged, plain)
                         box.close()
                         self.process()
-                        # while it starts: the progress bar, no button
+                        # while it starts: the progress bar and Cancel, modal
                         box = bar.virtualRealityBox()
                         self.assertTrue(box.visible)
                         self.assertEqual(box.text, "Starting virtual reality")
                         self.assertTrue(bar.vrProgressBar.visible)
                         self.assertEqual(bar.vrProgressLabel.text, "Checking the virtual reality runtime…")
                         self.assertEqual(bar.vrProgressBar.maximum, VRSession.START_STEPS)
-                        self.assertFalse(box.button(qt.QMessageBox.Ok).visible)
+                        self.assertIsNone(box.button(qt.QMessageBox.Ok))
+                        self.assertTrue(box.button(qt.QMessageBox.Cancel).visible)
+                        self.assertEqual(box.windowModality, qt.Qt.ApplicationModal)
                         box.close()
                         self.process()
                         # the steps reported (here: the checks, then the failure)
                         steps = []
                         self.assertFalse(session.start(bar.viewNode, None, lambda step, text: steps.append(step)))
                         self.assertEqual(steps, [0])
+                        # cancelled (progress returns False): no failure, and
+                        # before the connection nothing is connected
+                        self.assertFalse(session.start(bar.viewNode, None, lambda step, text: False))
+                        self.assertIsNone(session.lastError)
+                        self.assertIn("cancelled", session.lastMessage)
+                        # the probe of the runtime (a process of its own): here
+                        # the runtime of the test is missing (an error at once),
+                        # killed when it takes too long, cancelled
+                        probe = VRSetup.probeOpenXR()
+                        self.assertIn(probe["stage"], ("error", "skipped"))
+                        if probe["stage"] != "skipped":
+                            self.assertFalse(probe["ok"])
+                            self.assertEqual(VRSetup.probeOpenXR(seconds=0)["stage"], "no-answer")
+                            self.assertEqual(VRSetup.probeOpenXR(waiting=lambda: False)["stage"], "cancelled")
+                        savedCheck, savedProbe = VRSetup.check, VRSetup.probeOpenXR
+                        VRSetup.check = lambda: {"ok": True, "backend": VRSetup.backend(), "runtime": "Test"}
+                        try:
+                            # a runtime that does not answer: a failure, no
+                            # connection tried
+                            VRSetup.probeOpenXR = lambda **kwargs: {"ok": False, "stage": "no-answer",
+                                                                    "message": "No answer."}
+                            self.assertFalse(session.start(bar.viewNode, None, lambda step, text: True))
+                            self.assertEqual(session.lastError["stage"], "connection")
+                            self.assertIn("No answer.", session.lastError["details"])
+                            self.assertFalse(session.logic().GetVirtualRealityConnected())
+                            # cancelled while it is asked
+                            VRSetup.probeOpenXR = lambda **kwargs: {"ok": False, "stage": "cancelled",
+                                                                    "message": "Cancelled."}
+                            self.assertFalse(session.start(bar.viewNode, None, lambda step, text: True))
+                            self.assertIsNone(session.lastError)
+                            self.assertIn("cancelled", session.lastMessage)
+                            VRSetup.probeOpenXR = lambda **kwargs: {"ok": True, "stage": "answered", "message": ""}
+                            steps = []
+                            self.assertFalse(session.start(bar.viewNode, None,
+                                                           lambda step, text: steps.append(step) or step < 1))
+                            self.assertEqual(steps, [0, 1])
+                            self.assertIsNone(session.lastError)
+                            self.assertFalse(session.logic().GetVirtualRealityConnected())
+                            self.assertFalse(session.isRunning())
+                        finally:
+                            VRSetup.check, VRSetup.probeOpenXR = savedCheck, savedProbe
+                        session.lastError = failure
+                        session.notify()
                         # the other 3D views keep their icon
                         for other in bars[1:]:
                             self.assertIsNone(other.virtualRealityFailed())

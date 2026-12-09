@@ -93,9 +93,3 @@ The contours of data on another grid (AstroVolume, *Contours*) use this
 module: the data are reprojected on the grid of the shown data (bilinear),
 then the levels are computed. Both steps run in the background, with the
 progress and *Cancel* in the *Draw contours* button.
-
-## Accuracy
-
-The results agree with astropy reproject, casacore (CASA) and Montage within
-the rounding of the data: see
-[Validation of the reprojection](../../developer_guide/reprojection_validation.md).

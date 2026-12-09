@@ -43,6 +43,7 @@ SHORTCUTS = [
         (KEY_PLAY, "play or pause the channels"),
         (KEY_ABOUT, "this window"),
         ("Ctrl+3", "Python console (developer button)"),
+        ("Ctrl+0", "error log (error log button)"),
         ("drag a dataset", "show it in one view (the 3D view renders it)"),
         ("click in a view", "make it the active view (the scrubber moves it)"),
     ]),

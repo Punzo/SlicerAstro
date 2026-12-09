@@ -9,6 +9,7 @@ Leaving the mode (the full Slicer button, Ctrl+Shift+W) restores everything."""
 
 import os
 
+import ctk
 import qt
 import vtk
 
@@ -21,6 +22,9 @@ from . import Sections
 from .Inspector import Inspector
 from .Views import ViewDecorator, ViewVisibility
 from . import Scenes
+
+ERROR_LOG_TOOLTIP = "Error log: messages, warnings and errors (Ctrl+0)"
+ERROR_LOG_HEIGHT = 240
 
 VIEW_COLOR = (7 / 255.0, 10 / 255.0, 18 / 255.0)
 # Slicer's default gradient of the 3D views (vtkMRMLViewNode), in the light theme
@@ -227,6 +231,10 @@ class HeaderBar(qt.QFrame):
         self.developerButton.setObjectName("DeveloperButton")
         self.developerButton.connect("toggled(bool)", self.workbench.setPythonConsoleVisible)
         layout.addWidget(self.developerButton)
+        self.errorLogButton = iconButton("errorLog", ERROR_LOG_TOOLTIP, checkable=True)
+        self.errorLogButton.setObjectName("ErrorLogButton")
+        self.errorLogButton.connect("toggled(bool)", self.workbench.setErrorLogVisible)
+        layout.addWidget(self.errorLogButton)
         self.fullSlicerButton = iconButton("exitWorkbench", "Leave the Workbench: full Slicer interface (Ctrl+Shift+W)")
         self.fullSlicerButton.setObjectName("FullSlicerButton")
         # the header is deleted by exit(): called after the click is handled
@@ -501,6 +509,9 @@ class DatasetDrawer(qt.QFrame):
     def refresh(self):
         for card in self.cards:
             self.cardsLayout.removeWidget(card)
+            # hidden at once: deleteLater waits for the main event loop (not
+            # run by a refresh within a nested loop, e.g. a progress wait)
+            card.hide()
             card.deleteLater()
         self.cards = []
         activeID = self.workbench.activeVolumeID()
@@ -793,6 +804,7 @@ class Workbench:
         self.inspector = None
         self.scrubberBar = None
         self.shortcuts = []
+        self.errorLogAlert = None
         self.views = ViewDecorator(self)
         self.visibility = ViewVisibility()
         self.visibility.onUpdated = self.refresh3DViewBars
@@ -961,6 +973,65 @@ class Workbench:
             button.blockSignals(True)
             button.checked = visible
             button.blockSignals(False)
+
+    def errorLogDock(self):
+        return slicer.util.mainWindow().findChild("QDockWidget", "ErrorLogDockWidget")
+
+    def onErrorLogVisibilityChanged(self, visible):
+        """The error log closed with its own button: the error log button
+        unchecked. Shown: its new warnings and errors seen."""
+        button = self.header.errorLogButton
+        if button.checked != visible:
+            button.blockSignals(True)
+            button.checked = visible
+            button.blockSignals(False)
+        if visible:
+            self.setErrorLogAlert(None)
+
+    def onErrorLogEntryAdded(self, level):
+        """A new warning or error while the error log is hidden: the icon of
+        its button in the colour of the worst one (as the error log icon of
+        Slicer's status bar)."""
+        dock = self.errorLogDock()
+        if dock is None or dock.visible:
+            return
+        if level >= ctk.ctkErrorLogLevel.Error:
+            self.setErrorLogAlert("err")
+        elif level >= ctk.ctkErrorLogLevel.Warning and self.errorLogAlert != "err":
+            self.setErrorLogAlert("warn")
+
+    def setErrorLogAlert(self, token):
+        """None: no new warnings or errors; "warn" or "err": the colour of the
+        icon of the error log button, and its tooltip."""
+        self.errorLogAlert = token
+        if self.header is None:
+            return
+        button = self.header.errorLogButton
+        button.setIcon(theme().icon("errorLog", token or "muted"))
+        news = {"warn": "New warnings", "err": "New errors"}.get(token)
+        button.toolTip = f"{ERROR_LOG_TOOLTIP}. {news} since it was last shown." if news else ERROR_LOG_TOOLTIP
+
+    def setErrorLogVisible(self, visible):
+        """The error log of Slicer below the views (its place in Slicer kept,
+        restored when leaving the Workbench)."""
+        mainWindow = slicer.util.mainWindow()
+        dock = self.errorLogDock()
+        if dock is None:
+            return
+        if visible and not dock.floating and mainWindow.dockWidgetArea(dock) != qt.Qt.BottomDockWidgetArea:
+            self.saved.setdefault("errorLogArea", mainWindow.dockWidgetArea(dock))
+            # in a row of its own below the channel scrubber (the width of
+            # the views), not beside it
+            scrubber = mainWindow.findChild("QDockWidget", "WorkbenchScrubber")
+            if scrubber is not None and scrubber.visible:
+                mainWindow.splitDockWidget(scrubber, dock, qt.Qt.Vertical)
+            else:
+                mainWindow.addDockWidget(qt.Qt.BottomDockWidgetArea, dock)
+            dock.visible = True
+            mainWindow.resizeDocks([dock], [ERROR_LOG_HEIGHT], qt.Qt.Vertical)
+        dock.visible = visible
+        if visible:
+            dock.raise_()
 
     def setPythonConsoleVisible(self, visible):
         mainWindow = slicer.util.mainWindow()
@@ -1410,6 +1481,14 @@ class Workbench:
         if console is not None:
             console.connect("visibilityChanged(bool)", self.onConsoleVisibilityChanged)
             self.onConsoleVisibilityChanged(console.visible)
+        # the error log button: the error log of Slicer, and its new warnings
+        # and errors
+        self.errorLogAlert = None
+        errorLog = self.errorLogDock()
+        if errorLog is not None:
+            errorLog.connect("visibilityChanged(bool)", self.onErrorLogVisibilityChanged)
+            self.onErrorLogVisibilityChanged(errorLog.visible)
+            slicer.app.errorLogModel().connect("entryAdded(ctkErrorLogLevel::LogLevel)", self.onErrorLogEntryAdded)
         # the menus (e.g. the right-click menus of the views) and the dialogs
         # (e.g. Add data, file dialogs) in the theme; the Python console too
         theme().setPopupsThemed(True)
@@ -1609,10 +1688,12 @@ class Workbench:
                       "welcomeTextColor": "subtle"}
 
     def styleConsole(self):
-        """The Python console (and its dock) in the colours of the theme;
-        Slicer's colours are kept to be restored (restoreConsole)."""
+        """The Python console (and its dock) and the error log in the colours
+        of the theme; Slicer's colours are kept to be restored
+        (restoreConsole)."""
         console = slicer.app.pythonConsole() if hasattr(slicer.app, "pythonConsole") else None
         dock = slicer.util.mainWindow().findChild("QDockWidget", "PythonConsoleDockWidget")
+        self.styleErrorLog()
         if console is None:
             return
         if "console" not in self.saved:
@@ -1631,6 +1712,57 @@ class Workbench:
         dock = slicer.util.mainWindow().findChild("QDockWidget", "PythonConsoleDockWidget")
         if dock is not None:
             theme().removeFrom(dock)
+        self.restoreErrorLog()
+
+    # the filter and clear buttons of Slicer's error log, as chips of the
+    # theme: (object name, text, icon, colour of the icon)
+    ERROR_LOG_BUTTONS = (("ShowAllEntryButton", "All", "list", "muted"),
+                         ("ShowErrorEntryButton", "Errors", "close", "err"),
+                         ("ShowWarningEntryButton", "Warnings", "warning", "warn"),
+                         ("ShowInfoEntryButton", "Messages", "info", "muted"),
+                         ("ClearButton", "Clear", "clearList", "muted"))
+
+    def styleErrorLog(self):
+        """The error log (its table, the details of a message) in the theme;
+        its buttons as chips with the icons of the theme (and no mnemonic
+        underlines). Slicer's texts and icons are kept to be restored."""
+        dock = self.errorLogDock()
+        if dock is None:
+            return
+        saved = self.saved.setdefault("errorLogButtons", {})
+        for name, text, icon, token in self.ERROR_LOG_BUTTONS:
+            button = dock.findChild("QPushButton", name)
+            if button is None:
+                continue
+            if name not in saved:
+                saved[name] = (button.text, button.icon, button.property("astroRole"))
+            button.text = text
+            button.setIcon(theme().icon(icon, token))
+            button.setIconSize(qt.QSize(16, 16))
+            button.setProperty("astroRole", "actionChip")
+        theme().applyTo(dock)
+        # the new role restyled (a sheet set on the application does not
+        # restyle a polished widget by itself)
+        for name, text, icon, token in self.ERROR_LOG_BUTTONS:
+            button = dock.findChild("QPushButton", name)
+            if button is not None:
+                button.style().unpolish(button)
+                button.style().polish(button)
+
+    def restoreErrorLog(self):
+        dock = self.errorLogDock()
+        saved = self.saved.pop("errorLogButtons", {})
+        if dock is None:
+            return
+        theme().removeFrom(dock)
+        for name, (text, icon, role) in saved.items():
+            button = dock.findChild("QPushButton", name)
+            if button is not None:
+                button.text = text
+                button.setIcon(icon)
+                button.setProperty("astroRole", role)
+                button.style().unpolish(button)
+                button.style().polish(button)
 
     def exit(self):
         if not self.active:
@@ -1655,6 +1787,15 @@ class Workbench:
         console = mainWindow.findChild("QDockWidget", "PythonConsoleDockWidget")
         if console is not None:
             console.disconnect("visibilityChanged(bool)", self.onConsoleVisibilityChanged)
+        errorLog = self.errorLogDock()
+        if errorLog is not None:
+            errorLog.disconnect("visibilityChanged(bool)", self.onErrorLogVisibilityChanged)
+            slicer.app.errorLogModel().disconnect("entryAdded(ctkErrorLogLevel::LogLevel)",
+                                                  self.onErrorLogEntryAdded)
+            # back in its place of Slicer
+            area = self.saved.pop("errorLogArea", None)
+            if area is not None and not errorLog.floating:
+                mainWindow.addDockWidget(area, errorLog)
         mainWindow.setContextMenuPolicy(self.saved.get("contextMenuPolicy", qt.Qt.DefaultContextMenu))
         theme().setPopupsThemed(False)
         theme().disconnect("themeChanged()", self.styleConsole)

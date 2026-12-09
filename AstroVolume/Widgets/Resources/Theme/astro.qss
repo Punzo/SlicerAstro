@@ -446,6 +446,19 @@ QToolButton[astroRole="actionChip"] {
 }
 QToolButton[astroRole="actionChip"]:hover { color: @text@; border-style: solid; }
 QToolButton[astroRole="actionChip"]:checked { background: @accent-soft@; border: 1px solid @accent@; color: @text@; }
+/* the same chips as push buttons (e.g. the filters of Slicer's error log) */
+QPushButton[astroRole="actionChip"] {
+  background: transparent;
+  border: 1px dashed @line-strong@;
+  border-radius: 9px;
+  padding: 1px 8px;
+  min-height: 22px;
+  color: @muted@;
+  font-size: 11px;
+  font-weight: normal;
+}
+QPushButton[astroRole="actionChip"]:hover { color: @text@; border-style: solid; background: transparent; }
+QPushButton[astroRole="actionChip"]:checked { background: @accent-soft@; border: 1px solid @accent@; color: @text@; }
 QWidget[astroRole="lineage"] { border: none; border-left: 1px solid @line-strong@; margin-left: 4px; }
 QToolButton[astroRole="product"] {
   border: none;

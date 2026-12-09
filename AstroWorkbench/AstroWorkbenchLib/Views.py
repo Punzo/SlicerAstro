@@ -513,33 +513,39 @@ class ThreeDViewBar(ViewBar):
         session.controls.setSegmentControl(self.maskSegments, self.selectMaskSegment, self.addMaskSegment)
         session.controls.setMeasureControl(self.selectMeasure)
         # the start blocks the application (the connection above all): its
-        # steps in a dialog, closed when in the headset, the failure in it
+        # steps in a dialog with Cancel, closed when in the headset; a
+        # failure in a box of its own
         box = self.virtualRealityBox()
+        self.vrCancelled = False
+        # Cancel, Escape or the close button of the dialog: the start stops
+        # at its next step (a click during the connection, which blocks the
+        # application, counts when the runtime answers)
+        box.connect("finished(int)", lambda result: setattr(self, "vrCancelled", True))
 
         def progress(step, text):
             if alive(box) and alive(self.vrProgressBar):
                 self.vrProgressBar.setValue(step)
                 self.vrProgressLabel.setText(text)
-                # painted before the next step (no clicks meanwhile)
-                for _ in range(2):
-                    slicer.app.processEvents(qt.QEventLoop.ExcludeUserInputEvents)
+            # painted before the next step; the dialog is modal: only its
+            # Cancel is clicked meanwhile
+            for _ in range(2):
+                slicer.app.processEvents()
+            return not self.vrCancelled
 
-        if session.start(self.viewNode, bounds, progress):
-            if alive(box):
-                box.close()
+        started = session.start(self.viewNode, bounds, progress)
+        if alive(box):
+            box.close()
+        if started:
             return
         statusBar = getattr(self.workbench, "statusBar", None)
         if alive(statusBar):
             statusBar.showMessage(session.lastMessage, 15000)
         if session.lastError is not None:
             self.showVirtualRealityError(session.lastError)
-        elif alive(box):
-            box.close()
 
-    def virtualRealityBox(self):
-        """The dialog of the start of the headset (the user asked for it,
-        2026-12-09): a progress bar while it starts, then the failure if it
-        fails (showVirtualRealityError). Not modal for the application."""
+    def virtualRealityMessageBox(self, modality):
+        """A message box of virtual reality (the start, its failure): the
+        one shown before is closed."""
         old = getattr(self, "vrErrorBox", None)
         if alive(old):
             old.close()
@@ -548,7 +554,16 @@ class ThreeDViewBar(ViewBar):
         theme().applyToDialog(box)
         box.setAttribute(qt.Qt.WA_DeleteOnClose)
         box.setWindowTitle("Virtual reality")
-        box.setWindowModality(qt.Qt.NonModal)
+        box.setWindowModality(modality)
+        self.vrErrorBox = box
+        return box
+
+    def virtualRealityBox(self):
+        """The dialog of the start of the headset (the user asked for it,
+        2026-12-09): a progress bar and Cancel while it starts. Modal for
+        the application: the start blocks it anyway, and nothing else is
+        clicked meanwhile (a second start)."""
+        box = self.virtualRealityMessageBox(qt.Qt.ApplicationModal)
         # the icon and both texts before the progress: setting them lays the
         # box out again (the box keeps its size after: the step is in a
         # label of its own, one line)
@@ -571,10 +586,8 @@ class ThreeDViewBar(ViewBar):
         progress.setMinimumWidth(420)
         layout = box.layout()
         layout.addWidget(progress, layout.rowCount(), 0, 1, layout.columnCount())
-        # no button while it starts (Qt adds OK to a box without one)
-        box.setStandardButtons(qt.QMessageBox.Ok)
-        box.button(qt.QMessageBox.Ok).hide()
-        self.vrErrorBox = box
+        box.setStandardButtons(qt.QMessageBox.Cancel)
+        theme().applyToDialog(box)
         self.vrProgress = progress
         self.vrProgressLabel = label
         self.vrProgressBar = bar
@@ -584,21 +597,20 @@ class ThreeDViewBar(ViewBar):
         return box
 
     def showVirtualRealityError(self, error):
-        """Why the headset could not start, in the dialog of the start (or a
-        new one): a few words, what to do, and everything known in the
-        details."""
-        box = getattr(self, "vrErrorBox", None)
-        if not alive(box):
-            box = self.virtualRealityBox()
-        progress = getattr(self, "vrProgress", None)
-        if alive(progress):
-            progress.hide()
+        """Why the headset could not start: a few words, what to do, and
+        everything known in the details. A new box, everything set before
+        it is shown: on Wayland a box shown a moment before (the progress)
+        and resized gets its first size back from the compositor, which
+        cut the text. Not modal for the application."""
+        box = self.virtualRealityMessageBox(qt.Qt.NonModal)
         box.setIcon(qt.QMessageBox.Warning)
         box.setText(error["text"])
         box.setInformativeText(error["informative"])
         box.setDetailedText(error["details"])
-        box.button(qt.QMessageBox.Ok).show()
-        box.adjustSize()
+        box.setStandardButtons(qt.QMessageBox.Ok)
+        theme().applyToDialog(box)
+        box.show()
+        return box
 
     def masksSection(self):
         """The Masks section of the Mask tab, or None (the workbench left)."""

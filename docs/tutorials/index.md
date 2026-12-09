@@ -1,0 +1,71 @@
+# Tutorials
+
+The tutorials go step by step through the analysis of one data cube,
+**WEIN069**, in the SlicerAstro application. WEIN069 is an HI cube of a
+galaxy group in the Zone of Avoidance with a tidal tail, from the WSRT survey
+of the Perseus-Pisces filament (Ramatsoku et al. 2016). It comes with a
+SoFiA 2 mask and catalogue of its sources (sample **WEIN069_MASK**). Both are
+samples of SlicerAstro, a click away on the Home page. The contours tutorial
+also uses NGC 2403 (its HI cube and an optical image of the Digitized Sky
+Survey).
+
+![WEIN069 in 3D: the volume rendering and the SoFiA mask](../images/hero_3d.webp)
+
+::::{grid} 2
+:gutter: 2
+
+:::{grid-item-card} 1. A first look at a data cube
+:link: first_cube
+:link-type: doc
+Load WEIN069, move through the channels, look at it in 3D, change the
+colours.
+:::
+
+:::{grid-item-card} 2. Sources, masks and measurements
+:link: sources_and_masks
+:link-type: doc
+The SoFiA mask and catalogue, editing a mask, measuring on the sky.
+:::
+
+:::{grid-item-card} 3. Moment maps, spectra and contours
+:link: moments_and_profiles
+:link-type: doc
+Moment maps of the largest galaxy, the integrated spectrum, contours.
+:::
+
+:::{grid-item-card} 4. Contours
+:link: contours
+:link-type: doc
+Contours of WEIN069 over its channel maps; the HI column density of
+NGC 2403 over the DSS image.
+:::
+
+:::{grid-item-card} 5. Kinematics: PV slices and 3DBarolo
+:link: kinematics
+:link-type: doc
+A position-velocity slice and a tilted-ring model of the largest galaxy.
+:::
+
+:::{grid-item-card} 6. WEIN069 in virtual reality
+:link: astrovr
+:link-type: doc
+The cube in the headset, under the Milky Way or in your room.
+:::
+
+:::{grid-item-card} Python scripting
+:link: ../user_guide/scripting
+:link-type: doc
+The same steps from Python, a turning 3D view and movies.
+:::
+::::
+
+```{toctree}
+:hidden:
+
+first_cube
+sources_and_masks
+moments_and_profiles
+contours
+kinematics
+astrovr
+```

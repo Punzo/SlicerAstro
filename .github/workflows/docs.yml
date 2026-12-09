@@ -4,9 +4,9 @@ name: Documentation
 
 on:
   push:
-    paths: ["docs/**", "vtkAstroReproject/Testing/validation/README.md", ".readthedocs.yaml", ".github/workflows/docs.yml"]
+    paths: ["docs/**", ".readthedocs.yaml", ".github/workflows/docs.yml"]
   pull_request:
-    paths: ["docs/**", "vtkAstroReproject/Testing/validation/README.md", ".readthedocs.yaml", ".github/workflows/docs.yml"]
+    paths: ["docs/**", ".readthedocs.yaml", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:

@@ -685,6 +685,9 @@ void vtkSlicerAstroModelingLogic::FinishOperation(int result)
         }
       this->UpdateResultsGeometry(pnode);
       this->UpdateResultContours(pnode);
+      // a new model (created, fitted or calculated from the table): its
+      // region hidden by default (the Model region chip shows it)
+      this->SetResultContoursVisibility(GetModelMaskSegmentID(), false);
       }
     else if (operation != vtkMRMLAstroModelingParametersNode::UPDATE)
       {

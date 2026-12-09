@@ -8,7 +8,9 @@ SteamVR do, without starting them.
 
 import json
 import os
+import subprocess
 import sys
+import time
 
 import qt
 import slicer
@@ -281,6 +283,155 @@ def check(name=None):
     return result
 
 
+# the OpenXR runtime asked for the headset in a process of its own: a runtime
+# can block the application in the connection with no end (WiVRn while no
+# headset is connected to its server: it takes the connection, never
+# answers). Seconds before it is called unanswered.
+OPENXR_PROBE_SECONDS = 5.0
+_XR_RESULTS = {
+    -2: "XR_ERROR_RUNTIME_FAILURE", -4: "XR_ERROR_API_VERSION_UNSUPPORTED", -6: "XR_ERROR_INITIALIZATION_FAILED",
+    -10: "XR_ERROR_LIMIT_REACHED", -34: "XR_ERROR_FORM_FACTOR_UNSUPPORTED", -35: "XR_ERROR_FORM_FACTOR_UNAVAILABLE",
+    -51: "XR_ERROR_RUNTIME_UNAVAILABLE",
+}
+# the probe: xrCreateInstance, xrGetSystem (a head-mounted display),
+# xrDestroyInstance with the loader given; prints OK, or the call and its result
+_PROBE_CODE = r"""
+import ctypes, sys
+class AppInfo(ctypes.Structure):
+    _fields_ = [("applicationName", ctypes.c_char * 128), ("applicationVersion", ctypes.c_uint32),
+                ("engineName", ctypes.c_char * 128), ("engineVersion", ctypes.c_uint32),
+                ("apiVersion", ctypes.c_uint64)]
+class CreateInfo(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int32), ("next", ctypes.c_void_p), ("createFlags", ctypes.c_uint64),
+                ("applicationInfo", AppInfo), ("enabledApiLayerCount", ctypes.c_uint32),
+                ("enabledApiLayerNames", ctypes.c_void_p), ("enabledExtensionCount", ctypes.c_uint32),
+                ("enabledExtensionNames", ctypes.c_void_p)]
+class SystemGetInfo(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int32), ("next", ctypes.c_void_p), ("formFactor", ctypes.c_int32)]
+loader = ctypes.CDLL(sys.argv[1])
+info = CreateInfo(type=3)
+info.applicationInfo.applicationName = b"SlicerAstro probe"
+info.applicationInfo.engineName = b"SlicerAstro"
+info.applicationInfo.apiVersion = 1 << 48
+instance = ctypes.c_uint64(0)
+result = loader.xrCreateInstance(ctypes.byref(info), ctypes.byref(instance))
+if result < 0:
+    print("xrCreateInstance", result, flush=True)
+    sys.exit(0)
+systemId = ctypes.c_uint64(0)
+result = loader.xrGetSystem(instance, ctypes.byref(SystemGetInfo(type=4, formFactor=1)), ctypes.byref(systemId))
+loader.xrDestroyInstance(instance)
+print("OK" if result >= 0 else f"xrGetSystem {result}", flush=True)
+"""
+
+
+def openXRLoaderPath():
+    """The OpenXR loader of this application (loaded with
+    SlicerVirtualReality), or "" (not found)."""
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/self/maps") as maps:
+                for line in maps:
+                    fields = line.split()
+                    if len(fields) >= 6 and "openxr_loader" in os.path.basename(fields[-1]):
+                        return fields[-1]
+        except OSError:
+            pass
+    elif sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+        kernel32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        handle = kernel32.GetModuleHandleW("openxr_loader.dll")
+        if handle:
+            buffer = ctypes.create_unicode_buffer(32768)
+            if kernel32.GetModuleFileNameW(handle, buffer, len(buffer)):
+                return buffer.value
+    return ""
+
+
+def _probeInterpreter():
+    """The Python interpreter itself for the probe: PythonSlicer is a
+    launcher that starts it as a child (killed, the launcher would leave it
+    running). The application's environment (PYTHONHOME) serves it."""
+    folder = os.path.dirname(sys.executable)
+    for name in ("python-real", "python3", "python"):
+        for candidate in (name, name + ".exe"):
+            path = os.path.join(folder, candidate)
+            if os.path.isfile(path):
+                return path
+    return sys.executable
+
+
+def _killProbe(process):
+    """Kills the probe and whatever it started; does not wait on its
+    pipes (a child still holding them would block)."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True,
+                           creationflags=0x08000000, timeout=5)
+        else:
+            import signal
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        process.kill()
+        process.wait(timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for stream in (process.stdout, process.stderr):
+        if stream is not None:
+            stream.close()
+
+
+def probeOpenXR(seconds=OPENXR_PROBE_SECONDS, waiting=None):
+    """Asks the active OpenXR runtime for the headset in a process of its
+    own, killed after `seconds`: the application is never blocked by a
+    runtime that does not answer. waiting(): called while it waits (e.g.
+    events processed), False cancels. A dict: ok, stage (answered,
+    no-answer, error, cancelled, skipped), message."""
+    loader = openXRLoaderPath()
+    if not loader:
+        return {"ok": True, "stage": "skipped", "message": "The OpenXR loader was not found: no probe."}
+    interpreter = _probeInterpreter()
+    options = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True,
+               "cwd": os.path.dirname(interpreter)}
+    if sys.platform == "win32":
+        options["creationflags"] = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW, CREATE_NEW_PROCESS_GROUP
+    else:
+        options["start_new_session"] = True
+    process = subprocess.Popen([interpreter, "-S", "-s", "-c", _PROBE_CODE, loader], **options)
+    deadline = time.monotonic() + seconds
+    while process.poll() is None:
+        cancelled = waiting is not None and waiting() is False
+        if cancelled or time.monotonic() > deadline:
+            _killProbe(process)
+            if cancelled:
+                return {"ok": False, "stage": "cancelled", "message": "Cancelled."}
+            return {"ok": False, "stage": "no-answer",
+                    "message": f"The OpenXR runtime did not answer in {seconds:g} s (is the headset connected "
+                               "to it?)."}
+        time.sleep(0.05)
+    out, err = process.communicate()
+    lines = out.strip().splitlines()
+    answer = lines[-1] if lines else ""
+    if answer == "OK":
+        return {"ok": True, "stage": "answered", "message": "The OpenXR runtime sees the headset."}
+    if answer:
+        call, _, code = answer.partition(" ")
+        name = _XR_RESULTS.get(int(code), code) if code.lstrip("-").isdigit() else code
+        if name == "XR_ERROR_FORM_FACTOR_UNAVAILABLE":
+            message = "The OpenXR runtime answered, but no headset is connected to it."
+        else:
+            message = f"The OpenXR runtime refused the connection ({call}: {name})."
+    else:
+        message = f"The probe of the OpenXR runtime failed (exit code {process.returncode})."
+    lastError = err.strip().splitlines()[-1] if err.strip() else ""
+    return {"ok": False, "stage": "error", "message": message, "error": lastError}
+
+
 class SetupTest:
     """Connects to the headset with the chosen backend, shows a few frames,
     then disconnects; `finished(result)` with the dict of check() plus the
@@ -310,6 +461,13 @@ class SetupTest:
         self.logic = logic
         self.base = result
         self.found = runtime(self.name)
+        if self.name == "OpenXR":
+            probe = probeOpenXR(waiting=lambda: slicer.app.processEvents(qt.QEventLoop.ExcludeUserInputEvents))
+            if not probe["ok"]:
+                self.base.update(ok=False, stage="connection", message=probe["message"],
+                                 hint=hint(self.name, "connection", self.found))
+                self.finish(self.base)
+                return
         logic.SetVirtualRealityXRBackend(logicBackendId(self.name))
         logic.SetVirtualRealityConnected(True)
         error = self.connectionError()

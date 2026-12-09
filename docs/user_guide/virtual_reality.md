@@ -8,6 +8,8 @@ channels, paint masks and measure in 3D. Hints beside your hands tell what
 each button or gesture does, and an ambient music plays while you are in the
 headset.
 
+![WEIN069 in the orb, under the Milky Way (the scene of AstroVR, rendered on the desktop)](../images/astrovr_scene.webp)
+
 ```{important}
 AstroVR has been tested only with a **Meta Quest 3**, in two setups:
 
@@ -107,6 +109,60 @@ to the Quest, over a USB cable or over Wi-Fi.
 **Passthrough** (the room in place of the Milky Way): WiVRn shows the room
 seen by the cameras of the Quest. Nothing else to set up.
 
+#### Image quality: the WiVRn settings
+
+The image in the headset is a video stream: how sharp and smooth it is
+depends on the WiVRn settings in the headset, on your graphics card and on
+the connection. The defaults work; if the image is not good, check these
+settings in the **WiVRn app in the headset** (Settings tab, before
+connecting: some of them are greyed out during a session):
+
+| Where in the app | Setting | What it changes |
+|---|---|---|
+| **Video** | **Refresh rate** | Frames per second. Higher is smoother but asks more of the graphics card and of the encoder. |
+| **Video** | **Render resolution** (default 120%) | Pixels rendered per eye. Higher is sharper (labels, contours, the panel) and heavier for the graphics card. |
+| **Streaming** | **Bitrate** (default 50 Mbit/s) | Data per second of the video. Higher removes the blocks and the banding in dark scenes; the connection must carry it. |
+| **Streaming** | **Foveated encoding** (default 50%) | Detail taken away from the edges of the image. Lower keeps the edges sharp but needs more bitrate. |
+| **Streaming** | **Video codec**, **10-bit color** | **HEVC (H.265)** with **10-bit color** on: fewer bands in the dark gradients of the sky and the colour maps. **Automatic** usually picks a good one. |
+
+Presets to start from: pick the row of your connection, then lower the
+**Refresh rate** and the **Render resolution** if your graphics card cannot
+keep up.
+
+| Connection | Bitrate | Foveated encoding | Codec |
+|---|---|---|---|
+| USB cable (USB 3) | 150 Mbit/s | 30% | HEVC, 10-bit |
+| Wi-Fi 6/6E, computer on a cable to the router, headset in the same room | 100 Mbit/s | 40% | HEVC, 10-bit |
+| Wi-Fi 5, or a busy or distant network | 50 Mbit/s (lower if it stutters) | 50% | HEVC, 10-bit |
+
+| Graphics card | Refresh rate | Render resolution |
+|---|---|---|
+| High end (e.g. NVIDIA RTX 4070, AMD RX 7800 XT or faster) | 90 Hz | 120–140% |
+| Mid range (e.g. NVIDIA RTX 3060, AMD RX 6600) | 72–80 Hz | 100–120% |
+| Laptop or integrated graphics | 72 Hz | 80–100% |
+
+Which setting to change:
+
+- **Blocks, smearing or bands when you move**: the stream lacks data. Raise
+  the **Bitrate** if the connection allows it; over Wi-Fi, move closer to the
+  router or use the cable.
+- **Stutter or jerky images**: over Wi-Fi, lower the **Bitrate**. If it also
+  stutters on the cable, the graphics card cannot keep up: lower the
+  **Refresh rate**, then the **Render resolution**, or choose **Adaptive**
+  volume rendering quality in the panel of AstroVR.
+- **Soft labels, contours or panel text**: raise the **Render resolution**,
+  lower **Foveated encoding**.
+- **Over the USB cable**, turn off Wi-Fi in the headset: WiVRn may otherwise
+  use the Wi-Fi network.
+- **NVIDIA graphics cards**: if the image stutters with a fast card, check
+  with `nvidia-smi -q -d PERFORMANCE` while streaming whether the card stays
+  in the P2 state; the [WiVRn NVIDIA
+  notes](https://github.com/WiVRn/WiVRn/blob/master/docs/nvenc.md) give the
+  fix.
+
+**Reset** at the bottom of the Settings tab of the WiVRn app brings back the
+defaults.
+
 ### Headsets on a cable: Monado or SteamVR
 
 ```{note}
@@ -180,8 +236,13 @@ The settings apply at once, also during a session.
 ## Start and leave
 
 Load a data cube and show it in a 3D view (volume rendering), then click the
-**headset** button in the bar of the 3D view. The headset shows that 3D view:
-the data in the orb, about a metre in front of you. The tooltip of the
+**headset** button in the bar of the 3D view: the small visor icon, second
+from the right.
+
+![The bar of the 3D view: the headset button (the visor) is circled](../images/workbench_vr_button.webp)
+
+The headset shows that 3D view: the data in the orb, about a metre in front
+of you. The tooltip of the
 button tells the state of the session (e.g. *In the headset · WiVRn*); click
 the button again to leave virtual reality, or use **Leave virtual reality** on
 the panel.
@@ -273,6 +334,15 @@ The panel floats above the left controller (or the left hand), upright and
 turned towards your eyes. Point at an item with the ray of the right
 controller and pull the trigger; with the bare hands, touch it with the right
 index finger. It has four tabs:
+
+```{list-table}
+:widths: 1 1
+
+* - ![View](../images/astrovr_panel_view.webp)
+  - ![Mask](../images/astrovr_panel_paint.webp)
+* - ![Measure](../images/astrovr_panel_measure.webp)
+  - ![Session](../images/astrovr_panel_session.webp)
+```
 
 **View**
 : **Volume rendering** (on/off); its **Quality** in the headset:
@@ -404,10 +474,11 @@ did not give it: see the setup of your headset).
   does not show it.
 - **Touching the panel does nothing**: push the right fingertip through the
   panel from the front, then pull it back before the next press.
-- **Blurry panel or text**: the image of the headset is limited by the
-  stream of the runtime. With WiVRn, raise the resolution scale or the
-  bitrate in the WiVRn app in the headset.
-- **Choppy images over Wi-Fi**: use a 5 GHz or 6 GHz network with the
-  computer on a cable to the router, or the USB cable.
+- **Blurry panel or text, blocks, or choppy images**: the image of the
+  headset is limited by the stream of the runtime. With WiVRn, check its
+  settings in the headset (**Render resolution**, **Bitrate**, **Foveated
+  encoding**, **Refresh rate**) and start from the presets in *Image quality:
+  the WiVRn settings* above. Over Wi-Fi, use a 5 GHz or 6 GHz network with
+  the computer on a cable to the router, or the USB cable.
 - With the extension in 3D Slicer, *Virtual reality is not available*:
   install SlicerVirtualReality from the Extensions Manager and restart.

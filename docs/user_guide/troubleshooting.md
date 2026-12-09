@@ -3,8 +3,11 @@
 ## Messages about the FITS header
 
 Problems found in the headers (missing or inconsistent keywords, WCSLIB and
-CFITSIO errors) are reported in the **Error Log** (*View > Error Log*), once
-per file. Data without valid world coordinates are shown in pixel
+CFITSIO errors) are reported in the **error log**, once per file: click the
+error log button of the header of the Workbench, beside the Python console
+button (`Ctrl+0`; *View > Error Log* in the full 3D Slicer interface). The
+button turns amber when there are new warnings, red when there are new
+errors (see [Error log](workbench.md#error-log)). Data without valid world coordinates are shown in pixel
 coordinates.
 
 DSS images with only the old plate solution (`PPO`, `AMDX`, `AMDY`

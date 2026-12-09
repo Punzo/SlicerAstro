@@ -24,15 +24,49 @@ observations.
 
 ![The AstroWorkbench with the HI cube WEIN069: channel map, position-velocity slice and 3D view](docs/_static/AstroWorkbench.png)
 
+<table>
+<tr>
+<td width="50%"><img src="docs/images/astrovr_scene.webp" alt="AstroVR: WEIN069 in the orb, under the Milky Way"></td>
+<td width="50%"><img src="docs/images/astrovr_mask.webp" alt="AstroVR: the SoFiA mask of WEIN069 in the orb"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><b>AstroVR</b>: the data in a virtual reality headset, under the Milky Way or in your room, moved with the controllers or the bare hands, masks painted in 3D (Linux and Windows)</td>
+</tr>
+<tr>
+<td><img src="docs/images/hero_3d.webp" alt="Volume rendering of WEIN069"></td>
+<td><img src="docs/images/hero_mask.webp" alt="The SoFiA mask of WEIN069 in 3D"></td>
+</tr>
+<tr>
+<td align="center">Volume rendering of the HI cube WEIN069</td>
+<td align="center">Its SoFiA sources, one segment each</td>
+</tr>
+<tr>
+<td><img src="docs/images/workbench_moments.webp" alt="Moment maps of WEIN069"></td>
+<td><img src="docs/images/workbench_model.webp" alt="A 3DBarolo model of WEIN069"></td>
+</tr>
+<tr>
+<td align="center">Moment maps from the SoFiA mask</td>
+<td align="center">A tilted-ring model with 3DBarolo</td>
+</tr>
+</table>
+
 Installation
 ------------
 
-- **SlicerAstro application**: 3D Slicer with SlicerAstro built in, which opens on
-  the AstroWorkbench and works offline. Packages for Windows, Linux and macOS
-  are on the [SlicerAstroApp releases](https://github.com/Punzo/SlicerAstroApp/releases)
-  page.
-- **3D Slicer extension**: install SlicerAstro from the Extensions Manager of
-  3D Slicer (category *Astronomy*).
+**The SlicerAstro application (recommended)**: 3D Slicer with SlicerAstro
+built in. It opens on the AstroWorkbench, contains everything it needs
+(virtual reality included) and works offline. Packages for Windows, Linux
+and macOS are on the
+[SlicerAstroApp releases](https://github.com/Punzo/SlicerAstroApp/releases)
+page.
+
+**The 3D Slicer extension (not recommended)**: SlicerAstro can also be added
+to 3D Slicer from its Extensions Manager (category *Astronomy*). The
+extension depends on the release cycle of 3D Slicer and on the extensions
+built for it: use it only if you need SlicerAstro together with other
+3D Slicer extensions.
+
+See [Installation](docs/user_guide/installation.md).
 
 To build SlicerAstro from source, see the
 [developer guide](docs/developer_guide/build.md).
@@ -61,9 +95,15 @@ The modules are in the **Astronomy** category of the module selector.
 Documentation
 -------------
 
-The documentation (user guide, modules, developer guide) is in
+- [Tutorials](docs/tutorials/index.md): step by step on WEIN069, from the
+  first cube to the moment maps, 3DBarolo and virtual reality.
+- [The AstroWorkbench](docs/user_guide/workbench.md), part by part.
+- [Python scripting](docs/user_guide/scripting.md): run the modules, turn the
+  3D view and make movies from Python.
+
+The documentation (tutorials, user guide, modules, developer guide) is in
 [`docs/`](docs/index.md); it will be published on Read the Docs, one version per
-release. It is built with Sphinx and MyST, like the 3D Slicer documentation:
+release.
 
 ```bash
 pip install -r docs/requirements.txt

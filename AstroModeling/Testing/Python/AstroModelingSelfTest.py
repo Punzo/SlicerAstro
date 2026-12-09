@@ -251,6 +251,13 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         modelContours.click()
         self.assertFalse(contours.GetDisplayNode().GetSegmentVisibility("ModelingModelContours"))
         modelContours.click()
+        # the region of the model: hidden after a new model, shown by its chip
+        modelRegion = slicer.util.findChild(widget, "ModelRegionButton")
+        self.assertFalse(modelRegion.checked)
+        self.assertFalse(contours.GetDisplayNode().GetSegmentVisibility("ModelingModelMask"))
+        modelRegion.click()
+        self.assertTrue(contours.GetDisplayNode().GetSegmentVisibility("ModelingModelMask"))
+        modelRegion.click()
         # the rotation curve shown or hidden
         markersButton = slicer.util.findChild(widget, "RingMarkersButton")
         self.assertTrue(markersButton.checked)

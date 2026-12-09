@@ -463,19 +463,45 @@ class VRSession:
     def start(self, viewNode=None, bounds=None, progress=None):
         """The headset shows the 3D view: True, or False with the reason in
         lastMessage. progress(step, text): before each step (of START_STEPS),
-        e.g. for a progress bar: the connection blocks the application."""
+        e.g. for a progress bar: the connection blocks the application; it
+        returns False to cancel the start (False, no lastError: what was
+        done is undone, the connection too)."""
 
         def report(step, text):
-            if progress is not None:
-                progress(step, text)
+            return progress is None or progress(step, text) is not False
 
-        report(0, "Checking the virtual reality runtime…")
+        def cancel(vrViewNode=None):
+            if vrViewNode is not None:
+                logic.SetVirtualRealityConnected(False)
+                self.mirrorViews(remove=True)
+                self.separateInteraction(vrViewNode, False)
+            self.lastMessage = "Virtual reality: the start was cancelled."
+            self.lastError = None
+            self.notify()
+            return False
+
+        if not report(0, "Checking the virtual reality runtime…"):
+            return cancel()
         result = VRSetup.check()
         if not result["ok"]:
             self.lastMessage = f"{result['message']} {result['hint']}".strip()
             self.setFailure(result.get("stage", "runtime"), result, "", viewNode.GetID() if viewNode else None)
             self.notify()
             return False
+        # a runtime that does not answer would block the application in the
+        # connection: asked first, in a process of its own (Cancel works)
+        if result["backend"] == "OpenXR":
+            probe = VRSetup.probeOpenXR(
+                waiting=lambda: report(0, f"Asking {result.get('runtime') or 'the OpenXR runtime'} for the headset…"))
+            if probe["stage"] == "cancelled":
+                return cancel()
+            if not probe["ok"]:
+                self.lastMessage = (f"{probe['message']} "
+                                    f"{VRSetup.hint(result['backend'], 'connection', result)}")
+                self.setFailure("connection", dict(result, message=probe["message"]), probe.get("error", ""),
+                                viewNode.GetID() if viewNode else None)
+                self.notify()
+                return False
         logic = self.logic()
         if viewNode is None:
             layoutManager = slicer.app.layoutManager()
@@ -499,7 +525,8 @@ class VRSession:
         self.mirrorViews()
         self.separateInteraction(vrViewNode)
 
-        report(1, f"Connecting to the headset · {result.get('runtime') or result['backend']}…")
+        if not report(1, f"Connecting to the headset · {result.get('runtime') or result['backend']}…"):
+            return cancel(vrViewNode)
         logic.SetVirtualRealityConnected(True)
         view = slicer.modules.virtualreality.viewWidget()
         renderWindow = view.renderWindow() if view is not None else None
@@ -513,7 +540,9 @@ class VRSession:
             self.setFailure("connection", result, error, viewNode.GetID() if viewNode is not None else None)
             self.notify()
             return False
-        report(2, "Preparing the data in the headset…")
+        # a Cancel clicked during the connection counts here
+        if not report(2, "Preparing the data in the headset…"):
+            return cancel(vrViewNode)
         logic.SetVirtualRealityActive(True)
         self.scene.install(renderWindow.GetRenderers().GetFirstRenderer(), self.bounds)
         self.scene.setPassthrough(self.passthroughWanted)

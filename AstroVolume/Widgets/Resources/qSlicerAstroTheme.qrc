@@ -130,6 +130,8 @@
         <file alias="Icons/warning.svg">Icons/Astro/warning.svg</file>
         <file alias="Icons/expand.svg">Icons/Astro/expand.svg</file>
         <file alias="Icons/terminal.svg">Icons/Astro/terminal.svg</file>
+        <file alias="Icons/errorLog.svg">Icons/Astro/errorLog.svg</file>
+        <file alias="Icons/clearList.svg">Icons/Astro/clearList.svg</file>
         <file alias="Icons/curve.svg">Icons/Astro/curve.svg</file>
         <file alias="Icons/closedCurve.svg">Icons/Astro/closedCurve.svg</file>
         <file alias="Icons/point.svg">Icons/Astro/point.svg</file>
