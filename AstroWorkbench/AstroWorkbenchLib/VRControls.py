@@ -18,10 +18,13 @@ The View tab has the background: the Milky Way, the room around (the
 passthrough of the headset: VRSession) or nothing; the Session tab the hand
 gestures (VRHands).
 
-With the controllers put down the hands do the same (VRHands): a pinch of
-the right hand is the trigger, a pinch of the left hand shows or hides the
-panel, both fists move the scene; the other buttons are on the panel (the
-channel: its arrows).
+With the controllers put down the hands (VRHands; their gestures read from
+their joints: VRGestures): the left palm turned to the eyes shows the
+panel, the right index finger touches its items (updatePoke), a pinch of
+the right hand paints with the mask brush, fists move the scene; the other
+buttons are on the panel (the channel: its arrows). Without the joints the
+actions of the runtime: a pinch of the right hand is the trigger, of the
+left hand the panel on/off.
 
 The panel floats above the left controller (or hand): point at an item with
 the right controller (the ray) and pull the trigger. Its items are in three
@@ -31,18 +34,28 @@ image, redrawn when an item or the pointed item changes) on a plane attached
 to the left controller.
 """
 
+import time
+
+import numpy as np
 import qt
 import slicer
 import vtk
 
-from . import VRBrush, VRHands, VRNavigation, VRSetup
+from . import VRBrush, VRGestures, VRHands, VRNavigation, VRSetup
 
 # the panel: its layout in pixels, drawn PANEL_SCALE times finer (sharp
 # up close; mipmaps far away); its size (m); its foot in the frame of the
 # left controller (m: x right, y up, z towards the user), above the hand;
 # it faces the eyes, upright in the room
 PANEL_PIXELS = (512, 748)
-PANEL_SCALE = 2
+PANEL_SCALE = 3
+# the texture read from a finer mipmap than the GPU would choose (its
+# levels: log2 of the texels per pixel of the headset); the default takes in
+# a level coarser than the pixels of the headset, and the text blurs
+PANEL_LOD_BIAS = -0.75
+PANEL_TEXTURE_SHADER = f"""//VTK::TCoord::Impl
+  gl_FragData[0] = gl_FragData[0] * texture(actortexture, tcoordVCVSOutput, {PANEL_LOD_BIAS});
+"""
 PANEL_WIDTH_M = 0.18
 PANEL_HEIGHT_M = PANEL_WIDTH_M * PANEL_PIXELS[1] / PANEL_PIXELS[0]
 PANEL_OFFSET_M = (0.0, 0.05, -0.05)
@@ -51,6 +64,17 @@ RENDERING_QUALITIES = ("Adaptive", "Normal", "Maximum")
 # the left stick: past this, a channel; held, one more every STEP_MS
 STICK_THRESHOLD = 0.5
 STEP_MS = 150
+# the right index finger on the panel (its distance in front of it, m):
+# pointed within POKE_HOVER_M, pressed nearer than POKE_PRESS_M (coming from
+# the front), released past POKE_RELEASE_M; up to POKE_BEHIND_M behind it
+POKE_HOVER_M = 0.06
+POKE_PRESS_M = 0.008
+POKE_RELEASE_M = 0.02
+POKE_BEHIND_M = 0.04
+# the left palm to the eyes: the panel shows after PALM_SHOW_S, hides
+# PALM_HIDE_S after it turns away (not while the finger is on it)
+PALM_SHOW_S = 0.12
+PALM_HIDE_S = 0.5
 
 # the dark colours of the Workbench theme (the headset is always dark: the
 # sky around), amber accent
@@ -235,6 +259,8 @@ class VRControls:
         self.hands = VRHands.VRHands()
         self.navigation = VRNavigation.VRNavigation(session.scene)
         self.rayLength = None
+        self.gestures = {hand: VRGestures.HandGestures(hand) for hand in (VRHands.LEFT, VRHands.RIGHT)}
+        self.resetGestures()
         self.renderingControl = None
         self.channelControl = None
         self.segmentControl = None
@@ -433,6 +459,9 @@ class VRControls:
             def onTrigger(caller, event, callData=None):
                 device = callData.GetAsEventDataDevice3D() if callData is not None else None
                 action = device.GetAction() if device is not None else vtk.vtkEventDataAction.Press
+                if self.gesturesOn(VRHands.RIGHT):
+                    # the pinch of the joints instead (updateGestures)
+                    return
                 try:
                     self.hands.setPinching(VRHands.RIGHT, action == vtk.vtkEventDataAction.Press)
                     self.onTrigger(action == vtk.vtkEventDataAction.Press)
@@ -447,6 +476,9 @@ class VRControls:
             def onLeftTrigger(caller, event, callData=None):
                 device = callData.GetAsEventDataDevice3D() if callData is not None else None
                 action = device.GetAction() if device is not None else vtk.vtkEventDataAction.Press
+                if self.gesturesOn(VRHands.LEFT):
+                    # the panel: the palm (updateGestures)
+                    return
                 try:
                     self.onLeftTrigger(action == vtk.vtkEventDataAction.Press)
                 except Exception:  # noqa: BLE001 - never break the loop of the headset
@@ -467,6 +499,7 @@ class VRControls:
         self.hands.install(renderWindow)
         view = slicer.modules.virtualreality.viewWidget() if VRSetup.moduleAvailable() else None
         self.navigation.install(renderWindow, controllerEvent, view)
+        self.navigation.deviceGripIgnored = self.gesturesOn
         # the panel follows the hand: placed before each frame
         tag = self.renderer.AddObserver(vtk.vtkCommand.StartEvent, self.onStartRender)
         self.observers.append((self.renderer, tag))
@@ -490,6 +523,7 @@ class VRControls:
     def remove(self):
         self.stepTimer.stop()
         self.stick = 0
+        self.resetGestures()
         self.brush.remove()
         self.hands.remove()
         self.navigation.remove()
@@ -533,6 +567,8 @@ class VRControls:
         prop = actor.GetProperty()
         prop.SetLighting(False)
         prop.SetOpacity(0.999)  # translucent pass: the alpha of the card
+        actor.GetShaderProperty().AddFragmentShaderReplacement("//VTK::TCoord::Impl", True,
+                                                               PANEL_TEXTURE_SHADER, False)
         return actor
 
     def panelMatrix(self):
@@ -594,15 +630,24 @@ class VRControls:
     def onStartRender(self, caller=None, event=None):
         if self.panel is None:
             return
+        try:
+            self.updateGestures()
+        except Exception:  # noqa: BLE001 - never break the loop of the headset
+            import traceback
+            traceback.print_exc()
         self.brush.updateActor()
         self.rayLength = None
-        matrix = self.panelMatrix() if self.panelVisible else None
+        touch = self.gesturesOn(VRHands.RIGHT)
+        matrix = self.panelMatrix() if self.panelShown() else None
         self.panel.SetVisibility(matrix is not None)
         if matrix is None:
             self.setHovered(-1)
+            self.updatePoke(None)
         else:
             self.panel.SetUserMatrix(matrix)
-            point = self.rayInPanel(matrix)
+            point = self.fingerInPanel(matrix) if touch else self.rayInPanel(matrix)
+            if touch:
+                point = self.updatePoke(point)
             if point is None:
                 self.setHovered(-1)
             else:
@@ -611,8 +656,116 @@ class VRControls:
                 self.setHovered(row, self.segmentAt(row, point), tab)
                 if row < 0 and tab < 0 and not self.onPanel(point):
                     self.rayLength = None
-        # with the brush on, off the panel the tool is the pointer
-        self.hands.update(self.rayLength, rayVisible=self.brush.mode == "off" or self.rayLength is not None)
+        # with the brush on, off the panel the tool is the pointer; the
+        # finger touches the panel (no ray)
+        rayVisible = not touch and (self.brush.mode == "off" or self.rayLength is not None)
+        self.hands.update(self.rayLength, rayVisible=rayVisible)
+
+    # ------------------------------------------------------------------
+    # the gestures of the bare hands (VRGestures)
+    def resetGestures(self):
+        for gestures in self.gestures.values():
+            if gestures.pinch:
+                self.brush.endStroke()
+            gestures.reset()
+        self.palmSince = None
+        self.palmLostAt = None
+        self.palmShown = False
+        self.pokeDepth = None
+        self.poked = False
+
+    def gesturesOn(self, hand):
+        """The hand is bare, with its joints: its gestures are read from
+        them (not from the actions of the runtime)."""
+        return self.gestures[hand].tracked and self.hands.tracked(hand)
+
+    def eyes(self):
+        """The head (world), or None."""
+        if self.renderWindow is None:
+            return None
+        headToWorld = vtk.vtkMatrix4x4()
+        if not self.renderWindow.GetDeviceToWorldMatrixForDevice(vtk.vtkEventDataDevice.HeadMountedDisplay,
+                                                                 headToWorld):
+            return None
+        return [headToWorld.GetElement(i, 3) for i in range(3)]
+
+    def updateGestures(self, now=None):
+        """Before each frame: the gestures of the joints of the last frame;
+        a fist grips (VRNavigation), the right pinch paints (the brush), the
+        left palm shows the panel."""
+        now = time.monotonic() if now is None else now
+        eyes = self.eyes()
+        for hand, gestures in self.gestures.items():
+            points = self.hands.joints.get(hand) if self.hands.tracked(hand) else None
+            changes = gestures.update(points, eyes)
+            if "fist" in changes:
+                self.navigation.setGrip(hand, gestures.fist)
+            if "pinch" in changes:
+                self.hands.setPinching(hand, gestures.pinch)
+                if hand == VRHands.RIGHT:
+                    if gestures.pinch:
+                        self.brush.startStroke()
+                    else:
+                        self.brush.endStroke()
+                    self.redraw()
+        left = self.gestures[VRHands.LEFT]
+        if left.palmFacing:
+            self.palmLostAt = None
+            if self.palmSince is None:
+                self.palmSince = now
+            if now - self.palmSince >= PALM_SHOW_S:
+                self.palmShown = True
+        else:
+            self.palmSince = None
+            if self.palmShown:
+                if self.palmLostAt is None:
+                    self.palmLostAt = now
+                # the finger on the panel keeps it
+                if self.pokeDepth is not None:
+                    self.palmLostAt = now
+                if now - self.palmLostAt >= PALM_HIDE_S:
+                    self.palmShown = False
+
+    def panelShown(self):
+        """With the left hand bare (its joints): while its palm is turned
+        to the eyes; else as the menu button (or the left pinch) left it."""
+        if self.gesturesOn(VRHands.LEFT):
+            return self.palmShown
+        return self.panelVisible
+
+    def fingerInPanel(self, panelToWorld):
+        """The right index tip in the panel: (x, y, z) (m; z in front of
+        it), or None."""
+        tip = self.gestures[VRHands.RIGHT].indexTip
+        if tip is None:
+            return None
+        worldToPanel = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Invert(panelToWorld, worldToPanel)
+        return tuple(worldToPanel.MultiplyPoint(list(np.asarray(tip, dtype=float)) + [1.0])[:3])
+
+    def updatePoke(self, point):
+        """The finger at (x, y, z) of the panel (or None): it points within
+        POKE_HOVER_M in front of an item, clicks it pushed nearer than
+        POKE_PRESS_M (once, from the front), again only once back past
+        POKE_RELEASE_M. The point pointed (x, y), or None."""
+        inside = point is not None and self.onPanel(point) and -POKE_BEHIND_M < point[2] < POKE_HOVER_M
+        if not inside:
+            self.pokeDepth = None
+            self.poked = False
+            return None
+        depth = point[2]
+        if self.poked:
+            if depth > POKE_RELEASE_M:
+                self.poked = False
+        elif depth < POKE_PRESS_M and self.pokeDepth is not None and self.pokeDepth >= POKE_PRESS_M:
+            self.poked = True
+            # the item under the finger: hovered first
+            row = self.rowAt(point)
+            self.setHovered(row, self.segmentAt(row, point), self.tabAt(point))
+            self.click()
+            self.redraw()
+        self.pokeDepth = depth
+        return point[:2]
 
     def setHovered(self, row, segment=-1, tab=-1):
         """The pointed item of the tab shown (-1: none) and its button, or
@@ -625,8 +778,9 @@ class VRControls:
             self.redraw()
 
     def click(self):
-        """The tab or the item under the ray: True if there was one."""
-        if not self.panelVisible:
+        """The tab or the item under the ray (or the finger): True if there
+        was one."""
+        if not self.panelShown():
             return False
         if 0 <= self.hoveredTab < len(TABS):
             self.setTab(self.hoveredTab)
@@ -734,7 +888,14 @@ class VRControls:
 
     def state(self):
         return (self.tab, self.hoveredTab, self.hovered, self.hoveredSegment, self.panelVisible, self.handsActive(),
+                self.touchActive(),
                 tuple((item.state(), item.label, item.segmentStates(), item.swatchColor()) for item in self.items))
+
+    def touchActive(self):
+        try:
+            return self.gesturesOn(VRHands.LEFT) or self.gesturesOn(VRHands.RIGHT)
+        except Exception:  # noqa: BLE001
+            return False
 
     def handsActive(self):
         try:
@@ -756,6 +917,7 @@ class VRControls:
     def paint(self):
         width, height = PANEL_PIXELS
         hands = self.handsActive()
+        touch = self.touchActive()
         image = qt.QImage(width * PANEL_SCALE, height * PANEL_SCALE, qt.QImage.Format_ARGB32)
         image.fill(qt.QColor(0, 0, 0, 0))
         painter = qt.QPainter(image)
@@ -786,6 +948,7 @@ class VRControls:
         painter.setPen(COLORS["muted"])
         painter.drawText(qt.QRect(self.MARGIN, 60, width - 2 * self.MARGIN, 28),
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter,
+                         "Touch an item with the right index finger" if touch else
                          "Point with the right hand, pinch" if hands else "Point with the right ray, pull the trigger")
 
         self.paintTabs(painter)
@@ -836,6 +999,7 @@ class VRControls:
         painter.setPen(COLORS["muted"])
         painter.drawText(qt.QRect(self.MARGIN, height - 44, width - 2 * self.MARGIN, 28),
                          qt.Qt.AlignLeft | qt.Qt.AlignVCenter,
+                         "Left palm towards you: this panel" if touch else
                          "Pinch (left hand): this panel on/off" if hands else "Menu button (left): this panel on/off")
         painter.end()
         return image

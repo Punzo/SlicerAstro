@@ -46,6 +46,9 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+// CTK includes
+#include <ctkSliderWidget.h>
+
 // VTK includes
 #include <vtkCommand.h>
 #include <vtkImageData.h>
@@ -189,6 +192,14 @@ const PixelParameter PixelParameters[] = {
   {"Margin", "MarginSizeMm", 0, 0}, {"Hollow", "ShellThicknessMm", 0, 0},
   {"Smoothing", "KernelSizeMm", 0, 0}, {"Smoothing", "GaussianStandardDeviationMm", 1, 1}};
 const int PixelParameterCount = 4;
+
+/// The brush of Paint and Erase: its diameter (px) when the editor is made,
+/// and the range of the slider in pixels
+const double BrushDefaultDiameter = 2.;
+const double BrushMinimumDiameter = 0.5;
+const double BrushMaximumDiameter = 100.;
+const char* const BrushEffects[] = {"Paint", "Erase"};
+const char* const BrushSliderName = "AstroPixels_BrushAbsoluteDiameter";
 
 /// Effects per row of the effects bar
 const int EffectColumns = 7;
@@ -806,7 +817,87 @@ void qSlicerAstroMasksSection::adjustEffectOptions()
       }
     slicerSpinBox->hide();
     }
+  this->addBrushPixelSliders();
   this->syncPixelSpinBoxes();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMasksSection::applyBrushDefaults()
+{
+  Q_D(qSlicerAstroMasksSection);
+  qSlicerSegmentEditorAbstractEffect* paint = d->Editor ? d->Editor->effectByName("Paint") : nullptr;
+  if (!paint)
+    {
+    return;
+    }
+  // common to Paint and Erase (the parameters of the brush)
+  paint->setCommonParameter("BrushDiameterIsRelative", 0);
+  paint->setCommonParameter("BrushAbsoluteDiameter", BrushDefaultDiameter);
+  paint->setCommonParameter("BrushSphere", 1);
+  paint->setCommonParameter("EditIn3DViews", 1);
+  paint->setParameter("ColorSmudge", 1);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMasksSection::addBrushPixelSliders()
+{
+  Q_D(qSlicerAstroMasksSection);
+  // the diameter of the brush in pixels (the voxels of astronomical volumes
+  // are 1 x 1 x 1 in the views, so Slicer's absolute diameter is in
+  // pixels): a slider in pixels drives it, in place of Slicer's slider in mm
+  // or % of the view and its "absolute" switch (always absolute)
+  for (const char* name : BrushEffects)
+    {
+    qSlicerSegmentEditorAbstractEffect* effect = d->Editor->effectByName(name);
+    QFrame* options = effect ? effect->optionsFrame() : nullptr;
+    if (!options || options->findChild<ctkSliderWidget*>(BrushSliderName))
+      {
+      continue;
+      }
+    QWidget* slicerSlider = nullptr;
+    for (QWidget* widget : options->findChildren<QWidget*>())
+      {
+      if (widget->inherits("qMRMLSliderWidget"))
+        {
+        slicerSlider = widget;
+        break;
+        }
+      }
+    // Slicer's row: the "absolute" switch and the slider in a frame
+    QBoxLayout* row = slicerSlider ? qobject_cast<QBoxLayout*>(slicerSlider->parentWidget()->layout()) : nullptr;
+    if (!row || row->indexOf(slicerSlider) < 0)
+      {
+      continue;
+      }
+    for (QToolButton* button : slicerSlider->parentWidget()->findChildren<QToolButton*>(QString(),
+                                                                                         Qt::FindDirectChildrenOnly))
+      {
+      if (button->isCheckable() && button->text() == QLatin1String("absolute"))
+        {
+        button->hide();
+        }
+      }
+    ctkSliderWidget* pixels = new ctkSliderWidget(slicerSlider->parentWidget());
+    pixels->setObjectName(BrushSliderName);
+    pixels->setDecimals(1);
+    pixels->setSingleStep(0.5);
+    pixels->setPageStep(1.);
+    pixels->setRange(BrushMinimumDiameter, BrushMaximumDiameter);
+    pixels->setSuffix(tr(" px"));
+    pixels->setToolTip(tr("The diameter of the brush, in pixels of the data"));
+    QPointer<qSlicerSegmentEditorAbstractEffect> brushEffect(effect);
+    QObject::connect(pixels, &ctkSliderWidget::valueChanged, pixels, [brushEffect](double value)
+      {
+      if (brushEffect)
+        {
+        brushEffect->setCommonParameter("BrushDiameterIsRelative", 0);
+        brushEffect->setCommonParameter("BrushAbsoluteDiameter", value);
+        brushEffect->updateGUIFromMRML();
+        }
+      });
+    row->insertWidget(row->indexOf(slicerSlider), pixels);
+    slicerSlider->hide();
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -827,6 +918,18 @@ void qSlicerAstroMasksSection::syncPixelSpinBoxes()
       {
       const QSignalBlocker blocker(pixels);
       pixels->setValue(std::fabs(effect->doubleParameter(entry.Parameter)));
+      }
+    }
+  // the brush (e.g. resized with Shift + the mouse wheel in the views)
+  for (const char* name : BrushEffects)
+    {
+    qSlicerSegmentEditorAbstractEffect* effect = d->Editor->effectByName(name);
+    ctkSliderWidget* pixels = effect && effect->optionsFrame() ?
+      effect->optionsFrame()->findChild<ctkSliderWidget*>(BrushSliderName) : nullptr;
+    if (pixels)
+      {
+      const QSignalBlocker blocker(pixels);
+      pixels->setValue(effect->doubleParameter("BrushAbsoluteDiameter"));
       }
     }
 }
@@ -1020,6 +1123,7 @@ void qSlicerAstroMasksSection::setEditing(bool editing)
       editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(d->Scene->AddNode(newEditorNode));
       }
     d->Editor->setMRMLSegmentEditorNode(editorNode);
+    this->applyBrushDefaults();
     // the active effect (its options need more width, see editorWidthHint)
     this->qvtkReconnect(d->EditorNode, editorNode, vtkCommand::ModifiedEvent, this, SLOT(onEditorNodeModified()));
     d->EditorNode = editorNode;

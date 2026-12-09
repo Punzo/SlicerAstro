@@ -823,6 +823,30 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(spinBox.suffix, " px", name)
             spinBox.value = 4
             self.assertAlmostEqual(editor.effectByName(name).doubleParameter(parameter), 4.0)
+        # Paint and Erase: a sphere brush 2 px across (absolute), in the 3D
+        # views too, colour smudge; its diameter in pixels
+        paint = editor.effectByName("Paint")
+        self.assertEqual(paint.integerParameter("BrushDiameterIsRelative"), 0)
+        self.assertAlmostEqual(paint.doubleParameter("BrushAbsoluteDiameter"), 2.0)
+        self.assertEqual(paint.integerParameter("BrushSphere"), 1)
+        self.assertEqual(paint.integerParameter("EditIn3DViews"), 1)
+        self.assertEqual(paint.integerParameter("ColorSmudge"), 1)
+        for name in ("Paint", "Erase"):
+            options = editor.effectByName(name).optionsFrame()
+            slider = slicer.util.findChild(options, "AstroPixels_BrushAbsoluteDiameter")
+            self.assertEqual(slider.suffix, " px", name)
+            self.assertAlmostEqual(slider.value, 2.0)
+            self.assertFalse(options.findChildren("qMRMLSliderWidget")[0].isVisibleTo(options))
+            slider.value = 6
+            self.assertAlmostEqual(paint.doubleParameter("BrushAbsoluteDiameter"), 6.0)
+            self.assertEqual(editor.effectByName("Erase").integerParameter("BrushDiameterIsRelative"), 0)
+        # resized elsewhere (Shift + the mouse wheel): the sliders follow
+        paint.setCommonParameter("BrushAbsoluteDiameter", 3.0)
+        editor.mrmlSegmentEditorNode().Modified()
+        for name in ("Paint", "Erase"):
+            slider = slicer.util.findChild(editor.effectByName(name).optionsFrame(), "AstroPixels_BrushAbsoluteDiameter")
+            self.assertAlmostEqual(slider.value, 3.0)
+        paint.setCommonParameter("BrushAbsoluteDiameter", 2.0)
         for name in ("Draw",):
             self.assertNotIn(name, order)
         # a segment added by the section is the one edited
@@ -2097,6 +2121,27 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertNotIn(session.vrViewNodeID, list(markup.GetDisplayNode().GetViewNodeIDs()))
             session.mirrorViews(remove=True)
             self.assertNotIn(session.vrViewNodeID, list(segmentation.GetDisplayNode().GetViewNodeIDs()))
+
+            # placing markups on the desktop leaves the headset view out
+            singleton = slicer.app.applicationLogic().GetInteractionNode()
+            standIn = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLViewNode")
+            try:
+                session.separateInteraction(standIn)
+                own = standIn.GetInteractionNode()
+                self.assertIsNot(own, singleton)
+                self.assertIs(slicer.mrmlScene.GetNodeByID("vtkMRMLInteractionNodeSingleton"), singleton)
+                session.separateInteraction(standIn)
+                self.assertIs(standIn.GetInteractionNode(), own)
+                singleton.SetCurrentInteractionMode(slicer.vtkMRMLInteractionNode.Place)
+                self.assertEqual(own.GetCurrentInteractionMode(), slicer.vtkMRMLInteractionNode.ViewTransform)
+                ownID = own.GetID()
+                session.separateInteraction(standIn, False)
+                self.assertIs(standIn.GetInteractionNode(), singleton)
+                self.assertIsNone(slicer.mrmlScene.GetNodeByID(ownID))
+            finally:
+                singleton.SetCurrentInteractionMode(slicer.vtkMRMLInteractionNode.ViewTransform)
+                session.separateInteraction(standIn, False)
+                slicer.mrmlScene.RemoveNode(standIn)
         finally:
             slicer.mrmlScene.RemoveNode(segmentation)
             slicer.mrmlScene.RemoveNode(markup)
@@ -2492,6 +2537,140 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 checkBox.checked = not checkBox.checked
                 self.assertEqual(checkBox.checked, getter())
             page.closePage()
+
+            # the gestures, read from the joints (VRGestures): a hand of
+            # joints (m), the palm to +z, the fingers up
+            from AstroWorkbenchLib import VRControls, VRGestures
+
+            def syntheticHand(hand, closed=(), pinch=False):
+                points = np.zeros((VRHands.JOINT_COUNT, 3))
+                points[VRHands.PALM] = (0.0, 0.045, 0.0)
+                points[2:6] = ((0.025, 0.02, 0.01), (0.045, 0.04, 0.015), (0.06, 0.06, 0.02), (0.07, 0.08, 0.025))
+                for finger, x in enumerate((0.03, 0.01, -0.01, -0.03)):
+                    joints = VRHands.FINGERS[finger + 1]
+                    if finger in closed:
+                        bones = ((x, 0.02, 0.0), (x, 0.09, 0.0), (x, 0.11, 0.03), (x, 0.09, 0.045), (x, 0.065, 0.035))
+                    else:
+                        bones = ((x, 0.02, 0.0), (x, 0.09, 0.0), (x, 0.13, 0.0), (x, 0.155, 0.0), (x, 0.175, 0.0))
+                    points[list(joints)] = bones
+                if pinch:
+                    points[VRGestures.INDEX_TIP] = (0.05, 0.13, 0.04)
+                    points[VRGestures.THUMB_TIP] = (0.052, 0.128, 0.042)
+                # the left hand: the mirror of the right one
+                if hand == VRHands.LEFT:
+                    points[:, 0] *= -1.0
+                return points
+            front, behind = (0.0, 0.05, 0.4), (0.0, 0.05, -0.4)
+            gestures = VRGestures.HandGestures(VRGestures.RIGHT)
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT)), set())
+            self.assertTrue(gestures.tracked)
+            self.assertFalse(gestures.fist or gestures.pinch)
+            # a fist is no pinch
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, closed=range(4))), {"fist"})
+            self.assertFalse(gestures.pinch)
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, closed=range(3))), set())
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT)), {"fist"})
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, pinch=True)), {"pinch"})
+            # at any zoom (the joints are in the world)
+            self.assertEqual(gestures.update(syntheticHand(VRHands.RIGHT, pinch=True) * 300.0), set())
+            self.assertTrue(gestures.pinch)
+            self.assertEqual(gestures.update(None), {"pinch"})
+            self.assertFalse(gestures.tracked)
+            # the palm to the eyes: open, and the eyes in front of it
+            for hand in (VRHands.LEFT, VRHands.RIGHT):
+                gestures = VRGestures.HandGestures(hand)
+                self.assertEqual(gestures.update(syntheticHand(hand), front), {"palm"})
+                self.assertEqual(gestures.update(syntheticHand(hand), behind), {"palm"})
+                self.assertFalse(gestures.palmFacing)
+                gestures.update(syntheticHand(hand, closed=range(4)), front)
+                self.assertFalse(gestures.palmFacing)
+
+            # the controls: the left palm shows the panel, the right index
+            # touches it, a fist grips, the right pinch paints
+            hands.tracked = lambda hand: True
+            controls.eyes = lambda: front
+            controls.navigation.deviceGripIgnored = controls.gesturesOn
+            try:
+                hands.joints = {VRHands.LEFT: syntheticHand(VRHands.LEFT), VRHands.RIGHT: syntheticHand(VRHands.RIGHT)}
+                controls.updateGestures(now=10.0)
+                self.assertTrue(controls.gesturesOn(VRHands.LEFT) and controls.gesturesOn(VRHands.RIGHT))
+                self.assertFalse(controls.panelShown())
+                controls.updateGestures(now=10.0 + VRControls.PALM_SHOW_S + 0.01)
+                self.assertTrue(controls.panelShown())
+                # the menu button does not hide it (the palm does)
+                controls.panelVisible = False
+                self.assertTrue(controls.panelShown())
+                controls.panelVisible = True
+                # the panel says how
+                controls.redraw(force=True)
+                self.assertTrue(controls.touchActive())
+                # a fist grips (the grip of the runtime ignored)
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, closed=range(4))
+                controls.updateGestures(now=11.0)
+                self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
+                controls.navigation.onGrip(VRHands.RIGHT, vtk.vtkEventDataAction.Release)
+                self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT)
+                controls.updateGestures(now=11.1)
+                self.assertFalse(controls.navigation.gripped[VRHands.RIGHT])
+                # the pinch: amber
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, pinch=True)
+                controls.updateGestures(now=11.2)
+                self.assertTrue(hands.pinching[VRHands.RIGHT])
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT)
+                controls.updateGestures(now=11.3)
+                self.assertFalse(hands.pinching[VRHands.RIGHT])
+                # the finger on a tab: pointed in front, pressed once on the
+                # panel, again only once back
+                rect = controls.tabRects()[1]
+                x = (rect.center().x() / VRControls.PANEL_PIXELS[0] - 0.5) * VRControls.PANEL_WIDTH_M
+                y = (1.0 - rect.center().y() / VRControls.PANEL_PIXELS[1]) * VRControls.PANEL_HEIGHT_M
+                controls.setTab(0)
+                self.assertEqual(controls.updatePoke((x, y, 0.05)), (x, y))
+                self.assertEqual(controls.tab, 0)
+                controls.updatePoke((x, y, 0.004))
+                self.assertEqual(controls.tab, 1)
+                controls.setTab(0)
+                controls.updatePoke((x, y, 0.0))
+                self.assertEqual(controls.tab, 0)
+                controls.updatePoke((x, y, 0.03))
+                controls.updatePoke((x, y, 0.004))
+                self.assertEqual(controls.tab, 1)
+                # not from behind, not off the panel
+                controls.setTab(0)
+                self.assertIsNone(controls.updatePoke(None))
+                controls.updatePoke((x, y, -0.01))
+                controls.updatePoke((x, y, 0.004))
+                self.assertEqual(controls.tab, 0)
+                self.assertIsNone(controls.updatePoke((VRControls.PANEL_WIDTH_M, y, 0.0)))
+                # the palm turned away: the panel hides, not at once, not
+                # while the finger is on it
+                controls.eyes = lambda: behind
+                controls.updatePoke((x, y, 0.03))
+                controls.updateGestures(now=20.0)
+                controls.updateGestures(now=20.0 + VRControls.PALM_HIDE_S + 0.01)
+                self.assertTrue(controls.panelShown())
+                controls.updatePoke(None)
+                controls.updateGestures(now=21.0)
+                self.assertTrue(controls.panelShown())
+                controls.updateGestures(now=21.0 + VRControls.PALM_HIDE_S + 0.01)
+                self.assertFalse(controls.panelShown())
+                # the hands lost: the gestures off, the grips let go
+                hands.joints[VRHands.RIGHT] = syntheticHand(VRHands.RIGHT, closed=range(4))
+                controls.updateGestures(now=22.0)
+                self.assertTrue(controls.navigation.gripped[VRHands.RIGHT])
+                hands.joints = {VRHands.LEFT: None, VRHands.RIGHT: None}
+                controls.updateGestures(now=22.1)
+                self.assertFalse(controls.navigation.gripped[VRHands.RIGHT])
+                self.assertFalse(controls.gesturesOn(VRHands.LEFT))
+                self.assertEqual(controls.panelShown(), controls.panelVisible)
+            finally:
+                del hands.tracked
+                del controls.eyes
+                controls.navigation.deviceGripIgnored = lambda hand: False
+                controls.resetGestures()
+                controls.setTab(0)
+
             hands.remove()
             self.assertTrue(all(model.visible for model in window.models.values()))
             self.assertEqual(hands.rings, {})

@@ -118,6 +118,11 @@ protected slots:
   void restyleEditor();
   void adjustEffectOptions();
   void syncPixelSpinBoxes();
+  /// Paint and Erase: absolute sphere brush 2 px across, in the 3D views too,
+  /// colour smudge (once, when the editor is made)
+  void applyBrushDefaults();
+  /// Paint and Erase: the diameter of the brush in pixels
+  void addBrushPixelSliders();
   void onTableSelectionChanged();
   void onEditorSegmentChanged(const QString& segmentID);
 

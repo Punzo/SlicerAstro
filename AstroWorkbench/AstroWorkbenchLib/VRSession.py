@@ -33,6 +33,10 @@ RECONNECT_TIMEOUT_MS = 8000
 PASSTHROUGH_CHECK_MS = 1500
 
 
+# vtkMRMLAbstractViewNode::InteractionNodeReferenceRole
+INTERACTION_ROLE = "InteractionNodeRef"
+
+
 class VRSession(qt.QObject):
 
     def __init__(self, parent=None):
@@ -313,6 +317,29 @@ class VRSession(qt.QObject):
             elif has and not wanted:
                 displayNode.RemoveViewNodeID(vrID)
 
+    def separateInteraction(self, vrViewNode, separate=True):
+        """The headset view gets an interaction node of its own, always in
+        view transform: placing markups on the desktop (the interaction node
+        of the application) leaves the hands and the controllers out, or
+        the preview point jumps to them and they take the active point
+        (separate False: the one of the application again)."""
+        if vrViewNode is None:
+            return
+        role = INTERACTION_ROLE
+        own = vrViewNode.GetNodeReference(role)
+        if separate and own is None:
+            own = slicer.vtkMRMLInteractionNode()
+            own.SetSingletonTag("AstroVR")
+            own.SetName("AstroVRInteraction")
+            own.SetSaveWithScene(False)
+            own = slicer.mrmlScene.AddNode(own)
+            own.SetCurrentInteractionMode(slicer.vtkMRMLInteractionNode.ViewTransform)
+            vrViewNode.SetInteractionNodeID(own.GetID())
+        elif not separate and own is not None:
+            vrViewNode.RemoveNodeReferenceIDs(role)
+            if own.GetSingletonTag() == "AstroVR":
+                slicer.mrmlScene.RemoveNode(own)
+
     def place(self, renderWindow):
         """The room in the scene: the orb sizeMeters across, its centre
         ORB_DISTANCE_M in front of the user and ORB_HEIGHT_M above
@@ -372,6 +399,7 @@ class VRSession(qt.QObject):
         vrViewNode.ClearError()
         self.vrViewNodeID = vrViewNode.GetID()
         self.mirrorViews()
+        self.separateInteraction(vrViewNode)
 
         logic.SetVirtualRealityConnected(True)
         view = slicer.modules.virtualreality.viewWidget()
@@ -380,6 +408,7 @@ class VRSession(qt.QObject):
             error = vrViewNode.GetError() if vrViewNode.HasError() else "Connection failed"
             logic.SetVirtualRealityConnected(False)
             self.mirrorViews(remove=True)
+            self.separateInteraction(vrViewNode, False)
             self.lastMessage = f"No connection to the headset ({error}). {VRSetup.hint(result['backend'])}"
             self.notify()
             return False
@@ -405,6 +434,7 @@ class VRSession(qt.QObject):
         self.mirrorViews(remove=True)
         self.controls.remove()
         self.scene.remove()
+        self.separateInteraction(logic.GetVirtualRealityViewNode() if logic is not None else None, False)
         if logic is not None and logic.GetVirtualRealityConnected():
             logic.SetVirtualRealityActive(False)
             logic.SetVirtualRealityConnected(False)

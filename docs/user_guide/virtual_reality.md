@@ -147,7 +147,9 @@ the button again to leave virtual reality, or use **Leave virtual reality** on
 the panel.
 
 The view on the desktop keeps working: what you change there (rendering,
-masks, channel, measurements) is seen in the headset.
+masks, channel, measurements) is seen in the headset. Markups are placed on
+the desktop: while you place them, the hands and controllers in the headset
+do not move the point being placed.
 
 ## The controllers
 
@@ -182,21 +184,38 @@ brighter at the edges and fading at the wrist.
 
 | Gesture | Action |
 | --- | --- |
-| **Pinch** (right hand: thumb and index together) | The trigger: the item of the panel under the ray, or the mask brush while held |
-| **Pinch** (left hand) | The panel on/off |
+| **Left palm** towards you, hand open | The panel shows above the hand; it hides when you turn the palm away |
+| **Right index finger** on the panel | Press the item it touches, as on a touch screen |
+| **Pinch** (right hand: thumb and index together), held | The mask brush |
 | **Fist** (one hand), held | Take the data: they follow the hand, turned with it |
 | **Fists** (both hands), held | Move, turn and zoom: hands apart to zoom in, together to zoom out |
 
-The tips of the thumb and index glow as they come together, so you see a
-pinch coming; the hand turns amber while pinching. The buttons that have no
-gesture (A, B, X, Y, the stick) are items of the panel. Turn the gestures
+To use the panel with bare hands:
+
+1. Open the left hand and turn its palm towards your eyes: the panel appears
+   above it.
+2. Bring the right index finger close to the panel: the item under the
+   fingertip lights up.
+3. Push the fingertip through the panel to press the item. To press it (or
+   another one) again, pull the finger back first.
+
+The panel stays while your finger is on it, and hides a moment after you
+turn the left palm away or close the hand.
+
+Each gesture has its own shape, so a fist does not also count as a pinch. The
+tips of the thumb and index glow as they come together, so you see a pinch
+coming; the hand turns amber while pinching. The buttons that have no gesture
+(A, B, X, Y, the stick) are items of the panel. Without hand tracking of the
+joints (some runtimes), a pinch of the right hand presses the item under the
+ray and a pinch of the left hand shows or hides the panel. Turn the gestures
 off with **Hand gestures** in the settings or on the panel (*Session* tab).
 
 ## The panel
 
 The panel floats above the left controller (or the left hand), upright and
-turned towards your eyes. Point at an item with the ray of the right hand and
-pull the trigger (or pinch). It has three tabs:
+turned towards your eyes. Point at an item with the ray of the right
+controller and pull the trigger; with the bare hands, touch it with the right
+index finger. It has three tabs:
 
 **View**
 : **Volume rendering** (on/off); its **Quality** in the headset:
@@ -211,8 +230,8 @@ pull the trigger (or pinch). It has three tabs:
 **Mask**
 : **Masks** (on/off); the mask brush: **Off**, **Paint** or **Erase**; the
   **segment** painted, with its colour (‹ and › to step through the segments
-  of the mask, + to add one); the **brush size** (− and +, in pixels of the
-  data); **Undo the last stroke**.
+  of the mask, + to add one); the **brush size** (− and +: the radius in
+  pixels of the data, 2 at the start); **Undo the last stroke**.
 
 **Session**
 : **Back to the start** (the orb in front of you); **Hand gestures**
@@ -264,6 +283,14 @@ did not give it: see the setup of your headset).
   *Settings > Movement tracking > Hand and body tracking*, with the automatic
   switch between hands and controllers), **Hand gestures** on in the
   settings, and the controllers put down.
+- **The panel does not show with bare hands**: open the left hand, fingers
+  apart, and turn the palm towards your face; a closed or half-closed hand
+  does not show it.
+- **Touching the panel does nothing**: push the right fingertip through the
+  panel from the front, then pull it back before the next press.
+- **Blurry panel or text**: the image of the headset is limited by the
+  stream of the runtime. With WiVRn, raise the resolution scale or the
+  bitrate in the WiVRn app in the headset.
 - **Choppy images over Wi-Fi**: use a 5 GHz or 6 GHz network with the
   computer on a cable to the router, or the USB cable.
 - With the extension in 3D Slicer, *Virtual reality is not available*:

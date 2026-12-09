@@ -9,7 +9,10 @@ while the sky stays level with the floor (VRScene.setUp after each change).
     right stick      across: turn the data about the vertical through the
                      centre of the orb; along: zoom about that centre
 
-With bare hands a fist is the grip (the bindings of SlicerVirtualReality).
+With bare hands a fist is the grip: read from the joints of the hand
+(VRGestures, through setGrip), the grip of the runtime ignored for that
+hand (deviceGripIgnored); without the joints the grip of the runtime (the
+bindings of SlicerVirtualReality).
 
 In place of the ones of VTK and SlicerVirtualReality: the right stick flies
 (dolly) there, the grip grabs the selected node (a transform added to the
@@ -105,6 +108,8 @@ class VRNavigation:
         self.lastTime = None
         self.startScale = None
         self.enabled = True
+        # hand -> True when its grip comes from the gestures (setGrip)
+        self.deviceGripIgnored = lambda hand: False
 
     # ------------------------------------------------------------------
     def install(self, renderWindow, controllerEvent, view=None):
@@ -199,6 +204,10 @@ class VRNavigation:
 
     # ------------------------------------------------------------------
     def onGrip(self, hand, action):
+        """The grip of the runtime (a controller, or a hand without its
+        joints)."""
+        if self.deviceGripIgnored(hand):
+            return
         if action == vtk.vtkEventDataAction.Press:
             self.gripped[hand] = True
         elif action == vtk.vtkEventDataAction.Release:
@@ -206,6 +215,12 @@ class VRNavigation:
         else:
             return
         self.beginGrab()
+
+    def setGrip(self, hand, down):
+        """The grip from the gestures (a fist)."""
+        if self.gripped[hand] != bool(down):
+            self.gripped[hand] = bool(down)
+            self.beginGrab()
 
     def beginGrab(self):
         """The hands down now and the tie at this moment: the grab is

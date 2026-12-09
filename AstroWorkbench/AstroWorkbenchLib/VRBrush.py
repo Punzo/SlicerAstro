@@ -24,7 +24,7 @@ import vtk
 
 # the sizes of the brush (radius in voxels of the data) and the first one
 BRUSH_RADII_PX = (1, 2, 3, 5, 8, 12, 20)
-DEFAULT_RADIUS_INDEX = 3
+DEFAULT_RADIUS_INDEX = 1
 # the brush in front of the controller, along the ray (m): the tip of the tool,
 # the head of the tool out of the controller (5 cm in front of the aim pose)
 TIP_M = 0.12

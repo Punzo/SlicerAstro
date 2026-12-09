@@ -3,10 +3,16 @@
 hands, and the bindings of SlicerVirtualReality make them act as the
 controllers:
 
-    pinch (right)    the trigger: the item of the panel under the ray, or
-                     the mask brush while held
-    pinch (left)     the panel on/off (AstroVR, with the hand gestures on)
+    the left palm    turned to the eyes, the hand open: the panel shows
+    the right index  on the panel: its items, as a touch screen
+    pinch (right)    the mask brush while held
     fist             grab; both fists: move, turn and zoom the scene
+
+They are read from the joints of the hands (VRGestures), not from the
+actions of the runtime (its pinch: nearly every gesture). Without the
+joints the actions do it: a pinch of the right hand is the trigger (the
+item of the panel under the ray, or the brush), of the left hand the panel
+on/off, a fist the grip.
 
 The buttons of the controllers (A, B, X, Y, the sticks) have no gesture:
 their items are on the panel.
@@ -25,8 +31,8 @@ What is drawn at the hands:
 
 Glass: brighter at the edges, the data seen through it.
 
-The ray of the right hand, or of the right controller, is drawn in both
-cases: the pointer of the panel (amber while pinching or pulling the
+The ray of the right controller (or of the right hand without its joints)
+is drawn: the pointer of the panel (amber while pinching or pulling the
 trigger). The gestures: Settings > Virtual reality > Hand gestures, and the
 panel in the headset (VRSetup.handGestures).
 """
@@ -476,6 +482,9 @@ class VRHands:
         self.ray = None
         self.rayLine = None
         self.pinching = {LEFT: False, RIGHT: False}
+        # the joints of the bare hands at the last frame (world), or None:
+        # the gestures (VRGestures) read them
+        self.joints = {LEFT: None, RIGHT: None}
         self.hiddenModels = set()
         self.jointPoints = vtk.vtkPoints()
         self.jointRadii = vtk.vtkDoubleArray()
@@ -544,6 +553,7 @@ class VRHands:
         self.renderer = None
         self.renderWindow = None
         self.pinching = {LEFT: False, RIGHT: False}
+        self.joints = {LEFT: None, RIGHT: None}
 
     # ------------------------------------------------------------------
     def profile(self, hand):
@@ -646,8 +656,9 @@ class VRHands:
             controller = self.controllers.get(hand)
             if controller is not None:
                 controller.SetVisibility(False)
-            joints = self.locateJoints(hand) if skinnedHand is not None else None
-            if joints is not None:
+            joints = self.locateJoints(hand)
+            self.joints[hand] = joints[0] if joints is not None else None
+            if joints is not None and skinnedHand is not None:
                 points, radii = joints
                 skinnedHand.setJoints(points)
                 setPinchColor(skinnedHand.actor, pinching)
@@ -656,6 +667,7 @@ class VRHands:
                 glow.actor.SetVisibility(False)
             if skinnedHand is not None:
                 skinnedHand.actor.SetVisibility(joints is not None)
+            joints = joints if skinnedHand is not None else None
             # no joints: the ring at the hand
             pose = None if joints is not None else self.pose(hand)
             ring.SetVisibility(pose is not None)
@@ -663,6 +675,7 @@ class VRHands:
                 ring.SetUserMatrix(pose)
                 ring.GetProperty().SetColor(*COLORS["pinch" if pinching else "idle"])
             return
+        self.joints[hand] = None
         for actor in self.handActors(hand):
             actor.SetVisibility(False)
         glow.actor.SetVisibility(False)
