@@ -383,8 +383,9 @@ def setSliceToChannel(volume, sliceNode, channel):
 
 
 def readout(volume, ras):
-    """RA, Dec, velocity and value of a volume at a RAS position, or None
-    outside of the data."""
+    """RA, Dec (or the longitude and latitude of the frame of the data),
+    velocity and value of a volume at a RAS position, or None outside of the
+    data."""
     if not isAstroVolume(volume) or volume.GetImageData() is None:
         return None
     ijkFloat = _matrix(volume, False).MultiplyPoint([ras[0], ras[1], ras[2], 1.0])[:3]
@@ -402,6 +403,9 @@ def readout(volume, ras):
     result = {
         "ra": displayNode.GetDisplayStringFromValueX(world[0], noPrevious, output, 2),
         "dec": displayNode.GetDisplayStringFromValueY(world[1], noPrevious, output, 1),
+        # RA and Dec, or l and b (Galactic), ... (the frame of the data)
+        "longitudeName": displayNode.GetLongitudeName(),
+        "latitudeName": displayNode.GetLatitudeName(),
         "velocity": "",
         "value": volume.GetImageData().GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], 0),
         "unit": attribute(volume, "BUNIT", ""),

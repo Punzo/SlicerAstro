@@ -434,11 +434,15 @@ def generateViewDescriptionAstro(self, xyz, ras, sliceNode, sliceLogic):
           noPrevious = [-1., -1., -1.]
           output = [0., 0., 0.]
           worldX = displayNode.GetDisplayStringFromValueX(world[0], noPrevious, output, 3)
-          equinox = float(volumeNode.GetAttribute("SlicerAstro.EQUINOX"))
-          if equinox > 1975:
-            equinoxString = "J" + str(equinox)[:4]
-          elif equinox < 1975:
-            equinoxString = "B" + str(equinox)[:4]
+          if displayNode.IsLongitudeRightAscension():
+            equinox = float(volumeNode.GetAttribute("SlicerAstro.EQUINOX") or 2000.)
+            if equinox > 1975:
+              equinoxString = "J" + str(equinox)[:4]
+            elif equinox < 1975:
+              equinoxString = "B" + str(equinox)[:4]
+          else:
+            # Galactic, ecliptic, supergalactic: the names of the axes
+            equinoxString = displayNode.GetLongitudeName() + ", " + displayNode.GetLatitudeName()
           if dimensionality > 1:
             worldY = displayNode.GetDisplayStringFromValueY(world[1], noPrevious, output, 3)
           if dimensionality > 2:

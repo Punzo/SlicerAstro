@@ -120,6 +120,7 @@ public:
   vtkWeakPointer<vtkMRMLAstroVolumeNode> Volume;
   QMap<QString, QLabel*> Facts;
   qSlicerAstroSegmentedButton* RightAscension{nullptr};
+  QToolButton* RightAscensionLabel{nullptr};
   qSlicerAstroSegmentedButton* Velocity{nullptr};
   QToolButton* VelocityLabel{nullptr};
   // the line of optical data in wavelengths
@@ -239,10 +240,9 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
       choice->setIconSize(QSize(14, 14));
       }
     }
-  QToolButton* rightAscensionLabel = ConventionLabel(tr("Right ascension"), "globe",
-                                                     d->RightAscension->toolTip(), this);
+  d->RightAscensionLabel = ConventionLabel(tr("Right ascension"), "globe", d->RightAscension->toolTip(), this);
   d->VelocityLabel = ConventionLabel(tr("Velocity"), "spectrum", d->Velocity->toolTip(), this);
-  conventions->addWidget(rightAscensionLabel, 0, 0);
+  conventions->addWidget(d->RightAscensionLabel, 0, 0);
   conventions->addWidget(d->RightAscension, 0, 1);
   conventions->addWidget(d->VelocityLabel, 1, 0);
   conventions->addWidget(d->Velocity, 1, 1);
@@ -668,6 +668,12 @@ void qSlicerAstroInfoSection::updateFromVolume()
     d->RightAscension->setCurrentIndex(vtkSlicerAstroVolumeLogic::IsRightAscensionSexagesimal(volume) ? 0 : 1);
     d->Velocity->setCurrentIndex(vtkSlicerAstroVolumeLogic::IsOpticalVelocityDefinition(volume) ? 1 : 0);
     }
+  // the format of the right ascension: not for the other frames (Galactic
+  // longitudes are in degrees)
+  vtkMRMLAstroVolumeDisplayNode* astroDisplay = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+  const bool rightAscension = !astroDisplay || astroDisplay->IsLongitudeRightAscension();
+  d->RightAscension->setVisible(rightAscension);
+  d->RightAscensionLabel->setVisible(rightAscension);
   // data in wavelengths (no line): the line instead of the velocity definition
   const bool wavelengths = cube && vtkSlicerAstroVolumeLogic::IsWavelengthAxis(volume);
   d->Velocity->setVisible(cube && !wavelengths);

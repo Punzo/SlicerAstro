@@ -377,6 +377,76 @@ bool vtkMRMLAstroVolumeDisplayNode::IsWavelengthAxis()
 }
 
 //----------------------------------------------------------------------------
+namespace
+{
+/// The type of the longitude axis of a WCS (e.g. "RA", "GLON"), empty
+/// without celestial axes
+std::string LongitudeType(const struct wcsprm* wcs)
+{
+  if (!wcs || wcs->lng < 0 || wcs->lng >= wcs->naxis)
+    {
+    return std::string();
+    }
+  std::string type(wcs->ctype[wcs->lng], 4);
+  const std::string::size_type dash = type.find('-');
+  return dash == std::string::npos ? type : type.substr(0, dash);
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::IsLongitudeRightAscension()
+{
+  const std::string type = LongitudeType(this->WCS);
+  return type.empty() || type == "RA";
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetLongitudeName()
+{
+  const std::string type = LongitudeType(this->WCS);
+  if (type.empty() || type == "RA")
+    {
+    return "RA";
+    }
+  if (type == "GLON")
+    {
+    return "l";
+    }
+  if (type == "ELON" || type == "HLON")
+    {
+    return "\u03BB";
+    }
+  if (type == "SLON")
+    {
+    return "SGL";
+    }
+  return type;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetLatitudeName()
+{
+  const std::string type = LongitudeType(this->WCS);
+  if (type.empty() || type == "RA")
+    {
+    return "Dec";
+    }
+  if (type == "GLON")
+    {
+    return "b";
+    }
+  if (type == "ELON" || type == "HLON")
+    {
+    return "\u03B2";
+    }
+  if (type == "SLON")
+    {
+    return "SGB";
+    }
+  return this->WCS && this->WCS->lat >= 0 ? std::string(this->WCS->ctype[this->WCS->lat], 4) : type;
+}
+
+//----------------------------------------------------------------------------
 bool vtkMRMLAstroVolumeDisplayNode::GetReferenceSpace(const double ijk[3],
                                                       double SpaceCoordinates[3])
 {
@@ -505,7 +575,9 @@ double vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxisX(const double worldA,
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
   if (selectionNode)
     {
-    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(0).c_str());
+    // longitudes other than the right ascension: in degrees
+    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
+      this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
     return vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxis(worldA, worldB, wcsStep, unitNode);
     }
   return 0.;
@@ -705,7 +777,9 @@ double vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxisX(const double wcsLength
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
   if (selectionNode)
     {
-    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(0).c_str());
+    // longitudes other than the right ascension: in degrees
+    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
+      this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
     return vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxis(wcsLength, numberOfPoints, unitNode);
     }
   return 0.;
@@ -1210,7 +1284,9 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueX(const doub
     RightAscensionDegree -= 360.;
     }
 
-  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(0).c_str());
+  // longitudes other than the right ascension: in degrees
+  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
+    this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
   return this->GetDisplayStringFromValue(world, unitNode, precision, oldOutputValues, outputValues, additionalSpace);
 }
 

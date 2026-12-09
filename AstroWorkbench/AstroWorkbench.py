@@ -207,6 +207,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.test_Home()
         self.setUp()
         self.test_ProductsKeepViews()
+        self.setUp()
+        self.test_GalacticCoordinates()
         self.tearDown()
 
     def cube(self):
@@ -1608,6 +1610,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         version = slicer.util.findChild(dialog, "AboutVersion_SlicerAstro")
         self.assertEqual(version.text, slicer.vtkSlicerAstroVolumeLogic.GetSlicerAstroVersion())
+        # the version of 3D Slicer, not of the application (applicationVersion
+        # is the one of SlicerAstroApp in the custom application)
+        slicerVersion = f"{slicer.app.majorVersion}.{slicer.app.minorVersion}"
+        self.assertEqual(About.slicerVersion(), slicerVersion)
+        self.assertTrue(slicer.util.findChild(dialog, "AboutVersion_3DSlicer").text.startswith(slicerVersion + " ("))
+        header = slicer.util.findChild(dialog, "AboutVersion").text
+        self.assertTrue(header.endswith(f"3D Slicer {slicerVersion}"), header)
         self.assertTrue(slicer.util.findChild(dialog, "AboutVersion_CFITSIO").text)
         self.assertTrue(slicer.util.findChild(dialog, "AboutVersion_WCSLIB").text.startswith("8."))
         self.assertFalse(slicer.util.findChild(dialog, "AboutLogo").pixmap.isNull())
@@ -1635,6 +1644,64 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         workbench().exit()
         self.process()
         self.assertIsNone(mainWindow.findChild("QShortcut", "WorkbenchShortcut_F1"))
+
+    def test_GalacticCoordinates(self):
+        """Data in Galactic coordinates (WEIN069 reprojected): the longitude
+        in degrees and the axes named l and b in the readout and the status
+        bar; no right ascension format in Inspect > Info. WEIN069 keeps RA
+        (hours) and Dec."""
+        from AstroWorkbenchLib import Astro
+        volume = self.cube()
+        P = slicer.vtkMRMLAstroReprojectParametersNode
+        pnode = P()
+        pnode.SetInputVolumeNodeIDs(volume.GetID())
+        pnode.SetInputVolumeNodeID(volume.GetID())
+        pnode.SetSpatialGridMode(P.SpatialUnion)
+        pnode.SetCelestialFrame("GALACTIC")
+        logic = slicer.modules.astroreproject.logic()
+        self.assertTrue(logic.Reproject(pnode), logic.GetLastError())
+        galactic = slicer.mrmlScene.GetNodeByID(pnode.GetOutputVolumeNodeID())
+        self.assertTrue(galactic.GetAttribute("SlicerAstro.CTYPE1").startswith("GLON"))
+
+        def centre(node):
+            bounds = [0.0] * 6
+            node.GetRASBounds(bounds)
+            return [(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2]
+
+        # readout: WEIN069 at RA 5h 04m, Dec +43 deg 18'; l 163 deg 28', b 1 deg 12'
+        equatorial = Astro.readout(volume, centre(volume))
+        self.assertEqual((equatorial["longitudeName"], equatorial["latitudeName"]), ("RA", "Dec"))
+        self.assertTrue(equatorial["ra"].startswith("5h"), equatorial["ra"])
+        readout = Astro.readout(galactic, centre(galactic))
+        self.assertEqual((readout["longitudeName"], readout["latitudeName"]), ("l", "b"))
+        self.assertTrue(readout["ra"].startswith("163\u00B0 28'"), readout["ra"])
+        self.assertTrue(readout["dec"].startswith("1\u00B0 1"), readout["dec"])
+
+        # the status bar under the cursor
+        wb = workbench()
+        wb.enter()
+        self.process()
+        wb.activate(galactic)
+        self.wait(0.5)
+        crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
+        crosshair.SetCursorPositionRAS(centre(galactic))
+        self.process()
+        status = wb.statusBar.labels
+        self.assertIn("l</span> 163\u00B0", status["ra"].text)
+        self.assertIn("b</span> 1\u00B0", status["dec"].text)
+        wb.activate(volume)
+        self.wait(0.5)
+        crosshair.SetCursorPositionRAS(centre(volume))
+        self.process()
+        self.assertIn("RA</span> 5h", status["ra"].text)
+
+        # Inspect > Info: the format of the right ascension only with a right ascension
+        info = slicer.qSlicerAstroInfoSection()
+        format = slicer.util.findChild(info, "InfoRightAscension")
+        info.setVolumeNode(volume)
+        self.assertFalse(format.isHidden())
+        info.setVolumeNode(galactic)
+        self.assertTrue(format.isHidden())
 
     def test_HIContours(self):
         """HI contours over an optical image: nothing is computed when the

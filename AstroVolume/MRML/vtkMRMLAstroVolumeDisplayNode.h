@@ -153,6 +153,17 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// without a rest wavelength, no velocities)
   bool IsWavelengthAxis();
 
+  /// Whether the longitude of the celestial axes is the right ascension
+  /// (also without celestial axes). The longitudes of the other frames
+  /// (Galactic, ecliptic, supergalactic) are shown in degrees, whatever the
+  /// format of the right ascension (SpaceQuantities 0: time or length).
+  bool IsLongitudeRightAscension();
+
+  /// Short names of the celestial axes: RA and Dec, l and b (Galactic),
+  /// the ecliptic longitude and latitude, SGL and SGB (supergalactic)
+  std::string GetLongitudeName();
+  std::string GetLatitudeName();
+
   /// Get WCS Coordinates from IJK
   virtual bool GetReferenceSpace(const double ijk[3],
                                  double SpaceCoordinates[3]);

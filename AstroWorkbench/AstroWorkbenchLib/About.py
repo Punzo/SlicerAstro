@@ -44,8 +44,16 @@ SHORTCUTS = [
         (KEY_ABOUT, "this window"),
         ("Ctrl+3", "Python console (developer button)"),
         ("Ctrl+0", "error log (error log button)"),
-        ("drag a dataset", "show it in one view (the 3D view renders it)"),
         ("click in a view", "make it the active view (the scrubber moves it)"),
+    ]),
+    ("Datasets (drawer)", [
+        ("click a card", "show the dataset in all the views (zoom, channel and cameras kept)"),
+        ("click the active card", "the dataset back in every view (products and dropped data go away)"),
+        ("click a product", "show it in place of the dataset (a cube: all its views; a map: one map view); "
+                            "click again: the dataset back"),
+        ("click a mask · catalogue", "show or hide the mask · the sources in the Sources tab"),
+        ("drag a card or product", "show it in that view only: a slice view shows it, the 3D view renders a "
+                                   "cube, the plot view shows its spectrum"),
     ]),
     ("Channel scrubber (below the views)", [
         ("click or drag on the spectrum", "go to that channel (the scrubber takes the keys below)"),
@@ -81,7 +89,7 @@ SHORTCUTS = [
     ("Segment Editor: AstroCloudLasso", [
         ("n · m", "lower or raise the minimum threshold"),
         ("k · l", "lower or raise the maximum threshold"),
-        ("c", "automatic threshold on or off"),
+        ("c", "update the last lasso when the threshold range changes, on or off"),
         ("x", "fill or erase"),
     ]),
 ]
@@ -126,11 +134,17 @@ def folderPaths():
     return paths
 
 
+def slicerVersion():
+    """The version of 3D Slicer (applicationVersion is the one of the
+    application: of SlicerAstroApp in the custom application)."""
+    return f"{slicer.app.majorVersion}.{slicer.app.minorVersion}"
+
+
 def versions():
     """(name, version) of SlicerAstro, 3D Slicer and the libraries."""
     logic = slicer.vtkSlicerAstroVolumeLogic
     result = [("SlicerAstro", logic.GetSlicerAstroVersion()),
-              ("3D Slicer", f"{slicer.app.applicationVersion} ({slicer.app.repositoryRevision[:10]})"),
+              ("3D Slicer", f"{slicerVersion()} ({slicer.app.repositoryRevision[:10]})"),
               ("Qt", qt.qVersion()), ("VTK", vtk.vtkVersion.GetVTKVersion()),
               ("Python", sys.version.split()[0])]
     for entry in logic.GetLibraryVersions().split(";"):
@@ -166,7 +180,7 @@ class AboutDialog(qt.QDialog):
         title.setStyleSheet("font-size: 24px; font-weight: 700;")
         titles.addWidget(title)
         version = qt.QLabel(f"Version {slicer.vtkSlicerAstroVolumeLogic.GetSlicerAstroVersion()} · "
-                            f"3D Slicer {slicer.app.applicationVersion}")
+                            f"3D Slicer {slicerVersion()}")
         version.setObjectName("AboutVersion")
         version.setProperty("astroRole", "monoLabel")
         titles.addWidget(version)

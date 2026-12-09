@@ -776,8 +776,8 @@ class StatusBar(qt.QFrame):
             self.clear()
             return
         data = theme().color("data").name()
-        self.labels["ra"].text = f"{self.subtle('RA')} {result['ra']}"
-        self.labels["dec"].text = f"{self.subtle('Dec')} {result['dec']}"
+        self.labels["ra"].text = f"{self.subtle(result['longitudeName'])} {result['ra']}"
+        self.labels["dec"].text = f"{self.subtle(result['latitudeName'])} {result['dec']}"
         self.labels["velocity"].text = f"{self.subtle('v')} {result['velocity']}" if result["velocity"] else ""
         unit = Astro.displayUnit(result["unit"])
         self.labels["value"].text = f"<span style='color:{data}'>{result['value']:.4g} {unit}</span>"
