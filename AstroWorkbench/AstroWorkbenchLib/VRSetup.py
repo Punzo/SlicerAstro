@@ -187,6 +187,8 @@ def check(name=None):
         return result
     found = runtime(name)
     result["runtime"] = found["name"]
+    result["manifest"] = found["manifest"]
+    result["library"] = found["library"]
     if not found["found"]:
         result.update(stage="runtime", message=found["message"], hint=hint(name))
         return result

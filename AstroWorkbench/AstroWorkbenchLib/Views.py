@@ -341,6 +341,27 @@ VR_TOOLTIP = ("Virtual reality: this 3D view in the headset, the data in a cryst
               "(backend and test of the headset in the settings)")
 
 
+def warningIcon(name, size=15):
+    """An icon of the view bars with a warning badge (the theme's warn
+    colour) on its lower right corner."""
+    scale = 3
+    pixmap = qt.QPixmap(size * scale, size * scale)
+    pixmap.fill(qt.Qt.transparent)
+    painter = qt.QPainter(pixmap)
+    painter.setRenderHint(qt.QPainter.Antialiasing)
+    painter.drawPixmap(0, 0, viewIcon(name).pixmap(size * scale, size * scale))
+    badge = int(size * scale * 0.62)
+    left = size * scale - badge
+    # a disc of the bar colour under the badge: it reads on the icon
+    painter.setPen(qt.Qt.NoPen)
+    painter.setBrush(theme().color("view"))
+    painter.drawEllipse(qt.QRectF(left - 1, left - 1, badge + 2, badge + 2))
+    painter.drawPixmap(left, left, theme().icon("warning", "warn").pixmap(badge, badge))
+    painter.end()
+    pixmap.setDevicePixelRatio(scale)
+    return qt.QIcon(pixmap)
+
+
 class ThreeDViewBar(ViewBar):
 
     def __init__(self, workbench, threeDWidget, parent=None):
@@ -405,6 +426,7 @@ class ThreeDViewBar(ViewBar):
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
         maximized = layoutNode.GetViewArrangement() == slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView
         self.maximizeButton.setIcon(viewIcon("viewRestore" if maximized else "viewMaximize"))
+        self.updateVirtualRealityIcon()
 
     def setRenderingVisible(self, visible):
         """Only the volume rendering: the masks of the cube stay in the view
@@ -493,8 +515,32 @@ class ThreeDViewBar(ViewBar):
         session.controls.setMeasureControl(self.selectMeasure)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
-            if statusBar is not None:
+            if alive(statusBar):
                 statusBar.showMessage(session.lastMessage, 15000)
+            if session.lastError is not None:
+                self.showVirtualRealityError(session.lastError)
+
+    def showVirtualRealityError(self, error):
+        """Why the headset could not start: a few words, what to do, and
+        everything known in the details (the user asked for a dialog here,
+        2026-12-09). Not modal for the application: the views keep
+        working."""
+        old = getattr(self, "vrErrorBox", None)
+        if alive(old):
+            old.close()
+        box = ctk.ctkMessageBox(slicer.util.mainWindow())
+        box.setObjectName("VirtualRealityErrorBox")
+        theme().applyToDialog(box)
+        box.setAttribute(qt.Qt.WA_DeleteOnClose)
+        box.setWindowTitle("Virtual reality")
+        box.setIcon(qt.QMessageBox.Warning)
+        box.setText(error["text"])
+        box.setInformativeText(error["informative"])
+        box.setDetailedText(error["details"])
+        box.setStandardButtons(qt.QMessageBox.Ok)
+        box.setWindowModality(qt.Qt.NonModal)
+        self.vrErrorBox = box
+        box.show()
 
     def masksSection(self):
         """The Masks section of the Mask tab, or None (the workbench left)."""
@@ -576,13 +622,33 @@ class ThreeDViewBar(ViewBar):
             editor.setCurrentSegmentID(segmentIDs[0])
         return editor
 
+    def virtualRealityFailed(self):
+        """The last try of this view to reach the headset failed: the
+        failure (VRSession.lastError), or None."""
+        session = VRSession.session()
+        error = session.lastError
+        if session.isRunning() or error is None or error.get("viewNodeID") != self.viewNode.GetID():
+            return None
+        return error
+
+    def updateVirtualRealityIcon(self):
+        failed = self.virtualRealityFailed()
+        self.vrButton.setIcon(warningIcon("headset") if failed is not None else viewIcon("headset"))
+
     def onVirtualRealityChanged(self, running, message):
         mine = running and VRSession.session().viewNode is self.viewNode
         self.vrButton.blockSignals(True)
         self.vrButton.checked = mine
         self.vrButton.blockSignals(False)
-        self.vrButton.toolTip = (f"{message} · click to leave virtual reality" if mine else
-                                 (f"{VR_TOOLTIP}\n{message}" if message and not running else VR_TOOLTIP))
+        failed = self.virtualRealityFailed()
+        if mine:
+            toolTip = f"{message} · click to leave virtual reality"
+        elif failed is not None:
+            toolTip = f"{VR_TOOLTIP}\n\u26a0 {failed['text']} {failed['informative']}\nClick to try again."
+        else:
+            toolTip = f"{VR_TOOLTIP}\n{message}" if message and not running else VR_TOOLTIP
+        self.vrButton.toolTip = toolTip
+        self.updateVirtualRealityIcon()
 
     def cleanup(self):
         VRSession.session().removeListener(self.onVirtualRealityChanged)

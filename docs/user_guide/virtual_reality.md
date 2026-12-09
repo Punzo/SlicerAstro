@@ -7,14 +7,21 @@ the data, take them in your hands, turn and zoom them, step through the
 channels, paint masks and measure in 3D. Hints beside your hands tell what
 each button or gesture does.
 
-AstroVR has been tested on **Linux**, with a Meta Quest 3 through WiVRn. It
-should work on **Windows** too (Meta Horizon Link, SteamVR), but it has not
-been tested there yet. There is no virtual reality on **macOS**: neither
-OpenXR nor SteamVR runs these headsets there, and the macOS packages do not
-include it.
+```{important}
+Everything in AstroVR has been tested only with a **Meta Quest 3**, on
+**Linux** through WiVRn: its controllers (Meta Quest Touch Plus), its hand
+tracking and its passthrough. Other headsets, other controllers, Windows and
+SteamVR have not been tested.
+```
+
+AstroVR should work on **Windows** too (Meta Horizon Link, SteamVR), but it
+has not been tested there yet. There is no virtual reality on **macOS**:
+neither OpenXR nor SteamVR runs these headsets there, and the macOS packages
+do not include it.
 
 AstroVR uses OpenXR, the open standard of virtual reality, or SteamVR. Any
-headset with an OpenXR runtime should work, for example:
+headset with an OpenXR runtime should work (untested: only the Meta Quest 3
+has been tried), for example:
 
 | Headset | Linux | Windows |
 | --- | --- | --- |
@@ -147,6 +154,14 @@ the data in the orb, about a metre in front of you. The tooltip of the
 button tells the state of the session (e.g. *In the headset · WiVRn*); click
 the button again to leave virtual reality, or use **Leave virtual reality** on
 the panel.
+
+If the headset cannot be reached (no runtime running, the headset asleep or
+not connected), the headset button gets a **warning badge** and a message
+says what went wrong and what to do; **Show Details** in the message has
+everything known (the backend, the runtime found, the error of
+SlicerVirtualReality, the system), useful when asking for help. The badge
+stays until the headset starts; its tooltip repeats the reason. Click the
+button again to try again.
 
 The view on the desktop keeps working: what you change there (rendering,
 masks, channel, measurements) is seen in the headset. Markups placed on the
@@ -325,6 +340,9 @@ did not give it: see the setup of your headset).
 
 ## Troubleshooting
 
+- **A warning badge on the headset button**: the last start failed; the
+  message (and its details) says why. Fix the cause, then click the button
+  again.
 - **Test the setup** tells what is missing: no OpenXR runtime (start WiVRn,
   Monado, Meta Horizon Link or SteamVR), no SteamVR, or no answer from the
   headset (put it on and wake it, check the cable or the Wi-Fi).

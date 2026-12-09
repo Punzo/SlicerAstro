@@ -3241,8 +3241,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     def test_VirtualRealityControls(self):
         """The headset button in the 3D view bars of the Workbench and the
         card of the settings (backend, test of the setup: a missing runtime
-        is explained in the card, no dialog)."""
-        from AstroWorkbenchLib import VRSession, VRSetup
+        is explained in the card, no dialog); a failed start: a warning badge
+        on the headset button, the reason in a message box."""
+        import qt
+
+        from AstroWorkbenchLib import Views, VRSession, VRSetup
 
         workbench().enter()
         self.process()
@@ -3282,6 +3285,39 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                     self.assertTrue(testButton.enabled)
                     self.assertEqual(message.kind, "warning")
                     self.assertNotEqual(message.text, "")
+                    # the headset button of a 3D view: the failure on its icon
+                    # (a warning badge), in its tooltip, and in a message box
+                    # with everything in its details
+                    bar = bars[0]
+                    if VRSetup.moduleAvailable():
+                        bar.vrButton.click()
+                        self.process()
+                        self.assertFalse(bar.vrButton.checked)
+                        failure = bar.virtualRealityFailed()
+                        self.assertIsNotNone(failure)
+                        self.assertEqual(failure["stage"], "runtime")
+                        self.assertIn("Click to try again", bar.vrButton.toolTip)
+                        box = bar.vrErrorBox
+                        self.assertTrue(box.visible)
+                        self.assertEqual(box.objectName, "VirtualRealityErrorBox")
+                        self.assertEqual(box.text, "No virtual reality runtime is running.")
+                        self.assertIn("What to do:", box.detailedText)
+                        self.assertIn("Backend: OpenXR", box.detailedText)
+                        self.assertIn("Error of SlicerVirtualReality:", box.detailedText)
+                        # the badge is drawn on the icon
+                        badged = qt.QIcon(bar.vrButton.icon).pixmap(15, 15).toImage()
+                        plain = Views.viewIcon("headset").pixmap(15, 15).toImage()
+                        self.assertNotEqual(badged, plain)
+                        box.close()
+                        self.process()
+                        # the other 3D views keep their icon
+                        for other in bars[1:]:
+                            self.assertIsNone(other.virtualRealityFailed())
+                        # a start that works clears it
+                        session.lastError = None
+                        session.notify()
+                        self.assertIsNone(bar.virtualRealityFailed())
+                        self.assertNotIn("Click to try again", bar.vrButton.toolTip)
             finally:
                 for key, value in (("XR_RUNTIME_JSON", saved), ("XDG_CONFIG_HOME", home),
                                    ("XDG_CONFIG_DIRS", dirs)):

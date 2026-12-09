@@ -13,6 +13,9 @@ switch it: the session puts the scene and the panel on the new one, where the
 user was.
 """
 
+import os
+import sys
+
 import qt
 import slicer
 
@@ -36,6 +39,27 @@ PASSTHROUGH_CHECK_MS = 1500
 # vtkMRMLAbstractViewNode::InteractionNodeReferenceRole
 INTERACTION_ROLE = "InteractionNodeRef"
 
+def qtPlatform():
+    """The platform of Qt (xcb, wayland, windows, cocoa), or what is known."""
+    for getter in (lambda: slicer.app.platformName(), lambda: qt.QGuiApplication.platformName(),
+                   lambda: slicer.app.platformName):
+        try:
+            value = getter()
+        except Exception:  # noqa: BLE001 - not wrapped by PythonQt
+            continue
+        if isinstance(value, str) and value:
+            return value
+    return os.environ.get("QT_QPA_PLATFORM", "unknown")
+
+
+# what went wrong, in a few words, by the stage of the checks (VRSetup.check)
+FAILURE_TEXTS = {
+    "module": "Virtual reality is not available on this computer.",
+    "runtime": "No virtual reality runtime is running.",
+    "connection": "The headset did not answer.",
+    "reconnection": "The headset did not reconnect.",
+}
+
 
 class VRSession(qt.QObject):
 
@@ -46,6 +70,9 @@ class VRSession(qt.QObject):
         self.bounds = None
         self.sizeMeters = DEFAULT_SIZE_METERS
         self.lastMessage = ""
+        # the last failure to start (or to reconnect), None after a start:
+        # text, informative, details, viewNodeID (see setFailure)
+        self.lastError = None
         self.listeners = []
         self.vrViewNodeID = None
         self.controls = VRControls.VRControls(self)
@@ -274,8 +301,11 @@ class VRSession(qt.QObject):
                 return
             error = vrViewNode.GetError() if vrViewNode is not None and vrViewNode.HasError() else ""
             self.reconnecting = False
+            viewNodeID = self.viewNode.GetID() if self.viewNode is not None else None
             self.stop()
             self.lastMessage = f"The headset did not reconnect{': ' + error if error else '.'}"
+            self.setFailure("reconnection", VRSetup.check(), error or "No answer in "
+                            f"{RECONNECT_TIMEOUT_MS // 1000} s after switching the passthrough.", viewNodeID)
             self.notify()
             return
         self.reconnecting = False
@@ -376,6 +406,7 @@ class VRSession(qt.QObject):
         result = VRSetup.check()
         if not result["ok"]:
             self.lastMessage = f"{result['message']} {result['hint']}".strip()
+            self.setFailure(result.get("stage", "runtime"), result, "", viewNode.GetID() if viewNode else None)
             self.notify()
             return False
         logic = self.logic()
@@ -410,6 +441,7 @@ class VRSession(qt.QObject):
             self.mirrorViews(remove=True)
             self.separateInteraction(vrViewNode, False)
             self.lastMessage = f"No connection to the headset ({error}). {VRSetup.hint(result['backend'])}"
+            self.setFailure("connection", result, error, viewNode.GetID() if viewNode is not None else None)
             self.notify()
             return False
         logic.SetVirtualRealityActive(True)
@@ -424,8 +456,46 @@ class VRSession(qt.QObject):
         else:
             self.passthroughChecked = True
         self.lastMessage = f"In the headset · {result['runtime']}"
+        self.lastError = None
         self.notify()
         return True
+
+    def setFailure(self, stage, result, error="", viewNodeID=None):
+        """lastError: what went wrong in a few words (text), what to do
+        (informative) and everything known (details: the checks, the
+        runtime, the error of SlicerVirtualReality, the system), for the
+        3D view that tried (viewNodeID)."""
+        result = result or {}
+        backend = result.get("backend") or VRSetup.backend()
+        hint = result.get("hint") or VRSetup.hint(backend)
+        lines = [
+            f"What happened: {result.get('message') or FAILURE_TEXTS.get(stage, '')}".strip(),
+            f"What to do: {hint}",
+            "",
+            f"Stage of the checks: {stage}",
+            f"Backend: {backend} (Settings > Virtual reality)",
+            f"Runtime: {result.get('runtime') or 'none found'}",
+        ]
+        if result.get("manifest"):
+            lines.append(f"Runtime manifest: {result['manifest']}")
+        if result.get("library"):
+            lines.append(f"Runtime library: {result['library']}")
+        lines.append(f"Error of SlicerVirtualReality: {error or 'none'}")
+        lines += [
+            "",
+            f"System: {sys.platform}, Qt platform {qtPlatform()}, "
+            f"session {os.environ.get('XDG_SESSION_TYPE', 'unknown')}",
+            f"XR_RUNTIME_JSON: {os.environ.get('XR_RUNTIME_JSON', 'not set')}",
+            "",
+            "Settings > Virtual reality > Test the setup checks the runtime and the headset again.",
+        ]
+        self.lastError = {
+            "stage": stage,
+            "text": FAILURE_TEXTS.get(stage, "Virtual reality could not start."),
+            "informative": hint,
+            "details": "\n".join(lines),
+            "viewNodeID": viewNodeID,
+        }
 
     def stop(self):
         logic = self.logic()
