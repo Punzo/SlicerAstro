@@ -3424,8 +3424,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     def test_VirtualRealityControls(self):
         """The headset button in the 3D view bars of the Workbench and the
         card of the settings (backend, test of the setup: a missing runtime
-        is explained in the card, no dialog); a failed start: a warning badge
-        on the headset button, the reason in a message box."""
+        is explained in the card, no dialog); the start: its steps in a
+        dialog with a progress bar, which shows the failure (a warning badge
+        on the headset button too)."""
         import qt
 
         from AstroWorkbenchLib import Views, VRSession, VRSetup
@@ -3489,12 +3490,30 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                         self.assertIn("What to do:", box.detailedText)
                         self.assertIn("Backend: OpenXR", box.detailedText)
                         self.assertIn("Error of SlicerVirtualReality:", box.detailedText)
+                        # the failure in the dialog of the start: no progress
+                        # bar, the OK button
+                        self.assertTrue(bar.vrProgress.isHidden())
+                        self.assertTrue(box.button(qt.QMessageBox.Ok).visible)
                         # the badge is drawn on the icon
                         badged = qt.QIcon(bar.vrButton.icon).pixmap(15, 15).toImage()
                         plain = Views.viewIcon("headset").pixmap(15, 15).toImage()
                         self.assertNotEqual(badged, plain)
                         box.close()
                         self.process()
+                        # while it starts: the progress bar, no button
+                        box = bar.virtualRealityBox()
+                        self.assertTrue(box.visible)
+                        self.assertEqual(box.text, "Starting virtual reality")
+                        self.assertTrue(bar.vrProgressBar.visible)
+                        self.assertEqual(bar.vrProgressLabel.text, "Checking the virtual reality runtime…")
+                        self.assertEqual(bar.vrProgressBar.maximum, VRSession.START_STEPS)
+                        self.assertFalse(box.button(qt.QMessageBox.Ok).visible)
+                        box.close()
+                        self.process()
+                        # the steps reported (here: the checks, then the failure)
+                        steps = []
+                        self.assertFalse(session.start(bar.viewNode, None, lambda step, text: steps.append(step)))
+                        self.assertEqual(steps, [0])
                         # the other 3D views keep their icon
                         for other in bars[1:]:
                             self.assertIsNone(other.virtualRealityFailed())

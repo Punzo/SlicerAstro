@@ -81,6 +81,9 @@ def systemLines():
 
 
 # what went wrong, in a few words, by the stage of the checks (VRSetup.check)
+# the steps of start(): the checks, the connection, the scene
+START_STEPS = 3
+
 FAILURE_TEXTS = {
     "module": "Virtual reality is not available on this computer.",
     "runtime": "No virtual reality runtime is running.",
@@ -457,9 +460,16 @@ class VRSession:
         view.updateViewFromReferenceViewCamera()
         self.place(view.renderWindow())
 
-    def start(self, viewNode=None, bounds=None):
+    def start(self, viewNode=None, bounds=None, progress=None):
         """The headset shows the 3D view: True, or False with the reason in
-        lastMessage."""
+        lastMessage. progress(step, text): before each step (of START_STEPS),
+        e.g. for a progress bar: the connection blocks the application."""
+
+        def report(step, text):
+            if progress is not None:
+                progress(step, text)
+
+        report(0, "Checking the virtual reality runtime…")
         result = VRSetup.check()
         if not result["ok"]:
             self.lastMessage = f"{result['message']} {result['hint']}".strip()
@@ -489,6 +499,7 @@ class VRSession:
         self.mirrorViews()
         self.separateInteraction(vrViewNode)
 
+        report(1, f"Connecting to the headset · {result.get('runtime') or result['backend']}…")
         logic.SetVirtualRealityConnected(True)
         view = slicer.modules.virtualreality.viewWidget()
         renderWindow = view.renderWindow() if view is not None else None
@@ -502,6 +513,7 @@ class VRSession:
             self.setFailure("connection", result, error, viewNode.GetID() if viewNode is not None else None)
             self.notify()
             return False
+        report(2, "Preparing the data in the headset…")
         logic.SetVirtualRealityActive(True)
         self.scene.install(renderWindow.GetRenderers().GetFirstRenderer(), self.bounds)
         self.scene.setPassthrough(self.passthroughWanted)
@@ -517,6 +529,7 @@ class VRSession:
         self.lastError = None
         self.notify()
         self.music.sync(True)
+        report(START_STEPS, "In the headset")
         return True
 
     def setFailure(self, stage, result, error="", viewNodeID=None):
