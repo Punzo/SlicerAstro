@@ -11,25 +11,30 @@ controls of the other controllers onto the same actions):
     left stick     channel by channel (left/right; held: on and on)
     menu (left)    the panel on/off
     trigger (right, on the panel)  the item under the ray
-    trigger (right, held elsewhere) the mask brush (VRBrush), when on
+    trigger (right, elsewhere) the tool on: the mask brush while held
+                   (VRBrush), or a markups tool: place a point, drag one
+                   (VRMarkups)
     right stick, grips  turn, zoom, take the data (VRNavigation)
 
 The View tab has the background: the Milky Way, the room around (the
-passthrough of the headset: VRSession) or nothing; the Session tab the hand
-gestures (VRHands).
+passthrough of the headset: VRSession) or nothing; the Measure tab the
+markups (VRMarkups); the Session tab the hand gestures (VRHands) and the
+hints beside the hands (VRHints).
 
 With the controllers put down the hands (VRHands; their gestures read from
 their joints: VRGestures): the left palm turned to the eyes shows the
 panel, the right index finger touches its items (updatePoke), a pinch of
-the right hand paints with the mask brush, fists move the scene; the other
+the right hand paints with the mask brush (or places or drags markup
+points), fists move the scene; the other
 buttons are on the panel (the channel: its arrows). Without the joints the
 actions of the runtime: a pinch of the right hand is the trigger, of the
 left hand the panel on/off.
 
 The panel floats above the left controller (or hand): point at an item with
-the right controller (the ray) and pull the trigger. Its items are in three
+the right controller (the ray) and pull the trigger. Its items are in four
 tabs (TABS): what is shown, the mask (shown, the brush, the segment
-painted), the session. It is a texture drawn with Qt (one
+painted), the measurements (shown, the tool, the type, the markup), the
+session. It is a texture drawn with Qt (one
 image, redrawn when an item or the pointed item changes) on a plane attached
 to the left controller.
 """
@@ -41,7 +46,7 @@ import qt
 import slicer
 import vtk
 
-from . import VRBrush, VRGestures, VRHands, VRNavigation, VRSetup
+from . import VRBrush, VRGestures, VRHands, VRHints, VRMarkups, VRNavigation, VRSetup
 
 # the panel: its layout in pixels, drawn PANEL_SCALE times finer (sharp
 # up close; mipmaps far away); its size (m); its foot in the frame of the
@@ -92,9 +97,10 @@ ICON_PIXELS = 32
 
 # the tabs of the panel: (key, label, icon, the keys of their items)
 TABS = (
-    ("view", "View", "eye", ("rendering", "quality", "markups", "channel", "background", "orb")),
+    ("view", "View", "eye", ("rendering", "quality", "channel", "background", "orb")),
     ("paint", "Mask", "lasso", ("masks", "brush", "segment", "brushSize", "undo")),
-    ("session", "Session", "headset", ("reset", "hands", "leave")),
+    ("measure", "Measure", "ruler", ("markups", "tool", "type", "markup", "deletePoint", "deleteMarkup")),
+    ("session", "Session", "headset", ("reset", "hands", "hints", "leave")),
 )
 
 
@@ -256,7 +262,9 @@ class VRControls:
         self.tab = 0
         self.drawnState = None
         self.brush = VRBrush.VRBrush()
+        self.markups = VRMarkups.VRMarkups(session)
         self.hands = VRHands.VRHands()
+        self.hints = VRHints.VRHints(self)
         self.navigation = VRNavigation.VRNavigation(session.scene)
         self.rayLength = None
         self.gestures = {hand: VRGestures.HandGestures(hand) for hand in (VRHands.LEFT, VRHands.RIGHT)}
@@ -299,7 +307,7 @@ class VRControls:
                             lambda: self.item("channel").state(), "eye")]),
             # the effects of the Segment Editor, with their icons
             Item("brush", self.brush.label, "trigger", icon="module-segment-editor",
-                 segments=[(name, lambda mode=mode: self.brush.setMode(mode),
+                 segments=[(name, lambda mode=mode: self.setBrushMode(mode),
                             lambda mode=mode: self.brush.mode == mode, icon)
                            for mode, name, icon in (("off", "Off", "pointer"), ("paint", "Paint", "effectPaint"),
                                                     ("erase", "Erase", "effectErase"))]),
@@ -311,6 +319,24 @@ class VRControls:
             Item("brushSize", lambda: f"Brush size · {self.brush.radiusPx} px", icon="target",
                  segments=[("\u2212", self.brush.smaller, None), ("+", self.brush.bigger, None)]),
             Item("undo", "Undo the last stroke", icon="undo", run=self.brush.undo),
+            # the measurements: placed and moved at the tip of the right
+            # hand; the markup chosen is the active one of the desktop
+            Item("tool", self.markups.toolLabel, "trigger", icon="ruler",
+                 segments=[(name, lambda tool=tool: self.setMarkupsTool(tool),
+                            lambda tool=tool: self.markups.tool == tool, icon)
+                           for tool, name, icon in (("off", "Off", "pointer"), ("place", "Place", "target"),
+                                                    ("edit", "Move", "hand"))]),
+            Item("type", lambda: f"Type: {VRMarkups.typeInfo(self.markups.type)[1]}",
+                 icon=VRMarkups.typeInfo("line")[3],
+                 segments=[(name, lambda key=key: self.markups.setType(key),
+                            lambda key=key: self.markups.type == key, icon)
+                           for key, name, _, icon in VRMarkups.TYPES]),
+            Item("markup", self.markups.markupText, icon="ruler", swatch=self.markups.markupColor,
+                 segments=[("‹", lambda: self.markups.step(-1), None, "chevronLeft"),
+                           ("›", lambda: self.markups.step(1), None, "chevronRight"),
+                           ("+", self.newMarkup, None)]),
+            Item("deletePoint", "Delete the last point", icon="undo", run=self.markups.deleteLastPoint),
+            Item("deleteMarkup", "Delete the markup", icon="trash", run=self.markups.deleteMarkup),
             # around the data: the Milky Way, the room (passthrough), nothing
             Item("background", session.backgroundText, icon="telescope",
                  segments=[(name, lambda key=key: session.setBackground(key),
@@ -321,6 +347,8 @@ class VRControls:
                  get=lambda: session.scene.orbVisible, set=session.scene.setOrbVisible),
             Item("reset", "Back to the start", "Y", icon="home", run=session.resetView),
             Item("hands", "Hand gestures", icon="hand", get=VRSetup.handGestures, set=VRSetup.setHandGestures),
+            # the cards beside the hands: what each button or gesture does
+            Item("hints", "Hints beside the hands", icon="help", get=VRSetup.hints, set=VRSetup.setHints),
             # stopping inside an event of the headset: after the event
             Item("leave", "Leave virtual reality", icon="headset",
                  run=lambda: qt.QTimer.singleShot(0, session.stop)),
@@ -345,6 +373,44 @@ class VRControls:
 
     def showTab(self, key):
         self.setTab([tab[0] for tab in TABS].index(key))
+
+    def setBrushMode(self, mode):
+        """The brush on turns the markups tool off (they share the
+        trigger)."""
+        self.brush.setMode(mode)
+        if self.brush.mode != "off":
+            self.markups.setTool("off")
+
+    def setMarkupsTool(self, tool):
+        """A markups tool on turns the brush off (they share the trigger)
+        and shows the markups (a hidden point cannot be reached)."""
+        self.markups.setTool(tool)
+        if self.markups.tool != "off":
+            self.brush.setMode("off")
+            if not markupsShown(self.session):
+                setMarkupsShown(self.session, True)
+
+    def newMarkup(self):
+        """+ of the markup row: the next point starts a new markup (Place on)."""
+        if self.markups.tool != "place":
+            self.setMarkupsTool("place")
+        self.markups.newMarkup()
+
+    def setMeasureControl(self, select):
+        """select(node): the markup chosen in the headset selected in the
+        Measure tab of the desktop, or None."""
+        self.markups.setSelectCallback(select)
+
+    def toolPress(self):
+        """The trigger (or the right pinch) off the panel: the tool on."""
+        if self.markups.tool != "off":
+            self.markups.press()
+        else:
+            self.brush.startStroke()
+
+    def toolRelease(self):
+        self.brush.endStroke()
+        self.markups.release()
 
     def setRenderingControl(self, get, set):
         """The volume rendering switch of the 3D view (its eye button) in
@@ -496,7 +562,9 @@ class VRControls:
             tag = self.interactor.AddObserver(controllerEvent("LeftThumbstickEvent"), onLeftStick)
             self.observers.append((self.interactor, tag))
         self.brush.install(renderWindow)
+        self.markups.install(renderWindow)
         self.hands.install(renderWindow)
+        self.hints.install(renderWindow)
         view = slicer.modules.virtualreality.viewWidget() if VRSetup.moduleAvailable() else None
         self.navigation.install(renderWindow, controllerEvent, view)
         self.navigation.deviceGripIgnored = self.gesturesOn
@@ -525,7 +593,9 @@ class VRControls:
         self.stick = 0
         self.resetGestures()
         self.brush.remove()
+        self.markups.remove()
         self.hands.remove()
+        self.hints.remove()
         self.navigation.remove()
         for obj, tag in self.observers:
             obj.RemoveObserver(tag)
@@ -636,6 +706,12 @@ class VRControls:
             import traceback
             traceback.print_exc()
         self.brush.updateActor()
+        try:
+            self.markups.update()
+            self.hints.update()
+        except Exception:  # noqa: BLE001 - never break the loop of the headset
+            import traceback
+            traceback.print_exc()
         self.rayLength = None
         touch = self.gesturesOn(VRHands.RIGHT)
         matrix = self.panelMatrix() if self.panelShown() else None
@@ -656,9 +732,10 @@ class VRControls:
                 self.setHovered(row, self.segmentAt(row, point), tab)
                 if row < 0 and tab < 0 and not self.onPanel(point):
                     self.rayLength = None
-        # with the brush on, off the panel the tool is the pointer; the
-        # finger touches the panel (no ray)
-        rayVisible = not touch and (self.brush.mode == "off" or self.rayLength is not None)
+        # with the brush or a markups tool on, off the panel the tool is
+        # the pointer; the finger touches the panel (no ray)
+        toolOn = self.brush.mode != "off" or self.markups.tool != "off"
+        rayVisible = not touch and (not toolOn or self.rayLength is not None)
         self.hands.update(self.rayLength, rayVisible=rayVisible)
 
     # ------------------------------------------------------------------
@@ -666,7 +743,7 @@ class VRControls:
     def resetGestures(self):
         for gestures in self.gestures.values():
             if gestures.pinch:
-                self.brush.endStroke()
+                self.toolRelease()
             gestures.reset()
         self.palmSince = None
         self.palmLostAt = None
@@ -704,9 +781,9 @@ class VRControls:
                 self.hands.setPinching(hand, gestures.pinch)
                 if hand == VRHands.RIGHT:
                     if gestures.pinch:
-                        self.brush.startStroke()
+                        self.toolPress()
                     else:
-                        self.brush.endStroke()
+                        self.toolRelease()
                     self.redraw()
         left = self.gestures[VRHands.LEFT]
         if left.palmFacing:
@@ -792,13 +869,13 @@ class VRControls:
         return False
 
     def onTrigger(self, pressed):
-        """The right trigger: on the panel a click, elsewhere the brush
-        while held."""
+        """The right trigger: on the panel a click, elsewhere the tool on
+        (the brush while held, a markups tool)."""
         if pressed:
             if not self.click():
-                self.brush.startStroke()
+                self.toolPress()
         else:
-            self.brush.endStroke()
+            self.toolRelease()
 
     def onLeftTrigger(self, pressed):
         """The left trigger: with a bare left hand (a pinch) the panel on/off."""
@@ -1016,13 +1093,20 @@ class VRControls:
             painter.setBrush(COLORS["accent"] if active else COLORS["hover"] if pointed else COLORS["off"])
             painter.drawRoundedRect(qt.QRectF(rect), 16, 16)
             color = COLORS["onAccent"] if active else COLORS["text"]
-            metrics = qt.QFontMetrics(font)
-            pixmap = iconPixmap(icon, color, 28)
-            textWidth = metrics.horizontalAdvance(label) if hasattr(metrics, "horizontalAdvance") else metrics.width(label)
-            left = rect.center().x() - (textWidth + (36 if pixmap is not None else 0)) // 2
+            pixmap = iconPixmap(icon, color, 24)
+            iconWidth = 30 if pixmap is not None else 0
+            # the label and its icon in the tab: the font smaller if needed
+            size = 24
+            font.setPixelSize(size)
+            while size > 16 and qt.QFontMetrics(font).horizontalAdvance(label) + iconWidth > rect.width() - 12:
+                size -= 1
+                font.setPixelSize(size)
+            painter.setFont(font)
+            textWidth = qt.QFontMetrics(font).horizontalAdvance(label)
+            left = rect.center().x() - (textWidth + iconWidth) // 2
             if pixmap is not None:
-                painter.drawPixmap(left, rect.center().y() - 14, pixmap)
-                left += 36
+                painter.drawPixmap(left, rect.center().y() - 12, pixmap)
+                left += iconWidth
             painter.setPen(color)
             painter.drawText(qt.QRect(left, rect.top(), rect.right() - left, rect.height()),
                              qt.Qt.AlignLeft | qt.Qt.AlignVCenter, label)

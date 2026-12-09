@@ -480,6 +480,14 @@ class Inspector(qt.QFrame):
         settings.setSizePolicy(qt.QSizePolicy.Expanding, qt.QSizePolicy.Maximum)
 
     def onMeasureSelected(self, node):
+        # the active markup of Slicer: the one of the headset (AstroVR) and
+        # of the Markups module (not while a markup is being placed: the
+        # placement would change type)
+        logic = getattr(slicer.modules, "markups", None)
+        interaction = slicer.app.applicationLogic().GetInteractionNode()
+        if node is not None and logic is not None and logic.logic().GetActiveListID() != node.GetID() and \
+                interaction.GetCurrentInteractionMode() != interaction.Place:
+            logic.logic().SetActiveList(node)
         if self.measureWidget is not None:
             self.measureWidget.setCurrentNode(node)
             self.measureWidget.visible = node is not None
@@ -502,7 +510,13 @@ class Inspector(qt.QFrame):
     def fillMeasureTable(self, texts):
         if self.measureWidget is None:
             return
-        table = self.measureWidget.findChild("QTableWidget", "measurementSettingsTableWidget")
+        try:
+            table = self.measureWidget.findChild("QTableWidget", "measurementSettingsTableWidget")
+        except ValueError:
+            # the workbench left meanwhile (its widgets deleted)
+            return
+        if table is None:
+            return
         for row in range(table.rowCount):
             nameItem, valueItem = table.item(row, 0), table.item(row, 1)
             if nameItem is not None and valueItem is not None and not valueItem.text() and \

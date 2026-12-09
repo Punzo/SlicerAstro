@@ -490,6 +490,7 @@ class ThreeDViewBar(ViewBar):
 
         session.controls.setMaskControl(self.maskEditor)
         session.controls.setSegmentControl(self.maskSegments, self.selectMaskSegment, self.addMaskSegment)
+        session.controls.setMeasureControl(self.selectMeasure)
         if not session.start(self.viewNode, bounds):
             statusBar = getattr(self.workbench, "statusBar", None)
             if statusBar is not None:
@@ -524,6 +525,15 @@ class ThreeDViewBar(ViewBar):
             selected = [segmentID for segmentID in masks.selectedSegmentIDs() if segmentID in ids]
             current = selected[0] if selected else (ids[0] if ids else None)
         return segments, current
+
+    def selectMeasure(self, node):
+        """The markup chosen in the headset: selected in the Measure tab
+        (its values shown), if the workbench is there."""
+        inspector = getattr(self.workbench, "inspector", None)
+        measureList = getattr(inspector, "measureList", None)
+        if alive(measureList) and node is not None and measureList.selectedNode() is not node:
+            measureList.refresh()
+            measureList.select(node)
 
     def selectMaskSegment(self, segmentID):
         """The segment painted in the headset: the one of the Segment Editor

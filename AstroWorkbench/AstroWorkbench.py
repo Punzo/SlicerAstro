@@ -2681,6 +2681,370 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             VRSetup.setPassthrough(saved[1])
         self.delayDisplay("Test passed")
 
+    def headsetWindow(self, renderer, scale=100.0):
+        """A render window of the headset without a headset: the poses of
+        the devices (dict device -> position, world), the scale of the room
+        (world units per metre), the eyes."""
+        import vtk
+
+        class Window:
+            def __init__(self):
+                self.renderers = vtk.vtkRendererCollection()
+                self.renderers.AddItem(renderer)
+                self.scale = scale
+                self.positions = {vtk.vtkEventDataDevice.LeftController: [-0.2 * scale, 0.0, 0.0],
+                                  vtk.vtkEventDataDevice.RightController: [0.2 * scale, 0.0, 0.0],
+                                  vtk.vtkEventDataDevice.HeadMountedDisplay: [0.0, 0.0, 0.5 * scale]}
+                self.profiles = {0: "/interaction_profiles/oculus/touch_controller",
+                                 1: "/interaction_profiles/oculus/touch_controller"}
+
+            def GetRenderers(self):
+                return self.renderers
+
+            def GetInteractor(self):
+                return None
+
+            def GetPhysicalViewUp(self):
+                return (0.0, 1.0, 0.0)
+
+            def GetInteractionProfileOfHand(self, hand):
+                return self.profiles[hand]
+
+            def GetModelForDevice(self, device):
+                return None
+
+            def GetDeviceToWorldMatrixForDevice(self, device, matrix):
+                """The devices upright, the ray (-z) away from the eyes."""
+                position = self.positions.get(device)
+                if position is None:
+                    return False
+                matrix.Identity()
+                for axis in range(3):
+                    matrix.SetElement(axis, axis, self.scale)
+                    matrix.SetElement(axis, 3, position[axis])
+                return True
+
+        return Window()
+
+    def test_VirtualRealityMarkups(self):
+        """Without a headset: the Measure tab of the panel places lines,
+        angles, curves and points at the tip of the right controller (a line
+        complete at 2 points, the next pull a new one; + a new curve), Move
+        drags the point within reach, the last point and the markup deleted;
+        the brush and the markups tools share the trigger; the markup chosen
+        in the headset is the active one of Slicer and the one of the Measure
+        tab of the Workbench, and the other way round; the sky measurements
+        of SlicerAstro on the markups placed in the headset."""
+        import numpy as np
+        import vtk
+
+        from AstroWorkbenchLib import Measure, VRControls, VRMarkups, VRSession
+
+        volume = self.cube()
+        workbench().enter()
+        workbench().activate(volume)
+        self.process(30)
+        bar = [bar for key, bar in workbench().views.bars.items() if key.startswith("3D")][0]
+        inspector = workbench().inspector
+        session = VRSession.VRSession()
+        session.viewNode = bar.viewNode
+        controls = session.controls
+        markups = controls.markups
+        controls.setMeasureControl(bar.selectMeasure)
+        controls.setMaskControl(bar.maskEditor)
+        bounds = [0.0] * 6
+        volume.GetRASBounds(bounds)
+        center = np.array([(bounds[2 * i] + bounds[2 * i + 1]) / 2.0 for i in range(3)])
+        size = min(bounds[2 * i + 1] - bounds[2 * i] for i in range(3))
+        # the room: the data a metre across
+        renderer = vtk.vtkRenderer()
+        scale = size
+        window = self.headsetWindow(renderer, scale)
+        markups.install(window)
+        right = vtk.vtkEventDataDevice.RightController
+
+        def tipAt(point):
+            """The right controller where its tip is at `point` (world)."""
+            window.positions[right] = [point[0], point[1], point[2] + VRMarkups.TIP_M * scale]
+            np.testing.assert_allclose(markups.tip(), point, atol=1e-9)
+
+        def pull(point):
+            tipAt(point)
+            controls.toolPress()
+            controls.toolRelease()
+
+        def nodes(className):
+            return [node for node in slicer.util.getNodesByClass(className) if Measure.listed(node)]
+
+        # the tab: the rows, the switch of the markups (X) moved here
+        controls.showTab("measure")
+        self.assertEqual([item.key for item in controls.rows()],
+                         ["markups", "tool", "type", "markup", "deletePoint", "deleteMarkup"])
+        self.assertNotIn("markups", VRControls.TABS[0][3])
+        self.assertEqual(controls.item("tool").segmentStates(), (True, False, False))
+        self.assertEqual(controls.item("tool").label, "Measure tool")
+        # Off: the trigger does nothing to the markups, no tip
+        pull(center)
+        self.assertEqual(nodes("vtkMRMLMarkupsNode"), [])
+        markups.update()
+        self.assertFalse(markups.tipActor.GetVisibility())
+
+        # Place, Line: two pulls, one line with its sky measurements; the
+        # third pull starts a new line
+        controls.item("tool").activate(1)
+        self.assertEqual(markups.tool, "place")
+        self.assertEqual(controls.item("type").label, "Type: Line")
+        markups.update()
+        self.assertTrue(markups.tipActor.GetVisibility())
+        self.assertAlmostEqual(markups.tipActor.GetUserMatrix().GetElement(0, 0), VRMarkups.TIP_RADIUS_M * scale)
+        a, b = center - [size / 4, 0, 0], center + [size / 4, size / 8, 0]
+        pull(a)
+        lines = nodes("vtkMRMLMarkupsLineNode")
+        self.assertEqual(len(lines), 1)
+        line = lines[0]
+        self.assertIs(markups.current(), line)
+        # the line to the next point
+        tipAt(b)
+        markups.update()
+        self.assertTrue(markups.previewActor.GetVisibility())
+        np.testing.assert_allclose(markups.previewLine.GetPoint1(), a, atol=1e-6)
+        pull(b)
+        self.assertEqual(line.GetNumberOfControlPoints(), 2)
+        np.testing.assert_allclose(line.GetNthControlPointPositionWorld(1), b, atol=1e-6)
+        markups.update()
+        self.assertFalse(markups.previewActor.GetVisibility())
+        self.process()
+        names = [name for name, _ in Measure.measurementTexts(line)]
+        self.assertIn("separation", names)
+        self.assertTrue(controls.item("markup").label.startswith(f"{line.GetName()} · "))
+        for value, expected in zip(controls.item("markup").swatchColor(), line.GetDisplayNode().GetSelectedColor()):
+            self.assertAlmostEqual(value, expected, places=4)
+        # chosen in the headset: selected in the Measure tab
+        self.assertIs(inspector.measureList.selectedNode(), line)
+        pull(center)
+        self.assertEqual(len(nodes("vtkMRMLMarkupsLineNode")), 2)
+        second = markups.current()
+        self.assertIsNot(second, line)
+        self.assertEqual(second.GetNumberOfControlPoints(), 1)
+        # Delete the last point, then the markup: the one before chosen
+        controls.item("deletePoint").activate()
+        self.assertEqual(second.GetNumberOfControlPoints(), 0)
+        controls.item("deleteMarkup").activate()
+        self.assertIsNone(second.GetScene())
+        self.assertIs(markups.current(), line)
+
+        # Angle: complete at 3 points
+        controls.item("type").activate(2)
+        self.assertEqual(markups.type, "angle")
+        self.assertTrue(controls.item("markup").label.startswith("New angle"))
+        self.assertIsNone(controls.item("markup").swatchColor())
+        for point in (a, center, b):
+            pull(point)
+        angles = nodes("vtkMRMLMarkupsAngleNode")
+        self.assertEqual(len(angles), 1)
+        self.assertEqual(angles[0].GetNumberOfControlPoints(), 3)
+        # Curve: points until +, then a new curve
+        controls.item("type").activate(3)
+        for point in (a, center, b, center + [0, size / 4, 0]):
+            pull(point)
+        curves = nodes("vtkMRMLMarkupsCurveNode")
+        self.assertEqual(len(curves), 1)
+        self.assertEqual(curves[0].GetNumberOfControlPoints(), 4)
+        controls.item("markup").activate(2)
+        self.assertTrue(markups.fresh)
+        pull(center)
+        self.assertEqual(len(nodes("vtkMRMLMarkupsCurveNode")), 2)
+        # Point: one list, several points
+        controls.item("type").activate(0)
+        pull(a)
+        pull(b)
+        points = nodes("vtkMRMLMarkupsFiducialNode")
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0].GetNumberOfControlPoints(), 2)
+
+        # ‹ ›: the markups one by one, the type follows the one chosen
+        markups.choose(line)
+        controls.item("markup").activate(1)
+        self.assertIs(markups.current(), angles[0])
+        self.assertEqual(markups.type, "angle")
+        controls.item("markup").activate(0)
+        self.assertIs(markups.current(), line)
+        self.assertEqual(markups.type, "line")
+        self.assertIs(inspector.measureList.selectedNode(), line)
+        # chosen on the desktop (the Measure tab): the one of the headset
+        inspector.measureList.select(angles[0])
+        self.assertIs(markups.current(), angles[0])
+
+        # Move: the point within reach lights up, held it follows the tip
+        controls.item("tool").activate(2)
+        self.assertEqual(markups.tool, "edit")
+        self.assertTrue(markups.fresh)
+        # (a point of the line alone: the others are at a, center, b)
+        start = a + [0, 0, size / 8]
+        line.SetNthControlPointPositionWorld(0, *start)
+        tipAt(start + [VRMarkups.REACH_M * scale * 3, 0, 0])
+        markups.update()
+        self.assertIsNone(markups.hovered)
+        self.assertFalse(markups.ringActor.GetVisibility())
+        near = start + [VRMarkups.REACH_M * scale * 0.5, 0, 0]
+        tipAt(near)
+        markups.update()
+        self.assertEqual(markups.hovered, (line.GetID(), 0))
+        self.assertTrue(markups.ringActor.GetVisibility())
+        controls.toolPress()
+        self.assertIs(markups.current(), line)
+        moved = near + [0, size / 10, 0]
+        tipAt(moved)
+        markups.update()
+        np.testing.assert_allclose(line.GetNthControlPointPositionWorld(0), start + [0, size / 10, 0], atol=1e-6)
+        controls.toolRelease()
+        tipAt(moved + [0, size / 10, 0])
+        markups.update()
+        np.testing.assert_allclose(line.GetNthControlPointPositionWorld(0), start + [0, size / 10, 0], atol=1e-6)
+        # a hidden markup is out of reach
+        line.GetDisplayNode().SetVisibility(False)
+        tipAt(start + [0, size / 10, 0])
+        markups.update()
+        self.assertNotEqual(markups.hovered, (line.GetID(), 0))
+        line.GetDisplayNode().SetVisibility(True)
+
+        # the brush and the markups tools share the trigger: one at a time;
+        # the rays off the panel hidden while one is on
+        controls.setBrushMode("paint")
+        self.assertEqual(markups.tool, "off")
+        self.assertEqual(controls.item("tool").segmentStates(), (True, False, False))
+        controls.item("tool").activate(1)
+        self.assertEqual(controls.brush.mode, "off")
+        # + with the tool off turns Place on
+        controls.item("tool").activate(0)
+        controls.item("markup").activate(2)
+        self.assertEqual(markups.tool, "place")
+        self.assertTrue(markups.fresh)
+        # the markups shown when a tool is turned on (X)
+        controls.item("markups").activate()
+        self.assertFalse(line.GetDisplayNode().GetVisibility())
+        controls.item("tool").activate(2)
+        self.assertTrue(line.GetDisplayNode().GetVisibility())
+
+        controls.redraw(force=True)
+        controls.paint().save(os.path.join(slicer.app.temporaryPath, "AstroVRPanelMeasure.png"))
+        markups.remove()
+        self.assertEqual(renderer.GetActors().GetNumberOfItems(), 0)
+        # the workbench left: the desktop selection is gone, no error
+        workbench().exit()
+        self.process()
+        markups.choose(line)
+        self.assertIs(markups.current(), line)
+        self.delayDisplay("Test passed")
+
+    def test_VirtualRealityHints(self):
+        """Without a headset: the hint cards beside the hands (what the
+        buttons or the gestures do, the right trigger as the tool on), on by
+        default, off from the panel and the settings; placed outside of each
+        hand, facing the eyes."""
+        import vtk
+
+        from AstroWorkbenchLib import VRControls, VRHands, VRHints, VRSession, VRSetup
+
+        saved = VRSetup.hints()
+        settings = qt.QSettings()
+        settings.remove(VRSetup.SETTINGS_HINTS)
+        try:
+            # on by default: the first sessions teach the controls
+            self.assertTrue(VRSetup.hints())
+            # the rows: every control of each hand, for the controllers, the
+            # bare hands with their joints and without
+            title, rows = VRHints.hintRows(VRHands.LEFT, "controller", "")
+            self.assertEqual(title, "Left controller")
+            self.assertEqual([key for key, _ in rows], ["Menu", "X", "Y", "Stick ↔", "Grip"])
+            title, rows = VRHints.hintRows(VRHands.RIGHT, "controller", "Place a point")
+            self.assertEqual(rows[0], ("Trigger", "Place a point"))
+            self.assertIn("A", [key for key, _ in rows])
+            self.assertIn("Both grips", [key for key, _ in rows])
+            title, rows = VRHints.hintRows(VRHands.LEFT, "joints", "")
+            self.assertEqual([key for key, _ in rows], ["Palm", "Fist"])
+            title, rows = VRHints.hintRows(VRHands.RIGHT, "joints", "Paint the mask")
+            self.assertIn(("Pinch", "Paint the mask"), rows)
+            self.assertIn("Pinch", [key for key, _ in VRHints.hintRows(VRHands.LEFT, "hand", "")[1]])
+
+            session = VRSession.VRSession()
+            session.viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+            controls = session.controls
+            hints = controls.hints
+            renderer = vtk.vtkRenderer()
+            scale = 100.0
+            window = self.headsetWindow(renderer, scale)
+            hints.install(window)
+            controls.hands.renderWindow = window
+            try:
+                hints.update()
+                left, right = hints.cards[VRHands.LEFT], hints.cards[VRHands.RIGHT]
+                self.assertTrue(left.actor.GetVisibility() and right.actor.GetVisibility())
+                self.assertEqual(left.content[0], "Left controller")
+                # outside of each hand (the eyes in front), its top just above
+                # the hand, facing the eyes
+                leftX = left.actor.GetUserMatrix().GetElement(0, 3)
+                rightX = right.actor.GetUserMatrix().GetElement(0, 3)
+                self.assertLess(leftX, -0.2 * scale - VRHints.GAP_M * scale)
+                self.assertGreater(rightX, 0.2 * scale + VRHints.GAP_M * scale)
+                top = left.actor.GetUserMatrix().GetElement(1, 3) + left.heightM / 2 * scale
+                self.assertAlmostEqual(top, VRHints.TOP_M * scale, places=6)
+                self.assertGreater(left.actor.GetUserMatrix().GetElement(2, 2), 0.5 * scale)
+                # the image: as many rows as the card says, drawn finer
+                width, height = VRHints.cardPixels(right.content[1])
+                self.assertEqual(right.image.GetDimensions()[:2],
+                                 (width * VRControls.PANEL_SCALE, height * VRControls.PANEL_SCALE))
+                # the right trigger says what it does now
+                self.assertEqual(dict(right.content[1])["Trigger"], "Press the panel")
+                controls.setBrushMode("erase")
+                hints.update()
+                self.assertEqual(dict(right.content[1])["Trigger"], "Erase the mask")
+                controls.setMarkupsTool("edit")
+                hints.update()
+                self.assertEqual(dict(right.content[1])["Trigger"], "Drag a point")
+                controls.setMarkupsTool("off")
+                # bare hands with their joints: the gestures
+                controls.gesturesOn = lambda hand: True
+                hints.update()
+                self.assertEqual(left.content[0], "Left hand")
+                self.assertEqual([key for key, _ in left.content[1]], ["Palm", "Fist"])
+                del controls.gesturesOn
+                # a hand not tracked: no card
+                del window.positions[vtk.vtkEventDataDevice.LeftController]
+                hints.update()
+                self.assertFalse(left.actor.GetVisibility())
+                self.assertTrue(right.actor.GetVisibility())
+                VRHints.paintCard(*right.content).save(os.path.join(slicer.app.temporaryPath, "AstroVRHints.png"))
+                # off on the panel (Session tab): hidden
+                controls.showTab("session")
+                self.assertIn("hints", [item.key for item in controls.rows()])
+                controls.item("hints").activate()
+                self.assertFalse(VRSetup.hints())
+                hints.update()
+                self.assertFalse(right.actor.GetVisibility())
+                controls.item("hints").activate()
+                self.assertTrue(VRSetup.hints())
+            finally:
+                controls.hands.renderWindow = None
+                hints.remove()
+            self.assertEqual(renderer.GetActors().GetNumberOfItems(), 0)
+
+            # the settings: the same switch
+            page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+            self.process()
+            try:
+                checkBox = slicer.util.findChild(page, "SettingsVRHintsCheckBox")
+                self.assertTrue(checkBox.checked)
+                checkBox.checked = False
+                self.assertFalse(VRSetup.hints())
+                checkBox.checked = True
+                self.assertTrue(VRSetup.hints())
+            finally:
+                page.closePage()
+        finally:
+            VRSetup.setHints(saved)
+        self.delayDisplay("Test passed")
+
     def test_VirtualRealityNavigation(self):
         """Moving the data in the headset (VRNavigation, without a headset: a
         render window that only knows the room): the point held stays in the

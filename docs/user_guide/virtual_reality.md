@@ -4,7 +4,8 @@ AstroVR shows a 3D view of the AstroWorkbench in a virtual reality headset.
 The data float in front of you in a crystal ball (the *orb*, about 1.2 m
 across), under the Milky Way or in your room (passthrough). You walk around
 the data, take them in your hands, turn and zoom them, step through the
-channels, and paint masks in 3D.
+channels, paint masks and measure in 3D. Hints beside your hands tell what
+each button or gesture does.
 
 AstroVR has been tested on **Linux**, with a Meta Quest 3 through WiVRn. It
 should work on **Windows** too (Meta Horizon Link, SteamVR), but it has not
@@ -133,6 +134,7 @@ OpenXR Runtime*). Windows Mixed Reality headsets work with the OpenXR backend
 | **Backend** | **OpenXR** (default): Meta Horizon Link, SteamVR, Windows Mixed Reality; on Linux WiVRn and Monado. **SteamVR**: OpenVR through SteamVR (HTC Vive, Valve Index). |
 | **Hand gestures** | With the controllers put down, the hands drive AstroVR (on by default). |
 | **Passthrough** | The room, seen by the cameras of the headset, around the data in place of the Milky Way (OpenXR headsets with passthrough, such as the Meta Quest; off by default). |
+| **Hints** | Cards beside the controllers or the hands in the headset: what each button or gesture does (on by default). |
 | **Check the headset** | **Test the setup** finds the runtime, shows the 3D view in the headset for a moment and tells what is missing, if anything. |
 
 The settings apply at once, also during a session.
@@ -147,9 +149,10 @@ the button again to leave virtual reality, or use **Leave virtual reality** on
 the panel.
 
 The view on the desktop keeps working: what you change there (rendering,
-masks, channel, measurements) is seen in the headset. Markups are placed on
-the desktop: while you place them, the hands and controllers in the headset
-do not move the point being placed.
+masks, channel, measurements) is seen in the headset. Markups placed on the
+desktop stay on the desktop: while you place them there, the hands and
+controllers in the headset do not move the point being placed. To measure in
+the headset, see [Measuring](#measuring).
 
 ## The controllers
 
@@ -166,7 +169,7 @@ same with their own buttons.
 | **Right stick** left/right | Turn the data about the vertical through the centre of the orb |
 | **Right stick** forward/back | Zoom in/out about the centre of the orb |
 | **Menu** (left) | The panel on/off |
-| **Trigger** (right) | On the panel: the item under the ray. Elsewhere, held: the mask brush, when on |
+| **Trigger** (right) | On the panel: the item under the ray. Elsewhere: the tool that is on (the mask brush while held, or place or move markup points) |
 | **Grip** (one hand), held | Take the data: they follow the hand; turn the wrist to turn them any way, e.g. to look from below |
 | **Grip** (both hands), held | Move, turn and zoom: pull the hands apart to zoom in, bring them together to zoom out |
 
@@ -186,7 +189,7 @@ brighter at the edges and fading at the wrist.
 | --- | --- |
 | **Left palm** towards you, hand open | The panel shows above the hand; it hides when you turn the palm away |
 | **Right index finger** on the panel | Press the item it touches, as on a touch screen |
-| **Pinch** (right hand: thumb and index together), held | The mask brush |
+| **Pinch** (right hand: thumb and index together), held | The tool that is on: the mask brush, or place or move markup points |
 | **Fist** (one hand), held | Take the data: they follow the hand, turned with it |
 | **Fists** (both hands), held | Move, turn and zoom: hands apart to zoom in, together to zoom out |
 
@@ -215,14 +218,14 @@ off with **Hand gestures** in the settings or on the panel (*Session* tab).
 The panel floats above the left controller (or the left hand), upright and
 turned towards your eyes. Point at an item with the ray of the right
 controller and pull the trigger; with the bare hands, touch it with the right
-index finger. It has three tabs:
+index finger. It has four tabs:
 
 **View**
 : **Volume rendering** (on/off); its **Quality** in the headset:
   **Adaptive** (lowers the detail to keep the headset smooth), **Normal** or
   **Maximum** (the finest, the slowest). It is the quality of the desktop
   (*3D rendering* in the inspector): changed on either side, it changes on
-  both; **Measurements** (on/off); the
+  both; the
   **channel** (‹ and › to step, the eye to show the channel map); the
   **background**: **Sky** (the Milky Way), **Room** (passthrough) or
   **None** (black); the **Orb** (on/off).
@@ -233,9 +236,16 @@ index finger. It has three tabs:
   of the mask, + to add one); the **brush size** (− and +: the radius in
   pixels of the data, 2 at the start); **Undo the last stroke**.
 
+**Measure**
+: **Measurements** (on/off); the measure tool: **Off**, **Place** or
+  **Move**; the **type** placed: **Point**, **Line**, **Angle** or
+  **Curve**; the **markup** chosen, with its colour, name and values (‹ and
+  › to step through the markups, + to start a new one); **Delete the last
+  point**; **Delete the markup**.
+
 **Session**
 : **Back to the start** (the orb in front of you); **Hand gestures**
-  (on/off); **Leave virtual reality**.
+  (on/off); **Hints beside the hands** (on/off); **Leave virtual reality**.
 
 ## Painting masks
 
@@ -256,6 +266,40 @@ on), and the other way round.
 **Undo the last stroke** undoes it, as *Undo* on the desktop does. The mask
 is the same as on the desktop: save it, or use it in the other modules, as
 any mask.
+
+## Measuring
+
+The measurements in the headset are the markups of the desktop: the same
+distances, angles, points and paths, with their values on the sky
+(separation, velocity difference, angle on the sky), shown in the **Measure**
+tab of the inspector and in the views. You place their points in the air, at
+the tip of the right controller or hand (a small sphere in front of it).
+
+1. In the headset, panel, **Measure** tab: choose the **type** (Point, Line,
+   Angle or Curve) and the tool **Place**.
+2. Pull the right trigger (or pinch with the right hand) where each point
+   goes. A line is complete with 2 points and an angle with 3: the next pull
+   starts a new one. Points and curves take points until you press **+** (a
+   new markup) or choose another tool. While you place, a line joins the last
+   point to the tip.
+3. To move a point, choose **Move**: the point nearest the tip, within a few
+   centimetres, lights up. Hold the trigger (or pinch) and move the hand; the
+   values follow.
+
+The markup chosen in the headset is the one selected in the **Measure** tab
+of the inspector (and the active markup of the Markups module), and the other
+way round. **Delete the last point** and **Delete the markup** act on it. The
+mask brush and the measure tools share the trigger: turning one on turns the
+other off.
+
+## Hints
+
+Hints are cards beside your hands that tell what each button or gesture
+does: beside the controllers, their buttons; with the bare hands, the
+gestures. The line of the right trigger (or pinch) says what it does now:
+press the panel, paint or erase, place or move a point. They are on at the
+start, so the first sessions teach the controls; turn them off on the panel
+(*Session* tab, **Hints beside the hands**) or in the settings (**Hints**).
 
 ## Passthrough
 

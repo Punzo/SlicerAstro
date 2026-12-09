@@ -17,6 +17,7 @@ SETTINGS_BACKEND = "SlicerAstro/VR/Backend"
 # the same keys as qSlicerAstroSettingsPage
 SETTINGS_HAND_GESTURES = "SlicerAstro/VR/HandGestures"
 SETTINGS_PASSTHROUGH = "SlicerAstro/VR/Passthrough"
+SETTINGS_HINTS = "SlicerAstro/VR/Hints"
 BACKENDS = ("OpenXR", "SteamVR")
 DEFAULT_BACKEND = "OpenXR"
 
@@ -57,6 +58,17 @@ def passthrough():
 
 def setPassthrough(enabled):
     qt.QSettings().setValue(SETTINGS_PASSTHROUGH, bool(enabled))
+
+
+def hints():
+    """The hint cards beside the hands in the headset, what each button or
+    gesture does (default on, so the first sessions teach the controls):
+    see VRHints."""
+    return _flag(SETTINGS_HINTS, True)
+
+
+def setHints(enabled):
+    qt.QSettings().setValue(SETTINGS_HINTS, bool(enabled))
 
 
 def moduleAvailable():

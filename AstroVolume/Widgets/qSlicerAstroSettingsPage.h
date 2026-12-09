@@ -74,6 +74,9 @@ public:
   /// The room (the cameras of the headset) in place of the Milky Way
   /// (default false; AstroWorkbenchLib.VRSetup)
   static bool virtualRealityPassthrough();
+  /// The hint cards beside the hands in the headset (default true;
+  /// AstroWorkbenchLib.VRSetup)
+  static bool virtualRealityHints();
 
 signals:
   /// The settings of the Virtual Observatory changed (folder, size, workers)
@@ -84,6 +87,7 @@ public slots:
   void setVirtualRealityBackend(const QString& backend);
   void setVirtualRealityHandGestures(bool enabled);
   void setVirtualRealityPassthrough(bool enabled);
+  void setVirtualRealityHints(bool enabled);
   /// Finds the runtime of the headset and connects to it for a moment
   /// (AstroWorkbenchLib.VRSetup); the result in the card
   void testVirtualReality();

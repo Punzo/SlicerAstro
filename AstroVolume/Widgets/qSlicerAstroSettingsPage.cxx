@@ -68,6 +68,7 @@ const char* VOWorkersKey = "SlicerAstro/VOWorkers";
 const char* VRBackendKey = "SlicerAstro/VR/Backend";
 const char* VRHandGesturesKey = "SlicerAstro/VR/HandGestures";
 const char* VRPassthroughKey = "SlicerAstro/VR/Passthrough";
+const char* VRHintsKey = "SlicerAstro/VR/Hints";
 
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
@@ -120,6 +121,7 @@ public:
   qSlicerAstroSegmentedButton* VRBackendButton{nullptr};
   QCheckBox* VRHandsCheckBox{nullptr};
   QCheckBox* VRPassthroughCheckBox{nullptr};
+  QCheckBox* VRHintsCheckBox{nullptr};
   QPushButton* VRTestButton{nullptr};
   qSlicerAstroMessageWidget* VRMessage{nullptr};
 };
@@ -182,9 +184,15 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
                d->VRBackendButton);
   d->VRHandsCheckBox = new QCheckBox(Tr("Use the hands"), this);
   d->VRHandsCheckBox->setObjectName("SettingsVRHandsCheckBox");
-  this->addRow(vr, Tr("Hand gestures"), Tr("With the controllers put down: pinch with the right hand to point and "
-                                            "select or paint, with the left hand to show the panel; both fists to "
-                                            "move, turn and zoom the scene."), d->VRHandsCheckBox);
+  this->addRow(vr, Tr("Hand gestures"), Tr("With the controllers put down: the left palm towards you shows the "
+                                            "panel, the right index finger presses it, a right pinch paints or "
+                                            "measures; fists take, move, turn and zoom the data."),
+               d->VRHandsCheckBox);
+  d->VRHintsCheckBox = new QCheckBox(Tr("Show the hints"), this);
+  d->VRHintsCheckBox->setObjectName("SettingsVRHintsCheckBox");
+  this->addRow(vr, Tr("Hints"), Tr("Cards beside the controllers or the hands in the headset: what each button "
+                                    "or gesture does. Turn them off once the controls are learnt."),
+               d->VRHintsCheckBox);
   d->VRPassthroughCheckBox = new QCheckBox(Tr("Show the room"), this);
   d->VRPassthroughCheckBox->setObjectName("SettingsVRPassthroughCheckBox");
   this->addRow(vr, Tr("Passthrough"), Tr("The cameras of the headset show the room around the data in place of "
@@ -265,6 +273,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     });
   QObject::connect(d->VRHandsCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityHandGestures);
   QObject::connect(d->VRPassthroughCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityPassthrough);
+  QObject::connect(d->VRHintsCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityHints);
   QObject::connect(d->VRTestButton, &QPushButton::clicked, this, &qSlicerAstroSettingsPage::testVirtualReality);
   QObject::connect(d->QualityButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this,
                    &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
@@ -437,6 +446,8 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->VRHandsCheckBox->setChecked(virtualRealityHandGestures());
   const QSignalBlocker vrPassthroughBlocker(d->VRPassthroughCheckBox);
   d->VRPassthroughCheckBox->setChecked(virtualRealityPassthrough());
+  const QSignalBlocker vrHintsBlocker(d->VRHintsCheckBox);
+  d->VRHintsCheckBox->setChecked(virtualRealityHints());
 }
 
 //-----------------------------------------------------------------------------
@@ -470,6 +481,20 @@ void qSlicerAstroSettingsPage::setVirtualRealityPassthrough(bool enabled)
 {
   QSettings().setValue(VRPassthroughKey, enabled);
   // a session in the headset follows (AstroWorkbenchLib.VRSession)
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::virtualRealityHints()
+{
+  return QSettings().value(VRHintsKey, true).toBool();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVirtualRealityHints(bool enabled)
+{
+  QSettings().setValue(VRHintsKey, enabled);
+  // a session in the headset follows (AstroWorkbenchLib.VRHints)
   this->updateFromSettings();
 }
 
