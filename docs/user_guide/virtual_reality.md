@@ -5,7 +5,8 @@ The data float in front of you in a crystal ball (the *orb*, about 1.2 m
 across), under the Milky Way or in your room (passthrough). You walk around
 the data, take them in your hands, turn and zoom them, step through the
 channels, paint masks and measure in 3D. Hints beside your hands tell what
-each button or gesture does.
+each button or gesture does, and an ambient music plays while you are in the
+headset.
 
 ```{important}
 AstroVR has been tested only with a **Meta Quest 3**, in two setups:
@@ -171,6 +172,7 @@ OpenXR Runtime*). Windows Mixed Reality headsets work with the OpenXR backend
 | **Hand gestures** | With the controllers put down, the hands drive AstroVR (on by default). |
 | **Passthrough** | The room, seen by the cameras of the headset, around the data in place of the Milky Way (OpenXR headsets with passthrough, such as the Meta Quest; off by default). |
 | **Hints** | Cards beside the controllers or the hands in the headset: what each button or gesture does (on by default). |
+| **Music** | An ambient drone while in the headset (on by default; see [Music](#music)). |
 | **Check the headset** | **Test the setup** finds the runtime, shows the 3D view in the headset for a moment and tells what is missing, if anything. |
 
 The settings apply at once, also during a session.
@@ -298,7 +300,8 @@ index finger. It has four tabs:
 
 **Session**
 : **Back to the start** (the orb in front of you); **Hand gestures**
-  (on/off); **Hints beside the hands** (on/off); **Leave virtual reality**.
+  (on/off); **Hints beside the hands** (on/off); **Music** (on/off);
+  **Leave virtual reality**.
 
 ## Painting masks
 
@@ -353,6 +356,20 @@ gestures. The line of the right trigger (or pinch) says what it does now:
 press the panel, paint or erase, place or move a point. They are on at the
 start, so the first sessions teach the controls; turn them off on the panel
 (*Session* tab, **Hints beside the hands**) or in the settings (**Hints**).
+
+## Music
+
+While you are in the headset an ambient "space" drone plays: a slow, low
+chord with far glints and a soft wind, in a loop of about 50 seconds. It fades
+in when AstroVR starts and fades out when you leave. It plays on the sound
+output of the computer: with WiVRn or Meta Horizon Link, choose the headset as
+the output of the computer to hear it in the headset. Turn it off on the panel
+(*Session* tab, **Music**) or in the settings (**Music**); it is on by
+default.
+
+The music is made by SlicerAstro (no sound file is shipped) and played with
+Qt Multimedia. The SlicerAstro application has it; a 3D Slicer built without
+Qt Multimedia has no music (the setting says *Not in this build*).
 
 ## Passthrough
 

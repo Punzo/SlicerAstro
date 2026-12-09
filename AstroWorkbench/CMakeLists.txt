@@ -20,6 +20,7 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/VRHands.py
   ${MODULE_NAME}Lib/VRHints.py
   ${MODULE_NAME}Lib/VRMarkups.py
+  ${MODULE_NAME}Lib/VRMusic.py
   ${MODULE_NAME}Lib/VRNavigation.py
   ${MODULE_NAME}Lib/VRScene.py
   ${MODULE_NAME}Lib/VRSession.py

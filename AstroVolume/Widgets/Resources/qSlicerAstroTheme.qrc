@@ -99,6 +99,7 @@
         <file alias="Icons/module-workbench.svg">Icons/Astro/module-workbench.svg</file>
         <file alias="Icons/monitor.svg">Icons/Astro/monitor.svg</file>
         <file alias="Icons/moon.svg">Icons/Astro/moon.svg</file>
+        <file alias="Icons/music.svg">Icons/Astro/music.svg</file>
         <file alias="Icons/more.svg">Icons/Astro/more.svg</file>
         <file alias="Icons/mosaic.svg">Icons/Astro/mosaic.svg</file>
         <file alias="Icons/pin.svg">Icons/Astro/pin.svg</file>

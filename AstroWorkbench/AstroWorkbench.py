@@ -3205,6 +3205,109 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             VRSetup.setHints(saved)
         self.delayDisplay("Test passed")
 
+    def test_VirtualRealityMusic(self):
+        """Without a headset: the drone of AstroVR (a seamless stereo loop
+        within its peak), on by default, off from the panel and the
+        settings; played and faded out with Qt Multimedia when the
+        application has it."""
+        import time
+        import wave
+
+        import numpy as np
+
+        from AstroWorkbenchLib import VRMusic, VRSession, VRSetup
+
+        def wait(ms):
+            end = time.monotonic() + ms / 1000
+            while time.monotonic() < end:
+                slicer.app.processEvents()
+                time.sleep(0.02)
+
+        saved = VRSetup.music()
+        settings = qt.QSettings()
+        settings.remove(VRSetup.SETTINGS_MUSIC)
+        volume = VRMusic.VOLUME
+        try:
+            self.assertTrue(VRSetup.music())
+
+            # the sound: stereo, within its peak, the two channels apart,
+            # no jump where the loop starts again
+            rate = 8000
+            samples = VRMusic.synthesize(seconds=6.0, rate=rate)
+            self.assertEqual(samples.shape, (6 * rate, 2))
+            self.assertAlmostEqual(float(np.abs(samples).max()), VRMusic.PEAK, places=4)
+            self.assertGreater(float(np.abs(samples[:, 0] - samples[:, 1]).max()), 0.01)
+            steps = np.abs(np.diff(samples, axis=0)).max(axis=0)
+            self.assertTrue(np.all(np.abs(samples[0] - samples[-1]) <= steps * 1.01))
+            path = os.path.join(slicer.app.temporaryPath, "AstroVRMusic.wav")
+            VRMusic.writeWav(path, samples, rate)
+            with wave.open(path) as f:
+                self.assertEqual((f.getnchannels(), f.getframerate(), f.getnframes()), (2, rate, 6 * rate))
+
+            session = VRSession.VRSession()
+            music = session.music
+            controls = session.controls
+            # in the Session tab of the panel
+            controls.showTab("session")
+            self.assertIn("music", [item.key for item in controls.rows()])
+            item = controls.item("music")
+            self.assertEqual(item.label, "Music" if VRMusic.available() else "Music · not in this build")
+            self.assertTrue(item.get())
+            item.activate()
+            self.assertFalse(VRSetup.music())
+            self.assertFalse(item.get())
+            item.activate()
+            self.assertTrue(VRSetup.music())
+
+            # not in the headset: no music
+            music.sync(session.isRunning())
+            self.assertFalse(music.playing())
+            if VRMusic.available():
+                # (almost silent)
+                VRMusic.VOLUME = 0.001
+                path = VRMusic.filePath()
+                self.assertTrue(path.startswith(slicer.app.cachePath))
+                with wave.open(path) as f:
+                    self.assertEqual(f.getnframes(), int(VRMusic.LOOP_SECONDS * VRMusic.SAMPLE_RATE))
+                music.sync(True)
+                self.assertTrue(music.playing())
+                self.assertEqual(music.effect.loopCount(), qt.QSoundEffect.Infinite)
+                wait(VRMusic.FADE_STEP_MS * 6)
+                self.assertGreater(music.effect.volume, 0.0)
+                # the setting off: fades out and stops
+                VRSetup.setMusic(False)
+                music.sync(True)
+                self.assertFalse(music.playing())
+                wait(VRMusic.FADE_OUT_MS + 500)
+                self.assertEqual(music.effect.volume, 0.0)
+                self.assertFalse(music.effect.isPlaying())
+                VRSetup.setMusic(True)
+                music.sync(True)
+                self.assertTrue(music.playing())
+                music.release()
+                self.assertIsNone(music.effect)
+            else:
+                music.sync(True)
+                self.assertFalse(music.playing())
+
+            # the settings: the same switch
+            page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+            self.process()
+            try:
+                checkBox = slicer.util.findChild(page, "SettingsVRMusicCheckBox")
+                self.assertTrue(checkBox.checked)
+                self.assertEqual(checkBox.enabled, VRMusic.available())
+                checkBox.checked = False
+                self.assertFalse(VRSetup.music())
+                checkBox.checked = True
+                self.assertTrue(VRSetup.music())
+            finally:
+                page.closePage()
+        finally:
+            VRMusic.VOLUME = volume
+            VRSetup.setMusic(saved)
+        self.delayDisplay("Test passed")
+
     def test_VirtualRealityNavigation(self):
         """Moving the data in the headset (VRNavigation, without a headset: a
         render window that only knows the room): the point held stays in the

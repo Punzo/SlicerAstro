@@ -11,6 +11,9 @@ through the cameras of the headset in place of the Milky Way (OpenXR, alpha
 blend or XR_FB_passthrough). SlicerVirtualReality makes a new connection to
 switch it: the session puts the scene and the panel on the new one, where the
 user was.
+
+Music (VRSetup.music: the settings and the panel): an ambient drone while
+in the headset (VRMusic).
 """
 
 import os
@@ -19,7 +22,7 @@ import sys
 import qt
 import slicer
 
-from . import VRControls, VRScene, VRSetup
+from . import VRControls, VRMusic, VRScene, VRSetup
 
 # the size of the orb in the room (m)
 DEFAULT_SIZE_METERS = 1.2
@@ -104,6 +107,7 @@ class VRSession:
         self.listeners = []
         self.vrViewNodeID = None
         self.controls = VRControls.VRControls(self)
+        self.music = VRMusic.VRMusic()
         # passthrough asked of the connection, running, being switched
         self.passthroughWanted = False
         self.passthroughActive = False
@@ -165,10 +169,11 @@ class VRSession:
 
     def follow(self):
         """While in the headset: the data of the 3D view, the switches of
-        the panel, the passthrough of the settings."""
+        the panel, the passthrough and the music of the settings."""
         self.mirrorViews()
         if self.reconnecting:
             return
+        self.music.sync(self.isRunning())
         if self.isRunning() and self.passthroughRequested() != self.passthroughWanted:
             self.switchPassthrough()
             return
@@ -511,6 +516,8 @@ class VRSession:
         self.lastMessage = f"In the headset · {result['runtime']}"
         self.lastError = None
         self.notify()
+        # (the first time the drone is made: after the start)
+        qt.QTimer.singleShot(0, lambda: self.music.sync(self.isRunning()))
         return True
 
     def setFailure(self, stage, result, error="", viewNodeID=None):
@@ -549,6 +556,7 @@ class VRSession:
         logic = self.logic()
         self.reconnecting = False
         self.mirrorTimer.stop()
+        self.music.stop()
         self.mirrorViews(remove=True)
         self.controls.remove()
         self.scene.remove()

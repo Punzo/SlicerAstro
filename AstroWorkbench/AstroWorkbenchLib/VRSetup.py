@@ -18,6 +18,7 @@ SETTINGS_BACKEND = "SlicerAstro/VR/Backend"
 SETTINGS_HAND_GESTURES = "SlicerAstro/VR/HandGestures"
 SETTINGS_PASSTHROUGH = "SlicerAstro/VR/Passthrough"
 SETTINGS_HINTS = "SlicerAstro/VR/Hints"
+SETTINGS_MUSIC = "SlicerAstro/VR/Music"
 BACKENDS = ("OpenXR", "SteamVR")
 DEFAULT_BACKEND = "OpenXR"
 
@@ -69,6 +70,15 @@ def hints():
 
 def setHints(enabled):
     qt.QSettings().setValue(SETTINGS_HINTS, bool(enabled))
+
+
+def music():
+    """An ambient drone while in the headset (default on): see VRMusic."""
+    return _flag(SETTINGS_MUSIC, True)
+
+
+def setMusic(enabled):
+    qt.QSettings().setValue(SETTINGS_MUSIC, bool(enabled))
 
 
 def moduleAvailable():

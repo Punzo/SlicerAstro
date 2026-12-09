@@ -77,6 +77,9 @@ public:
   /// The hint cards beside the hands in the headset (default true;
   /// AstroWorkbenchLib.VRSetup)
   static bool virtualRealityHints();
+  /// An ambient drone while in the headset (default true;
+  /// AstroWorkbenchLib.VRSetup and VRMusic)
+  static bool virtualRealityMusic();
 
 signals:
   /// The settings of the Virtual Observatory changed (folder, size, workers)
@@ -88,6 +91,7 @@ public slots:
   void setVirtualRealityHandGestures(bool enabled);
   void setVirtualRealityPassthrough(bool enabled);
   void setVirtualRealityHints(bool enabled);
+  void setVirtualRealityMusic(bool enabled);
   /// Finds the runtime of the headset and connects to it for a moment
   /// (AstroWorkbenchLib.VRSetup); the result in the card
   void testVirtualReality();

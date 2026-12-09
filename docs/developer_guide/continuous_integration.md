@@ -38,7 +38,9 @@ extension get.
    - Configures a Release superbuild with Qt 6, without the parts SlicerAstro
      does not use: DICOM, diffusion, BRAINSTools, CLI modules, SimpleITK,
      extensions manager, web engine, multimedia, internationalization,
-     documentation and the 3D Slicer tests.
+     documentation and the 3D Slicer tests. Without Qt Multimedia AstroVR has
+     no music: its test (`test_VirtualRealityMusic`) checks that case there,
+     and the playback in a build with it (the SlicerAstroApp build).
    - Installs scipy into 3D Slicer's Python. The smoothing tests compare
      their results with scipy.
 3. **SlicerAstro**: built against that 3D Slicer build tree with

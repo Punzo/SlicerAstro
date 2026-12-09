@@ -35,6 +35,7 @@
 #include <qSlicerAbstractCoreModule.h>
 #include <qSlicerApplication.h>
 #include <qSlicerModuleManager.h>
+#include <vtkSlicerConfigure.h> // Slicer_BUILD_MULTIMEDIA_SUPPORT
 #ifdef Slicer_USE_PYTHONQT
 #include <qSlicerPythonManager.h>
 #endif
@@ -69,6 +70,7 @@ const char* VRBackendKey = "SlicerAstro/VR/Backend";
 const char* VRHandGesturesKey = "SlicerAstro/VR/HandGestures";
 const char* VRPassthroughKey = "SlicerAstro/VR/Passthrough";
 const char* VRHintsKey = "SlicerAstro/VR/Hints";
+const char* VRMusicKey = "SlicerAstro/VR/Music";
 
 //-----------------------------------------------------------------------------
 QString Tr(const char* text)
@@ -122,6 +124,7 @@ public:
   QCheckBox* VRHandsCheckBox{nullptr};
   QCheckBox* VRPassthroughCheckBox{nullptr};
   QCheckBox* VRHintsCheckBox{nullptr};
+  QCheckBox* VRMusicCheckBox{nullptr};
   QPushButton* VRTestButton{nullptr};
   qSlicerAstroMessageWidget* VRMessage{nullptr};
 };
@@ -193,6 +196,17 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   this->addRow(vr, Tr("Hints"), Tr("Cards beside the controllers or the hands in the headset: what each button "
                                     "or gesture does. Turn them off once the controls are learnt."),
                d->VRHintsCheckBox);
+  d->VRMusicCheckBox = new QCheckBox(Tr("Play music"), this);
+  d->VRMusicCheckBox->setObjectName("SettingsVRMusicCheckBox");
+#ifdef Slicer_BUILD_MULTIMEDIA_SUPPORT
+  this->addRow(vr, Tr("Music"), Tr("An ambient drone while in the headset, made by SlicerAstro. Also in the "
+                                    "Session tab of the panel in the headset."),
+               d->VRMusicCheckBox);
+#else
+  d->VRMusicCheckBox->setEnabled(false);
+  this->addRow(vr, Tr("Music"), Tr("Not in this build: 3D Slicer was built without Qt Multimedia."),
+               d->VRMusicCheckBox);
+#endif
   d->VRPassthroughCheckBox = new QCheckBox(Tr("Show the room"), this);
   d->VRPassthroughCheckBox->setObjectName("SettingsVRPassthroughCheckBox");
   this->addRow(vr, Tr("Passthrough"), Tr("The cameras of the headset show the room around the data in place of "
@@ -274,6 +288,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   QObject::connect(d->VRHandsCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityHandGestures);
   QObject::connect(d->VRPassthroughCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityPassthrough);
   QObject::connect(d->VRHintsCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityHints);
+  QObject::connect(d->VRMusicCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setVirtualRealityMusic);
   QObject::connect(d->VRTestButton, &QPushButton::clicked, this, &qSlicerAstroSettingsPage::testVirtualReality);
   QObject::connect(d->QualityButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this,
                    &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
@@ -448,6 +463,8 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->VRPassthroughCheckBox->setChecked(virtualRealityPassthrough());
   const QSignalBlocker vrHintsBlocker(d->VRHintsCheckBox);
   d->VRHintsCheckBox->setChecked(virtualRealityHints());
+  const QSignalBlocker vrMusicBlocker(d->VRMusicCheckBox);
+  d->VRMusicCheckBox->setChecked(virtualRealityMusic());
 }
 
 //-----------------------------------------------------------------------------
@@ -495,6 +512,20 @@ void qSlicerAstroSettingsPage::setVirtualRealityHints(bool enabled)
 {
   QSettings().setValue(VRHintsKey, enabled);
   // a session in the headset follows (AstroWorkbenchLib.VRHints)
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::virtualRealityMusic()
+{
+  return QSettings().value(VRMusicKey, true).toBool();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setVirtualRealityMusic(bool enabled)
+{
+  QSettings().setValue(VRMusicKey, enabled);
+  // a session in the headset follows (AstroWorkbenchLib.VRMusic)
   this->updateFromSettings();
 }
 

@@ -18,8 +18,8 @@ controls of the other controllers onto the same actions):
 
 The View tab has the background: the Milky Way, the room around (the
 passthrough of the headset: VRSession) or nothing; the Measure tab the
-markups (VRMarkups); the Session tab the hand gestures (VRHands) and the
-hints beside the hands (VRHints).
+markups (VRMarkups); the Session tab the hand gestures (VRHands), the
+hints beside the hands (VRHints) and the music (VRMusic).
 
 With the controllers put down the hands (VRHands; their gestures read from
 their joints: VRGestures): the left palm turned to the eyes shows the
@@ -47,7 +47,7 @@ import qt
 import slicer
 import vtk
 
-from . import VRBrush, VRGestures, VRHands, VRHints, VRMarkups, VRNavigation, VRSetup
+from . import VRBrush, VRGestures, VRHands, VRHints, VRMarkups, VRMusic, VRNavigation, VRSetup
 
 # the panel: its layout in pixels, drawn PANEL_SCALE times finer (sharp
 # up close; mipmaps far away); its size (m); its foot in the frame of the
@@ -104,7 +104,7 @@ TABS = (
     ("view", "View", "eye", ("rendering", "quality", "channel", "background", "orb")),
     ("paint", "Mask", "lasso", ("masks", "maskOpacity", "brush", "segment", "brushSize", "undo")),
     ("measure", "Measure", "ruler", ("markups", "tool", "type", "markup", "deletePoint", "deleteMarkup")),
-    ("session", "Session", "headset", ("reset", "hands", "hints", "leave")),
+    ("session", "Session", "headset", ("reset", "hands", "hints", "music", "leave")),
 )
 
 
@@ -391,6 +391,9 @@ class VRControls:
             Item("hands", "Hand gestures", icon="hand", get=VRSetup.handGestures, set=VRSetup.setHandGestures),
             # the cards beside the hands: what each button or gesture does
             Item("hints", "Hints beside the hands", icon="help", get=VRSetup.hints, set=VRSetup.setHints),
+            # the drone in the headset (VRMusic; none without Qt Multimedia)
+            Item("music", lambda: "Music" if VRMusic.available() else "Music · not in this build",
+                 icon="music", get=VRSetup.music, set=self.setMusic),
             # stopping inside an event of the headset: after the event
             Item("leave", "Leave virtual reality", icon="headset",
                  run=lambda: qt.QTimer.singleShot(0, session.stop)),
@@ -431,6 +434,11 @@ class VRControls:
             self.brush.setMode("off")
             if not markupsShown(self.session):
                 setMarkupsShown(self.session, True)
+
+    def setMusic(self, on):
+        """The music row: the setting, and the drone at once."""
+        VRSetup.setMusic(on)
+        self.session.music.sync(self.session.isRunning())
 
     def newMarkup(self):
         """+ of the markup row: the next point starts a new markup (Place on)."""
