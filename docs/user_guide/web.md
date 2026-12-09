@@ -107,6 +107,30 @@ Other settings of the desktop (resolution, encoder, frame rate, ...) are
 environment variables of the base image: see the
 [Selkies documentation](https://docs.linuxserver.io/selkies/).
 
+### Virtual reality (AstroVR)
+
+AstroVR works in the container when the headset streams from the same
+machine with [WiVRn](https://github.com/WiVRn/WiVRn) (see
+[Virtual reality](virtual_reality.md)) and the container has the GPU
+(tested with NVIDIA). Start the WiVRn server on the machine first, then the
+container with three more options:
+
+```bash
+  -e PUID=$(id -u) -e PGID=$(id -g) \
+  -v /run/user/$(id -u)/wivrn:/opt/wivrn-ipc:ro \
+  -v /var/lib/flatpak/app/io.github.wivrn.wivrn/current/active/files:/opt/wivrn:ro \
+```
+
+- `PUID`, `PGID`: the desktop of the container runs as your user, who may
+  connect to the WiVRn server.
+- `/opt/wivrn-ipc`: the folder of the socket of the WiVRn server (read-only).
+- `/opt/wivrn`: the files of the Flatpak of WiVRn, with its OpenXR client
+  library (the client must be the one of the server that runs).
+
+The container then uses the WiVRn server of the machine (its log says
+`OpenXR: the WiVRn server of the host`). After a restart of the WiVRn
+server, restart the container too (`docker restart slicerastro`).
+
 ## Security
 
 - Always set `PASSWORD`: without it the page has no sign in. Anyone who can
