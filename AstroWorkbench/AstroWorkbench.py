@@ -2113,6 +2113,37 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertFalse(segmentation.GetDisplayNode().GetVisibility())
             masks.activate()
             self.assertTrue(segmentation.GetDisplayNode().GetVisibility())
+            # the 3D opacity of the masks: - and + by 10 %, never 0
+            maskDisplay = segmentation.GetDisplayNode()
+            maskDisplay.SetOpacity3D(1.0)
+            opacity = controls.item("maskOpacity")
+            self.assertIn("maskOpacity", dict((tab[0], tab[3]) for tab in VRControls.TABS)["paint"])
+            self.assertEqual(opacity.label, "Opacity · 100 %")
+            opacity.activate(1)
+            self.assertAlmostEqual(maskDisplay.GetOpacity3D(), 1.0)
+            for _ in range(3):
+                opacity.activate(0)
+            self.assertAlmostEqual(maskDisplay.GetOpacity3D(), 0.7)
+            self.assertEqual(opacity.label, "Opacity · 70 %")
+            for _ in range(12):
+                opacity.activate(0)
+            self.assertAlmostEqual(maskDisplay.GetOpacity3D(), VRControls.MASK_OPACITY_MIN)
+            maskDisplay.SetOpacity3D(1.0)
+            # after a new connection the masks of the headset are built
+            # again: hidden in the headset view for a moment, then back
+            savedRunning, savedID = session.isRunning, session.vrViewNodeID
+            session.isRunning = lambda: True
+            session.vrViewNodeID = "vtkMRMLAstroVRTestView"
+            try:
+                maskDisplay.AddViewNodeID(session.vrViewNodeID)
+                session.rebuildMasks()
+                self.assertNotIn(session.vrViewNodeID, list(maskDisplay.GetViewNodeIDs()))
+                self.waitUntil(lambda: session.vrViewNodeID in list(maskDisplay.GetViewNodeIDs()))
+                self.assertIn(session.vrViewNodeID, list(maskDisplay.GetViewNodeIDs()))
+                self.assertTrue(maskDisplay.GetVisibility3D())
+            finally:
+                maskDisplay.RemoveViewNodeID(session.vrViewNodeID)
+                session.isRunning, session.vrViewNodeID = savedRunning, savedID
             markups = controls.item("markups")
             markups.activate()
             self.assertFalse(markup.GetDisplayNode().GetVisibility())
@@ -3309,7 +3340,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         bars = [bar for key, bar in workbench().views.bars.items() if key.startswith("3D")]
         self.assertGreater(len(bars), 0)
         for bar in bars:
-            self.assertEqual(not bar.vrButton.isHidden(), VRSetup.moduleAvailable())
+            # shown everywhere: where virtual reality is missing (macOS) a
+            # click tells it
+            self.assertFalse(bar.vrButton.isHidden())
             self.assertFalse(bar.vrButton.checked)
         # the magnification: the orb 1.2 m across
         session = VRSession.session()
@@ -3375,6 +3408,30 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                         session.notify()
                         self.assertIsNone(bar.virtualRealityFailed())
                         self.assertNotIn("Click to try again", bar.vrButton.toolTip)
+                    # on macOS (no SlicerVirtualReality): the button warns
+                    savedAvailable, savedSystem = VRSetup.moduleAvailable, VRSetup.system
+                    VRSetup.moduleAvailable = lambda: False
+                    VRSetup.system = lambda: "macos"
+                    try:
+                        bar.vrButton.click()
+                        self.process()
+                        self.assertFalse(bar.vrButton.checked)
+                        failure = bar.virtualRealityFailed()
+                        self.assertIsNotNone(failure)
+                        self.assertEqual(failure["stage"], "module")
+                        box = bar.vrErrorBox
+                        self.assertTrue(box.visible)
+                        self.assertEqual(box.text, "Virtual reality is not available on this computer.")
+                        self.assertIn("Linux or Windows", box.informativeText)
+                        self.assertIn("not available on macOS", box.detailedText)
+                        badged = qt.QIcon(bar.vrButton.icon).pixmap(15, 15).toImage()
+                        self.assertNotEqual(badged, Views.viewIcon("headset").pixmap(15, 15).toImage())
+                        box.close()
+                        self.process()
+                    finally:
+                        VRSetup.moduleAvailable, VRSetup.system = savedAvailable, savedSystem
+                        session.lastError = None
+                        session.notify()
             finally:
                 for key, value in (("XR_RUNTIME_JSON", saved), ("XDG_CONFIG_HOME", home),
                                    ("XDG_CONFIG_DIRS", dirs)):

@@ -34,6 +34,10 @@ MIRROR_INTERVAL_MS = 300
 RECONNECT_POLL_MS = 100
 RECONNECT_TIMEOUT_MS = 8000
 PASSTHROUGH_CHECK_MS = 1500
+# the masks of the headset built again after a new connection (rebuildMasks):
+# after its first frames, hidden for a moment
+MASK_REBUILD_MS = 1000
+MASK_REBUILD_GAP_MS = 100
 
 
 # vtkMRMLAbstractViewNode::InteractionNodeReferenceRole
@@ -345,7 +349,31 @@ class VRSession(qt.QObject):
             qt.QTimer.singleShot(PASSTHROUGH_CHECK_MS, self.checkPassthrough)
         else:
             self.checkPassthrough()
+        qt.QTimer.singleShot(MASK_REBUILD_MS, self.rebuildMasks)
         self.notify()
+
+    def rebuildMasks(self):
+        """The masks of the headset drawn anew after a new connection: the
+        displayable manager of the new connection draws the labelmap
+        surfaces in one eye only until they are built again (as hiding and
+        showing the mask does). Only the headset view where the display
+        node lists its views; otherwise the 3D display of the mask."""
+        vrID = self.vrViewNodeID
+        if not self.isRunning() or self.reconnecting or not vrID:
+            return
+        again = []
+        for displayNode in slicer.util.getNodesByClass("vtkMRMLSegmentationDisplayNode"):
+            if not displayNode.GetVisibility() or not displayNode.GetVisibility3D() \
+                    or not displayNode.IsDisplayableInView(vrID):
+                continue
+            if vrID in list(displayNode.GetViewNodeIDs()):
+                displayNode.RemoveViewNodeID(vrID)
+                again.append(lambda node=displayNode: node.AddViewNodeID(vrID))
+            else:
+                displayNode.SetVisibility3D(False)
+                again.append(lambda node=displayNode: node.SetVisibility3D(True))
+        if again:
+            qt.QTimer.singleShot(MASK_REBUILD_GAP_MS, lambda: [show() for show in again])
 
     def mirrorViews(self, remove=False):
         """The headset shows what its 3D view shows. The Workbench gives the

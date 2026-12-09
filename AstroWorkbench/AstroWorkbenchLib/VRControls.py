@@ -102,7 +102,7 @@ ICON_PIXELS = 32
 # the tabs of the panel: (key, label, icon, the keys of their items)
 TABS = (
     ("view", "View", "eye", ("rendering", "quality", "channel", "background", "orb")),
-    ("paint", "Mask", "lasso", ("masks", "brush", "segment", "brushSize", "undo")),
+    ("paint", "Mask", "lasso", ("masks", "maskOpacity", "brush", "segment", "brushSize", "undo")),
     ("measure", "Measure", "ruler", ("markups", "tool", "type", "markup", "deletePoint", "deleteMarkup")),
     ("session", "Session", "headset", ("reset", "hands", "hints", "leave")),
 )
@@ -226,6 +226,40 @@ def setMasksShown(session, shown):
             node.SetAllSegmentsVisibility(True)
 
 
+# the opacity of the masks in 3D (the 3D opacity of their display nodes):
+# steps of the - and + of the panel, and the lowest one (0 hides: the Masks row)
+MASK_OPACITY_STEP = 0.1
+MASK_OPACITY_MIN = 0.1
+
+
+def maskOpacity(session):
+    """The 3D opacity of the masks shown (the first one), or None."""
+    nodes = displayNodesInView(session, "vtkMRMLSegmentationDisplayNode")
+    shown = [node for node in nodes if node.GetVisibility()] or nodes
+    return shown[0].GetOpacity3D() if shown else None
+
+
+def setMaskOpacity(session, opacity):
+    """The 3D opacity of every mask of the view (as the 3D opacity of the
+    Segmentations module: the desktop 3D view the same)."""
+    opacity = min(1.0, max(MASK_OPACITY_MIN, opacity))
+    for node in displayNodesInView(session, "vtkMRMLSegmentationDisplayNode"):
+        node.SetOpacity3D(opacity)
+
+
+def stepMaskOpacity(session, delta):
+    opacity = maskOpacity(session)
+    if opacity is None:
+        return
+    # on the grid of the steps
+    setMaskOpacity(session, round((opacity + delta) / MASK_OPACITY_STEP) * MASK_OPACITY_STEP)
+
+
+def maskOpacityText(session):
+    opacity = maskOpacity(session)
+    return "Opacity · no mask" if opacity is None else f"Opacity · {round(opacity * 100)} %"
+
+
 def markupsShown(session):
     nodes = displayNodesInView(session, "vtkMRMLMarkupsDisplayNode")
     return any(node.GetVisibility() for node in nodes)
@@ -299,6 +333,10 @@ class VRControls:
                            for quality, name in enumerate(RENDERING_QUALITIES)]),
             Item("masks", "Masks", "B", icon="lasso",
                  get=lambda: masksShown(session), set=lambda shown: setMasksShown(session, shown)),
+            # the opacity of the masks in 3D
+            Item("maskOpacity", lambda: maskOpacityText(session), icon="layers",
+                 segments=[("\u2212", lambda: stepMaskOpacity(session, -MASK_OPACITY_STEP), None),
+                           ("+", lambda: stepMaskOpacity(session, MASK_OPACITY_STEP), None)]),
             Item("markups", "Measurements", "X", icon="ruler",
                  get=lambda: markupsShown(session), set=lambda shown: setMarkupsShown(session, shown)),
             # the channel: back, forward (the left stick), the map on/off

@@ -14,7 +14,7 @@ import qt
 import slicer
 import vtk
 
-from . import Astro, VRSession, VRSetup
+from . import Astro, VRSession
 
 ACCENT = "#F2B24C"
 # a volume rendering hidden with the eye of a 3D view bar: its view still
@@ -387,9 +387,8 @@ class ThreeDViewBar(ViewBar):
                                        objectName="View3DReset")
         self.resetButton.connect("clicked()", self.resetCamera)
         # virtual reality: this view in the headset (SlicerVirtualReality;
-        # not on macOS)
+        # on macOS, without it, a click tells that it is not available)
         self.vrButton = self.button("headset", VR_TOOLTIP, True, "View3DVirtualReality")
-        self.vrButton.visible = VRSetup.moduleAvailable()
         self.vrButton.connect("toggled(bool)", self.setVirtualReality)
         VRSession.session().addListener(self.onVirtualRealityChanged)
         self.maximizeButton = self.button("viewMaximize", "Maximize this view / back to the previous layout",

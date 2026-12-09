@@ -8,26 +8,36 @@ channels, paint masks and measure in 3D. Hints beside your hands tell what
 each button or gesture does.
 
 ```{important}
-Everything in AstroVR has been tested only with a **Meta Quest 3**, on
-**Linux** through WiVRn: its controllers (Meta Quest Touch Plus), its hand
-tracking and its passthrough. Other headsets, other controllers, Windows and
-SteamVR have not been tested.
+AstroVR has been tested only with a **Meta Quest 3**, in two setups:
+
+- **Linux**, OpenXR through **WiVRn**: the controllers (Meta Quest Touch
+  Plus), the hand tracking and the passthrough;
+- **Windows**, OpenXR through **Meta Horizon Link** (Quest Link).
+
+Everything else has not been tested: other headsets and controllers,
+Monado, SteamVR (as the OpenVR backend or as the OpenXR runtime), Windows
+Mixed Reality, Virtual Desktop. Each setup section below says what was
+tested.
 ```
 
-AstroVR should work on **Windows** too (Meta Horizon Link, SteamVR), but it
-has not been tested there yet. There is no virtual reality on **macOS**:
-neither OpenXR nor SteamVR runs these headsets there, and the macOS packages
-do not include it.
+```{warning}
+AstroVR is **not available on macOS**. No OpenXR or SteamVR runtime drives
+these headsets on macOS, VTK has no OpenXR graphics binding for it, and
+SlicerVirtualReality does not exist for it, so the macOS packages do not
+include virtual reality. The headset button of the 3D views is still there:
+clicking it shows this warning, and a warning badge on the button. Use
+SlicerAstro on Linux or Windows for virtual reality.
+```
 
 AstroVR uses OpenXR, the open standard of virtual reality, or SteamVR. Any
-headset with an OpenXR runtime should work (untested: only the Meta Quest 3
-has been tried), for example:
+headset with an OpenXR runtime should work, for example (only the Meta
+Quest 3 has been tried, in the two setups marked as tested):
 
 | Headset | Linux | Windows |
 | --- | --- | --- |
-| Meta Quest 2, 3, 3S, Pro | WiVRn (USB cable or Wi-Fi) | Meta Horizon Link (cable or Air Link) |
-| Valve Index, HTC Vive and other SteamVR headsets | SteamVR or Monado | SteamVR |
-| Windows Mixed Reality headsets | — | Windows Mixed Reality, SteamVR |
+| Meta Quest 2, 3, 3S, Pro | WiVRn, USB cable or Wi-Fi (**tested**, Quest 3) | Meta Horizon Link, cable or Air Link (**tested**, Quest 3) |
+| Valve Index, HTC Vive and other SteamVR headsets | SteamVR or Monado (not tested) | SteamVR (not tested) |
+| Windows Mixed Reality headsets | — | Windows Mixed Reality, SteamVR (not tested) |
 
 The SlicerAstro application includes everything AstroVR needs. With the
 SlicerAstro extension in 3D Slicer, also install the **SlicerVirtualReality**
@@ -43,6 +53,11 @@ the headset to the computer. SlicerAstro finds the active runtime by itself
 (`~/.config/openxr/1/active_runtime.json`, or `/etc/xdg/openxr/1/`).
 
 ### Meta Quest: WiVRn
+
+```{note}
+**Tested** with a Meta Quest 3: controllers, hand tracking and passthrough,
+over the USB cable and over Wi-Fi.
+```
 
 [WiVRn](https://github.com/WiVRn/WiVRn) streams the images from the computer
 to the Quest, over a USB cable or over Wi-Fi.
@@ -93,6 +108,10 @@ seen by the cameras of the Quest. Nothing else to set up.
 
 ### Headsets on a cable: Monado or SteamVR
 
+```{note}
+**Not tested**: neither Monado nor SteamVR on Linux.
+```
+
 - [Monado](https://monado.freedesktop.org) is the open-source OpenXR
   runtime for headsets connected to the computer (Valve Index, HTC Vive,
   and others): install it from your distribution (e.g. `monado-service`),
@@ -106,6 +125,11 @@ seen by the cameras of the Quest. Nothing else to set up.
 ## Setup on Windows
 
 ### Meta Quest: Meta Horizon Link
+
+```{note}
+**Tested** with a Meta Quest 3, backend OpenXR with Meta Horizon Link as the
+active OpenXR runtime.
+```
 
 1. Install the [Meta Horizon Link](https://www.meta.com/quest/setup/) app
    (formerly the Oculus app) on the computer and pair the headset with it.
@@ -125,6 +149,11 @@ Meta Horizon Link** (*Settings > Developer* in recent versions of the app,
 *Settings > Beta* in older ones).
 
 ### SteamVR headsets
+
+```{note}
+**Not tested**: neither SteamVR (as the SteamVR backend or as the OpenXR
+runtime) nor Windows Mixed Reality on Windows.
+```
 
 Install Steam and SteamVR, start SteamVR once with the headset connected,
 then choose the backend **SteamVR** in the settings (or **OpenXR**, with
@@ -254,7 +283,8 @@ index finger. It has four tabs:
   **None** (black); the **Orb** (on/off).
 
 **Mask**
-: **Masks** (on/off); the mask brush: **Off**, **Paint** or **Erase**; the
+: **Masks** (on/off); their **Opacity** in 3D (− and +, by 10 %; the
+  desktop 3D view the same); the mask brush: **Off**, **Paint** or **Erase**; the
   **segment** painted, with its colour (‹ and › to step through the segments
   of the mask, + to add one); the **brush size** (− and +: the radius in
   pixels of the data, 2 at the start); **Undo the last stroke**.
