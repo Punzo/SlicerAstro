@@ -36,6 +36,7 @@
         <file alias="Icons/effectThreshold.svg">Icons/Astro/effectThreshold.svg</file>
         <file alias="Icons/effectPaint.svg">Icons/Astro/effectPaint.svg</file>
         <file alias="Icons/effectDraw.svg">Icons/Astro/effectDraw.svg</file>
+        <file alias="Icons/brush.svg">Icons/Astro/brush.svg</file>
         <file alias="Icons/effectErase.svg">Icons/Astro/effectErase.svg</file>
         <file alias="Icons/effectLevelTracing.svg">Icons/Astro/effectLevelTracing.svg</file>
         <file alias="Icons/effectGrowFromSeeds.svg">Icons/Astro/effectGrowFromSeeds.svg</file>

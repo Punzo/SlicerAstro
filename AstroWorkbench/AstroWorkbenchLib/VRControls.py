@@ -348,7 +348,7 @@ class VRControls:
                            ("", lambda: self.item("channel").set(not self.item("channel").state()),
                             lambda: self.item("channel").state(), "eye")]),
             # the effects of the Segment Editor, with their icons
-            Item("brush", self.brush.label, "trigger", icon="module-segment-editor",
+            Item("brush", self.brush.label, "trigger", icon="brush",
                  segments=[(name, lambda mode=mode: self.setBrushMode(mode),
                             lambda mode=mode: self.brush.mode == mode, icon)
                            for mode, name, icon in (("off", "Off", "pointer"), ("paint", "Paint", "effectPaint"),
