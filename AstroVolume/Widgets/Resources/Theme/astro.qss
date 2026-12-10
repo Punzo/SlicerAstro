@@ -390,7 +390,8 @@ QProgressBar#AstroVOStorageBar::chunk { background: @data@; border-radius: 3px; 
 QFrame[astroRole="actionCard"] { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
 QFrame[astroRole="actionCard"]:hover { background: @raised@; border-color: @line-strong@; }
 QFrame[astroRole="actionCard"]:disabled { background: transparent; }
-QFrame[astroRole="actionCard"]:disabled QLabel { color: @subtle@; }
+/* (the label itself: Qt ignores the state of an ancestor in a selector) */
+QFrame[astroRole="actionCard"] QLabel:disabled { color: @subtle@; }
 
 QToolButton[astroRole="rail"] {
   border: none;
@@ -481,6 +482,19 @@ QToolButton[astroRole="step"] {
 }
 QToolButton[astroRole="step"]:hover { background: @hover@; }
 QToolButton[astroRole="step"]:checked { background: @accent-soft@; border-color: @accent@; }
+
+/* Recent files of the home page: a panel of rows (badge, name and folder,
+   kind and time); the About and Settings cards below it */
+QFrame[astroRole="recentPanel"] { background: @panel@; border: 1px solid @line@; border-radius: 14px; }
+QScrollArea#RecentScroll, QWidget#RecentList { background: transparent; border: none; }
+QFrame[astroRole="recentRow"] { background: transparent; border: 1px solid transparent; border-radius: 10px; }
+QFrame[astroRole="recentRow"]:hover { background: @hover@; border-color: @line@; }
+QFrame[astroRole="recentRow"]:focus { border-color: @accent@; }
+QFrame[astroRole="recentRow"] QLabel { background: transparent; }
+QFrame[astroRole="recentRow"] QLabel[astroRole="welcomeBadge"],
+QFrame[astroRole="actionCard"] QLabel[astroRole="welcomeBadge"],
+QLabel[astroRole="welcomeBadge"] { background: @accent-soft@; border: none; border-radius: 9px; }
+QLabel[astroRole="welcomeName"] { color: @text@; font-size: 13px; font-weight: 600; background: transparent; }
 
 /* Sample data cards (Workbench): thumbnail, name and description */
 QFrame[astroRole="sampleCard"] { background: @raised@; border: 1px solid @line@; border-radius: 10px; }

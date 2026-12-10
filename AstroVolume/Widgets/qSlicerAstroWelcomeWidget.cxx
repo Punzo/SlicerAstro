@@ -72,6 +72,10 @@
 #include "qSlicerAstroTheme.h"
 #include "qSlicerAstroWelcomeWidget.h"
 
+// MRML includes
+#include <vtkCacheManager.h>
+#include <vtkMRMLScene.h>
+
 // STD includes
 #include <algorithm>
 #include <functional>
@@ -90,6 +94,88 @@ QLabel* Overline(const QString& text, QWidget* parent)
   QLabel* label = new QLabel(text, parent);
   qSlicerAstroTheme::setLabelRole(label, "overline");
   return label;
+}
+
+//-----------------------------------------------------------------------------
+/// When a recent file was opened, for its row: "Today 15:09", "Yesterday
+/// 00:31", the weekday in the last week, then the date
+QString RelativeTime(const QDateTime& time)
+{
+  const QLocale locale;
+  const QDate today = QDate::currentDate();
+  const QDate date = time.date();
+  const QString clock = locale.toString(time.time(), QLocale::ShortFormat);
+  if (date == today)
+    {
+    return Tr("Today %1").arg(clock);
+    }
+  if (date == today.addDays(-1))
+    {
+    return Tr("Yesterday %1").arg(clock);
+    }
+  if (date > today.addDays(-7))
+    {
+    return QString("%1 %2").arg(locale.toString(date, "ddd"), clock);
+    }
+  return locale.toString(date, date.year() == today.year() ? "d MMM" : "d MMM yyyy");
+}
+
+//-----------------------------------------------------------------------------
+/// The folder of a recent file, for its row: the downloads of the sample
+/// data by name, the home folder as ~
+QString RecentLocation(const QString& folder)
+{
+  qSlicerApplication* app = qSlicerApplication::application();
+  vtkMRMLScene* scene = app ? app->mrmlScene() : nullptr;
+  if (scene && scene->GetCacheManager() && scene->GetCacheManager()->GetRemoteCacheDirectory())
+    {
+    const QString cache = QString::fromUtf8(scene->GetCacheManager()->GetRemoteCacheDirectory());
+    if (!cache.isEmpty() && QDir(cache) == QDir(folder))
+      {
+      return Tr("Sample data");
+      }
+    }
+  const QString home = QDir::homePath();
+  if (folder == home || folder.startsWith(home + "/"))
+    {
+    return QDir::toNativeSeparators("~" + folder.mid(home.size()));
+    }
+  return QDir::toNativeSeparators(folder);
+}
+
+//-----------------------------------------------------------------------------
+/// The kind of a recent file (its chip) and the icon of its badge
+void RecentKind(const QString& path, QString& kind, QString& iconName)
+{
+  const QFileInfo info(path);
+  const QString name = info.fileName().toLower();
+  if (info.isDir())
+    {
+    kind = Tr("Folder");
+    iconName = "folder";
+    }
+  else if (name.endsWith(".fits") || name.endsWith(".fit") || name.endsWith(".fts") || name.endsWith(".fits.gz")
+           || name.endsWith(".fz"))
+    {
+    kind = "FITS";
+    iconName = "cube3d";
+    }
+  else if (name.endsWith(".txt") || name.endsWith(".csv") || name.endsWith(".tsv") || name.endsWith(".ecsv")
+           || name.endsWith(".vot") || name.endsWith(".xml"))
+    {
+    kind = Tr("Table");
+    iconName = "table";
+    }
+  else if (name.endsWith(".mrb") || name.endsWith(".mrml") || name.endsWith(".zip"))
+    {
+    kind = Tr("Scene");
+    iconName = "archive";
+    }
+  else
+    {
+    kind = info.suffix().toUpper();
+    iconName = "fileData";
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -161,6 +247,9 @@ struct RecentEntry
 const char* LoadTimesKey = "SlicerAstro/Welcome/LoadTimes";
 /// scenes saved or opened before are not in the history any more
 const char* HistoryClearedKey = "SlicerAstro/Welcome/HistoryCleared";
+/// the most files and scenes listed (3D Slicer keeps up to 50 recent files:
+/// RecentlyLoadedFiles/NumberToKeep, 50 in SlicerAstroApp)
+const int MaximumRecentEntries = 50;
 
 //-----------------------------------------------------------------------------
 class qSlicerAstroWelcomeWidgetPrivate
@@ -173,12 +262,15 @@ public:
   void init();
   QFrame* addCard(const QString& objectName, const QString& iconName, const QString& title, const QString& text,
                   const QString& toolTip, const std::function<void()>& action);
-  void makeClickable(QFrame* card, const std::function<void()>& action);
+  void makeClickable(QFrame* card, const std::function<void()>& action, const QString& role = "actionCard");
+  QFrame* addLinkCard(const QString& objectName, const QString& iconName, const QString& title, const QString& text,
+                      const QString& toolTip, const std::function<void()>& action);
   void arrange();
   void layoutSamples();
   void updateSamples();
   void updateSampleThumbnail(int index);
   void updateRecent();
+  void fitRecent();
   void updateBackground();
   QMenu* recentMenu() const;
   QList<QAction*> recentActions() const;
@@ -210,9 +302,14 @@ public:
   QHBoxLayout* ColumnsLayout{nullptr};
   QWidget* LeftColumn{nullptr};
   QVBoxLayout* LeftColumnLayout{nullptr};
-  QWidget* Recent{nullptr};
+  QFrame* Recent{nullptr};
   QVBoxLayout* RecentLayout{nullptr};
-  QLabel* RecentEmpty{nullptr};
+  QScrollArea* RecentScroll{nullptr};
+  QWidget* RecentList{nullptr};
+  QVBoxLayout* RecentRows{nullptr};
+  QLabel* RecentCount{nullptr};
+  QWidget* RecentEmpty{nullptr};
+  QLabel* RecentEmptyText{nullptr};
   QPushButton* ClearRecentButton{nullptr};
   QWidget* SamplesSection{nullptr};
   QWidget* Samples{nullptr};
@@ -241,10 +338,11 @@ qSlicerAstroWelcomeWidgetPrivate::qSlicerAstroWelcomeWidgetPrivate(qSlicerAstroW
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroWelcomeWidgetPrivate::makeClickable(QFrame* card, const std::function<void()>& action)
+void qSlicerAstroWelcomeWidgetPrivate::makeClickable(QFrame* card, const std::function<void()>& action,
+                                                     const QString& role)
 {
   Q_Q(qSlicerAstroWelcomeWidget);
-  card->setProperty("astroRole", "actionCard");
+  card->setProperty("astroRole", role);
   card->setCursor(Qt::PointingHandCursor);
   card->setFocusPolicy(Qt::StrongFocus);
   card->setAttribute(Qt::WA_Hover);
@@ -279,6 +377,39 @@ QFrame* qSlicerAstroWelcomeWidgetPrivate::addCard(const QString& objectName, con
   textLabel->setWordWrap(true);
   layout->addWidget(textLabel);
   layout->addStretch(1);
+  this->makeClickable(card, action);
+  return card;
+}
+
+//-----------------------------------------------------------------------------
+QFrame* qSlicerAstroWelcomeWidgetPrivate::addLinkCard(const QString& objectName, const QString& iconName,
+  const QString& title, const QString& text, const QString& toolTip, const std::function<void()>& action)
+{
+  // a compact card: badge, title and one line, chevron
+  QFrame* card = new QFrame(this->Footer);
+  card->setObjectName(objectName);
+  card->setToolTip(toolTip);
+  QHBoxLayout* layout = new QHBoxLayout(card);
+  layout->setContentsMargins(12, 10, 12, 10);
+  layout->setSpacing(12);
+  QLabel* badge = new QLabel(card);
+  badge->setProperty("astroRole", "welcomeBadge");
+  badge->setFixedSize(34, 34);
+  badge->setAlignment(Qt::AlignCenter);
+  badge->setPixmap(qSlicerAstroTheme::instance()->icon(iconName, "accent").pixmap(18, 18));
+  layout->addWidget(badge);
+  QVBoxLayout* texts = new QVBoxLayout();
+  texts->setSpacing(1);
+  QLabel* titleLabel = new QLabel(title, card);
+  titleLabel->setProperty("astroRole", "welcomeName");
+  texts->addWidget(titleLabel);
+  QLabel* textLabel = new QLabel(text, card);
+  textLabel->setProperty("astroRole", "label");
+  texts->addWidget(textLabel);
+  layout->addLayout(texts, 1);
+  QLabel* chevron = new QLabel(card);
+  chevron->setPixmap(qSlicerAstroTheme::instance()->icon("chevronRight", "subtle").pixmap(16, 16));
+  layout->addWidget(chevron);
   this->makeClickable(card, action);
   return card;
 }
@@ -374,13 +505,21 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
     [q]() { q->openDocumentation(); });
 
   // --- recent files
-  this->Recent = new QWidget(this->Content);
+  // a panel: title, count and clear, then a row for each file or scene
+  this->Recent = new QFrame(this->Content);
   this->Recent->setObjectName("RecentFiles");
+  this->Recent->setProperty("astroRole", "recentPanel");
   this->RecentLayout = new QVBoxLayout(this->Recent);
-  this->RecentLayout->setContentsMargins(0, 0, 0, 0);
-  this->RecentLayout->setSpacing(2);
+  this->RecentLayout->setContentsMargins(12, 10, 12, 12);
+  this->RecentLayout->setSpacing(6);
   QHBoxLayout* recentTitle = new QHBoxLayout();
-  recentTitle->addWidget(Overline(Tr("Recent"), this->Recent), 1);
+  recentTitle->setContentsMargins(4, 0, 0, 0);
+  recentTitle->setSpacing(8);
+  recentTitle->addWidget(Overline(Tr("Recent"), this->Recent));
+  this->RecentCount = new QLabel(this->Recent);
+  this->RecentCount->setProperty("astroRole", "chip");
+  recentTitle->addWidget(this->RecentCount);
+  recentTitle->addStretch(1);
   this->ClearRecentButton = new QPushButton(qSlicerAstroTheme::instance()->icon("clock", "muted"), Tr("Clear history"),
                                             this->Recent);
   this->ClearRecentButton->setObjectName("ClearRecentButton");
@@ -390,10 +529,38 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
   QObject::connect(this->ClearRecentButton, SIGNAL(clicked()), q, SLOT(clearRecentFiles()));
   recentTitle->addWidget(this->ClearRecentButton);
   this->RecentLayout->addLayout(recentTitle);
-  this->RecentEmpty = new QLabel(Tr("Files you open are listed here."), this->Recent);
-  this->RecentEmpty->setProperty("astroRole", "label");
+  // empty: an icon and a line, centred
+  this->RecentEmpty = new QWidget(this->Recent);
+  this->RecentEmpty->setObjectName("RecentEmpty");
   this->RecentEmpty->setToolTip(Tr("The recently loaded files of Slicer (File > Recent)."));
+  QVBoxLayout* empty = new QVBoxLayout(this->RecentEmpty);
+  empty->setContentsMargins(8, 18, 8, 18);
+  empty->setSpacing(8);
+  QLabel* emptyIcon = new QLabel(this->RecentEmpty);
+  emptyIcon->setPixmap(qSlicerAstroTheme::instance()->icon("clock", "subtle").pixmap(28, 28));
+  emptyIcon->setAlignment(Qt::AlignCenter);
+  empty->addWidget(emptyIcon);
+  this->RecentEmptyText = new QLabel(Tr("Files you open are listed here."), this->RecentEmpty);
+  this->RecentEmptyText->setProperty("astroRole", "label");
+  this->RecentEmptyText->setAlignment(Qt::AlignCenter);
+  this->RecentEmptyText->setWordWrap(true);
+  empty->addWidget(this->RecentEmptyText);
   this->RecentLayout->addWidget(this->RecentEmpty);
+  // the rows scroll in the panel when they do not fit (fitRecent())
+  this->RecentScroll = new QScrollArea(this->Recent);
+  this->RecentScroll->setObjectName("RecentScroll");
+  this->RecentScroll->setFrameShape(QFrame::NoFrame);
+  this->RecentScroll->setWidgetResizable(true);
+  this->RecentScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  this->RecentScroll->viewport()->setAutoFillBackground(false);
+  this->RecentList = new QWidget();
+  this->RecentList->setObjectName("RecentList");
+  this->RecentList->setAutoFillBackground(false);
+  this->RecentRows = new QVBoxLayout(this->RecentList);
+  this->RecentRows->setContentsMargins(0, 0, 0, 0);
+  this->RecentRows->setSpacing(2);
+  this->RecentScroll->setWidget(this->RecentList);
+  this->RecentLayout->addWidget(this->RecentScroll);
 
   // --- sample data
   this->SamplesSection = new QWidget(this->Content);
@@ -420,15 +587,15 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
   this->Footer = new QWidget(this->Content);
   QHBoxLayout* footer = new QHBoxLayout(this->Footer);
   footer->setContentsMargins(0, 0, 0, 0);
-  footer->setSpacing(8);
-  QPushButton* about = new QPushButton(theme->icon("info", "text"), Tr("About SlicerAstro"), this->Footer);
-  about->setObjectName("AboutButton");
-  about->setToolTip(Tr("Versions, shortcuts, credits and how to cite SlicerAstro (F1)."));
-  QObject::connect(about, SIGNAL(clicked()), q, SLOT(showAbout()));
-  QPushButton* settings = new QPushButton(theme->icon("settings", "text"), Tr("Settings"), this->Footer);
-  settings->setObjectName("SettingsButton");
-  settings->setToolTip(Tr("Settings of SlicerAstro: theme, saving, 3D views, loading."));
-  QObject::connect(settings, SIGNAL(clicked()), q, SLOT(editApplicationSettings()));
+  footer->setSpacing(10);
+  QFrame* about = this->addLinkCard("AboutButton", "info", Tr("About SlicerAstro"),
+                                    Tr("Versions, shortcuts, how to cite"),
+                                    Tr("Versions, shortcuts, credits and how to cite SlicerAstro (F1)."),
+                                    [q]() { q->showAbout(); });
+  QFrame* settings = this->addLinkCard("SettingsButton", "settings", Tr("Settings"),
+                                       Tr("Theme, saving, 3D views, loading"),
+                                       Tr("Settings of SlicerAstro: theme, saving, 3D views, loading."),
+                                       [q]() { q->editApplicationSettings(); });
   footer->addWidget(about, 1);
   footer->addWidget(settings, 1);
 
@@ -516,6 +683,7 @@ void qSlicerAstroWelcomeWidgetPrivate::arrange()
     this->ScrollArea->setWidgetResizable(true);
     this->ScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     this->ScrollArea->setWidget(this->Content);
+    this->ScrollArea->viewport()->installEventFilter(q);
     this->ScrollArea->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
     this->RootLayout->addWidget(this->ScrollArea);
     }
@@ -570,8 +738,8 @@ void qSlicerAstroWelcomeWidgetPrivate::arrange()
     this->Top->show();
     this->ContentLayout->addWidget(this->Cards);
     this->LeftColumnLayout->addWidget(this->Recent);
-    this->LeftColumnLayout->addStretch(1);
     this->LeftColumnLayout->addWidget(this->Footer);
+    this->LeftColumnLayout->addStretch(1);
     this->ColumnsLayout->addWidget(this->LeftColumn, 1);
     this->ColumnsLayout->addWidget(this->SamplesSection, 2);
     this->ContentLayout->addWidget(this->Columns, 1);
@@ -828,14 +996,15 @@ QList<QAction*> qSlicerAstroWelcomeWidgetPrivate::recentActions() const
 void qSlicerAstroWelcomeWidgetPrivate::updateRecent()
 {
   Q_Q(qSlicerAstroWelcomeWidget);
-  // rows after the title and the empty text
-  while (this->RecentLayout->count() > 2)
+  // the rows of before
+  while (QLayoutItem* item = this->RecentRows->takeAt(0))
     {
-    QLayoutItem* item = this->RecentLayout->takeAt(2);
-    if (item->widget())
+    if (QWidget* widget = item->widget())
       {
-      item->widget()->hide();
-      item->widget()->deleteLater();
+      this->Actions.remove(widget);
+      this->DoubleClicked.remove(widget);
+      widget->hide();
+      widget->deleteLater();
       }
     delete item;
     }
@@ -861,7 +1030,8 @@ void qSlicerAstroWelcomeWidgetPrivate::updateRecent()
     entries << entry;
     }
   const QVariant scenes = RunPython(
-    "__import__('AstroWorkbenchLib.Scenes', fromlist=['recentJSON']).recentJSON()", true);
+    QString("__import__('AstroWorkbenchLib.Scenes', fromlist=['recentJSON']).recentJSON(%1)")
+      .arg(MaximumRecentEntries), true);
   for (const QJsonValue& value : QJsonDocument::fromJson(scenes.toString().toUtf8()).array())
     {
     const QJsonObject scene = value.toObject();
@@ -893,49 +1063,131 @@ void qSlicerAstroWelcomeWidgetPrivate::updateRecent()
       }
     return a.Time > b.Time;
     });
-  while (entries.size() > 8)
+  while (entries.size() > MaximumRecentEntries)
     {
     entries.removeLast();
     }
 
+  // a row for each: badge (the picture of a scene), name and folder, kind
+  // and when it was opened
+  qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
+  const int textWidth = this->Wide ? 300 : 230;
   for (int index = 0; index < entries.size(); index++)
     {
     const RecentEntry& entry = entries[index];
-    QToolButton* row = new QToolButton(this->Recent);
+    QFrame* row = new QFrame(this->RecentList);
     row->setObjectName(QString("RecentEntry%1").arg(index));
     row->setProperty("recentKind", entry.Scene ? "scene" : "file");
-    row->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    QHBoxLayout* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(8, 7, 10, 7);
+    layout->setSpacing(12);
+
+    QString kind;
+    QString iconName;
+    QLabel* badge = new QLabel(row);
+    badge->setAlignment(Qt::AlignCenter);
     if (entry.Scene)
       {
-      const QPixmap preview = RoundedThumbnail(entry.Preview, 64, 36, 4., q->devicePixelRatioF());
-      row->setIcon(preview.isNull() ? qSlicerAstroTheme::instance()->icon("archive", "muted") : QIcon(preview));
-      row->setIconSize(QSize(64, 36));
+      kind = Tr("Scene");
+      const QPixmap preview = RoundedThumbnail(entry.Preview, 60, 34, 6., q->devicePixelRatioF());
+      if (preview.isNull())
+        {
+        badge->setProperty("astroRole", "welcomeBadge");
+        badge->setPixmap(theme->icon("archive", "accent").pixmap(18, 18));
+        }
+      else
+        {
+        badge->setPixmap(preview);
+        }
+      badge->setFixedSize(preview.isNull() ? QSize(34, 34) : QSize(60, 34));
       }
     else
       {
-      row->setIcon(qSlicerAstroTheme::instance()->icon(QFileInfo(entry.Path).isDir() ? "folder" : "fileData", "muted"));
-      row->setIconSize(QSize(18, 18));
+      RecentKind(entry.Path, kind, iconName);
+      badge->setProperty("astroRole", "welcomeBadge");
+      badge->setPixmap(theme->icon(iconName, "accent").pixmap(18, 18));
+      badge->setFixedSize(34, 34);
       }
-    QString when;
+    layout->addWidget(badge);
+
+    QVBoxLayout* texts = new QVBoxLayout();
+    texts->setSpacing(1);
+    QLabel* name = new QLabel(row);
+    name->setProperty("astroRole", "welcomeName");
+    name->setText(name->fontMetrics().elidedText(entry.Name, Qt::ElideMiddle, textWidth));
+    texts->addWidget(name);
+    QLabel* detail = new QLabel(row);
+    detail->setProperty("astroRole", "label");
+    const QString where = entry.Scene ? entry.Detail.section(QString::fromUtf8(" · "), 1)
+                                      : RecentLocation(entry.Detail);
+    detail->setText(detail->fontMetrics().elidedText(where.isEmpty() ? entry.Detail : where, Qt::ElideMiddle,
+                                                     textWidth));
+    texts->addWidget(detail);
+    layout->addLayout(texts, 1);
+
+    if (!kind.isEmpty())
+      {
+      QLabel* chip = new QLabel(kind, row);
+      chip->setProperty("astroRole", "chip");
+      layout->addWidget(chip, 0, Qt::AlignVCenter);
+      }
     const QDateTime time = QDateTime::fromString(entry.Time, Qt::ISODate);
+    QLabel* when = new QLabel(time.isValid() ? RelativeTime(time.toLocalTime()) : QString(), row);
+    when->setProperty("astroRole", "monoLabel");
+    when->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    when->setMinimumWidth(when->fontMetrics().horizontalAdvance(Tr("Yesterday %1").arg("00:00 AM")));
+    layout->addWidget(when);
+
+    QString toolTip = entry.Scene ? Tr("Open the saved scene %1 (replaces the current scene)").arg(entry.Name) :
+                                    Tr("Load %1").arg(QDir::toNativeSeparators(entry.Path));
     if (time.isValid())
       {
-      when = QString::fromUtf8(" · ") + QLocale().toString(time, QLocale::ShortFormat);
+      toolTip += "\n" + Tr("Opened %1").arg(QLocale().toString(time.toLocalTime(), QLocale::LongFormat));
       }
-    const QString detail = row->fontMetrics().elidedText(entry.Detail + when, Qt::ElideMiddle, this->Wide ? 360 : 300);
-    row->setText(entry.Name + "\n" + detail);
-    row->setToolTip(entry.Scene ? Tr("Open the saved scene %1 (replaces the current scene)").arg(entry.Name) :
-                                      Tr("Load %1").arg(QDir::toNativeSeparators(entry.Path)));
-    row->setCursor(Qt::PointingHandCursor);
-    QObject::connect(row, &QToolButton::clicked, q, [q, index]() { q->loadRecentFile(index); });
-    this->RecentLayout->addWidget(row);
+    row->setToolTip(toolTip);
+    this->makeClickable(row, [q, index]() { q->loadRecentFile(index); }, "recentRow");
+    this->RecentRows->addWidget(row);
     }
+  this->RecentRows->addStretch(1);
   this->RecentEntries = entries;
-  this->RecentEmpty->setText(Tr("Files and saved scenes you open are listed here."));
+  this->RecentEmptyText->setText(Tr("Files and saved scenes you open are listed here."));
   this->RecentEmpty->setVisible(entries.isEmpty());
+  this->RecentCount->setText(QString::number(entries.size()));
+  this->RecentCount->setVisible(!entries.isEmpty());
+  this->RecentScroll->setVisible(!entries.isEmpty());
   this->ClearRecentButton->setVisible(!entries.isEmpty());
   qSlicerAstroTheme::instance()->applyTo(this->Recent);
+  QTimer::singleShot(0, q, [this]() { this->fitRecent(); });
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroWelcomeWidgetPrivate::fitRecent()
+{
+  // the rows as tall as they are, at most down to the bottom of the page
+  // shown (dashboard: the About and Settings cards still below the panel,
+  // the rows scroll in the panel), at least three rows
+  if (!this->RecentScroll || !this->RecentList)
+    {
+    return;
+    }
+  this->RecentList->adjustSize();
+  const int content = this->RecentList->sizeHint().height();
+  int available = 440;
+  if (this->Wide && this->ScrollArea)
+    {
+    const int top = this->RecentScroll->mapTo(this->Content, QPoint(0, 0)).y();
+    const int below = this->RecentLayout->contentsMargins().bottom() + 1 + this->LeftColumnLayout->spacing()
+                      + this->Footer->sizeHint().height() + this->ContentLayout->contentsMargins().bottom();
+    available = this->ScrollArea->viewport()->height() - top - below;
+    }
+  const int rowHeight = this->RecentRows->count() > 1 && this->RecentRows->itemAt(0)->widget() ?
+                          this->RecentRows->itemAt(0)->widget()->sizeHint().height() : 50;
+  const int height = std::min(content, std::max(3 * rowHeight, available));
+  if (this->RecentScroll->height() != height || this->RecentScroll->minimumHeight() != height)
+    {
+    this->RecentScroll->setFixedHeight(height);
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1032,6 +1284,10 @@ bool qSlicerAstroWelcomeWidget::eventFilter(QObject* watched, QEvent* event)
   if (watched == d->OverlayTarget && event->type() == QEvent::Resize)
     {
     this->setGeometry(d->OverlayTarget->rect());
+    }
+  if (d->ScrollArea && watched == d->ScrollArea->viewport() && event->type() == QEvent::Resize)
+    {
+    QTimer::singleShot(0, this, [d]() { d->fitRecent(); });
     }
   if (watched == d->Samples && event->type() == QEvent::Resize && d->Wide)
     {
