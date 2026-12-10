@@ -13,14 +13,19 @@ headset.
 ```{important}
 AstroVR has been tested only with a **Meta Quest 3**, in two setups:
 
-- **Linux**, OpenXR through **WiVRn**: the controllers (Meta Quest Touch
-  Plus), the hand tracking and the passthrough;
-- **Windows**, OpenXR through **Meta Horizon Link** (Quest Link).
+- **Linux**, OpenXR through **WiVRn**: everything works, the controllers
+  (Meta Quest Touch Plus), the hand tracking and the passthrough;
+- **Windows**, OpenXR through **Meta Horizon Link** (tested over Air Link):
+  the controllers work, the hand tracking is not fully supported. On Windows,
+  use the controllers.
+
+SteamVR has been tried only briefly, with the same Meta Quest 3, on Linux and
+on Windows: neither the controllers nor the hand tracking seemed to work.
+With a Meta Quest, use WiVRn on Linux and Meta Horizon Link on Windows.
 
 Everything else has not been tested: other headsets and controllers,
-Monado, SteamVR (as the OpenVR backend or as the OpenXR runtime), Windows
-Mixed Reality, Virtual Desktop. Each setup section below says what was
-tested.
+Monado, Windows Mixed Reality, Virtual Desktop. Each setup section below says
+what was tested.
 ```
 
 ```{warning}
@@ -38,7 +43,7 @@ Quest 3 has been tried, in the two setups marked as tested):
 
 | Headset | Linux | Windows |
 | --- | --- | --- |
-| Meta Quest 2, 3, 3S, Pro | WiVRn, USB cable or Wi-Fi (**tested**, Quest 3) | Meta Horizon Link, cable or Air Link (**tested**, Quest 3) |
+| Meta Quest 2, 3, 3S, Pro | WiVRn, USB cable or Wi-Fi (**tested**, Quest 3) | Meta Horizon Link, cable or Air Link (**tested**, Quest 3: the controllers; the hand tracking not fully supported) |
 | Valve Index, HTC Vive and other SteamVR headsets | SteamVR or Monado (not tested) | SteamVR (not tested) |
 | Windows Mixed Reality headsets | — | Windows Mixed Reality, SteamVR (not tested) |
 
@@ -174,7 +179,9 @@ defaults.
 ### Headsets on a cable: Monado or SteamVR
 
 ```{note}
-**Not tested**: neither Monado nor SteamVR on Linux.
+**Not tested**: Monado. **SteamVR** was tried only briefly, with a Meta
+Quest 3: neither the controllers nor the hand tracking seemed to work. With a
+Meta Quest, use WiVRn (above).
 ```
 
 - [Monado](https://monado.freedesktop.org) is the open-source OpenXR
@@ -192,8 +199,10 @@ defaults.
 ### Meta Quest: Meta Horizon Link
 
 ```{note}
-**Tested** with a Meta Quest 3, backend OpenXR with Meta Horizon Link as the
-active OpenXR runtime.
+**Tested** with a Meta Quest 3 over Air Link, backend OpenXR with Meta Horizon
+Link as the active OpenXR runtime: the controllers work; the **hand
+tracking is not fully supported** through Meta Horizon Link. Use the
+controllers on Windows; for the hand gestures, use Linux with WiVRn.
 ```
 
 1. Install the [Meta Horizon Link](https://www.meta.com/quest/setup/) app
@@ -202,9 +211,10 @@ active OpenXR runtime.
    as active**.
 3. Connect the headset with a USB cable (Link) or over Wi-Fi (Air Link), and
    start **Quest Link** in the headset (*Settings > System > Quest Link*).
-4. For the hand gestures, turn on hand tracking in the headset:
-   *Settings > Movement tracking > Hand and body tracking*, with the
-   automatic switch between hands and controllers.
+4. Optionally, for the hand gestures (not fully supported on Windows, see
+   above), turn on hand tracking in the headset: *Settings > Movement
+   tracking > Hand and body tracking*, with the automatic switch between
+   hands and controllers.
 5. In SlicerAstro, open **Settings**, card **Virtual reality**: backend
    **OpenXR**, then **Test the setup**.
 
@@ -216,8 +226,10 @@ Meta Horizon Link** (*Settings > Developer* in recent versions of the app,
 ### SteamVR headsets
 
 ```{note}
-**Not tested**: neither SteamVR (as the SteamVR backend or as the OpenXR
-runtime) nor Windows Mixed Reality on Windows.
+**Not tested**: Windows Mixed Reality, and SteamVR with its own headsets.
+SteamVR (as the SteamVR backend or as the OpenXR runtime) was tried only
+briefly, with a Meta Quest 3: neither the controllers nor the hand tracking
+seemed to work. With a Meta Quest, use Meta Horizon Link (above).
 ```
 
 Install Steam and SteamVR, start SteamVR once with the headset connected,
@@ -299,7 +311,9 @@ controller has a ray: the pointer of the panel.
 ## The hands
 
 Put the controllers down and the headset tracks your bare hands (Meta Quest,
-and other OpenXR runtimes with hand tracking). The hands are drawn as glass,
+and other OpenXR runtimes with hand tracking). Tested with WiVRn on Linux;
+through Meta Horizon Link on Windows the hand tracking is not fully
+supported, so use the controllers there. The hands are drawn as glass,
 brighter at the edges and fading at the wrist.
 
 | Gesture | Action |
@@ -476,7 +490,9 @@ did not give it: see the setup of your headset).
 - **No hands**: hand tracking must be on in the headset itself (Quest:
   *Settings > Movement tracking > Hand and body tracking*, with the automatic
   switch between hands and controllers), **Hand gestures** on in the
-  settings, and the controllers put down.
+  settings, and the controllers put down. On Windows, through Meta Horizon
+  Link, the hand tracking is not fully supported: use the controllers.
+  Through SteamVR, neither the hands nor the controllers seemed to work.
 - **The panel does not show with bare hands**: open the left hand, fingers
   apart, and turn the palm towards your face; a closed or half-closed hand
   does not show it.

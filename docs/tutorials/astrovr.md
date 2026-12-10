@@ -9,7 +9,9 @@ it, zoom it and paint its mask with the controllers or your bare hands.
 The setup of the headset (OpenXR or SteamVR, Meta Quest with WiVRn on Linux
 or Meta Horizon Link on Windows) is described in
 [Virtual reality](../user_guide/virtual_reality.md). AstroVR is available on
-Linux and Windows.
+Linux and Windows. The hand gestures are tested with WiVRn on Linux; on
+Windows, through Meta Horizon Link, the hand tracking is not fully supported:
+use the controllers there.
 
 ## Start
 
