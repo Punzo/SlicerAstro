@@ -118,7 +118,7 @@ settings in the **WiVRn app in the headset** (Settings tab, before
 connecting: some of them are greyed out during a session):
 
 | Where in the app | Setting | What it changes |
-|---|---|---|
+| --- | --- | --- |
 | **Video** | **Refresh rate** | Frames per second. Higher is smoother but asks more of the graphics card and of the encoder. |
 | **Video** | **Render resolution** (default 120%) | Pixels rendered per eye. Higher is sharper (labels, contours, the panel) and heavier for the graphics card. |
 | **Streaming** | **Bitrate** (default 50 Mbit/s) | Data per second of the video. Higher removes the blocks and the banding in dark scenes; the connection must carry it. |
@@ -129,14 +129,22 @@ Presets to start from: pick the row of your connection, then lower the
 **Refresh rate** and the **Render resolution** if your graphics card cannot
 keep up.
 
+```{tip}
+These presets are only advice, a first guess: every computer, graphics card,
+cable and Wi-Fi network behaves differently. Experiment: change one setting
+at a time, look at the data in the headset (the labels, the contours, a quick
+turn of the head), and keep what looks best to you. A few minutes of trying
+gives the best experience on your own setup.
+```
+
 | Connection | Bitrate | Foveated encoding | Codec |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | USB cable (USB 3) | 150 Mbit/s | 30% | HEVC, 10-bit |
 | Wi-Fi 6/6E, computer on a cable to the router, headset in the same room | 100 Mbit/s | 40% | HEVC, 10-bit |
 | Wi-Fi 5, or a busy or distant network | 50 Mbit/s (lower if it stutters) | 50% | HEVC, 10-bit |
 
 | Graphics card | Refresh rate | Render resolution |
-|---|---|---|
+| --- | --- | --- |
 | High end (e.g. NVIDIA RTX 4070, AMD RX 7800 XT or faster) | 90 Hz | 120–140% |
 | Mid range (e.g. NVIDIA RTX 3060, AMD RX 6600) | 72–80 Hz | 100–120% |
 | Laptop or integrated graphics | 72 Hz | 80–100% |
