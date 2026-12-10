@@ -1376,11 +1376,38 @@ class Workbench:
         self.widgets.append(bar)
         return bar
 
+    @staticmethod
+    def discardRestoredLayoutState(mainWindow):
+        """Slicer restores the window state while the main window is still
+        hidden. For a window shown maximized (or full screen) whose state does
+        not fit its normal size, Qt 6 (QMainWindowLayout) keeps that state and
+        puts it back in place of the layout at each layout of the window until
+        the window has the maximized size: at startup, after the Workbench has
+        added its panels, so that they are dropped from the layout and stay at
+        (0, 0) with their default size over the views.
+        QMainWindow.splitDockWidget() applies and discards the kept state
+        first (QMainWindowLayout::applyRestoredState): a dock split next to
+        the module panel and removed at once, before the panels are added (no
+        paint in between)."""
+        state = int(mainWindow.windowState())
+        if not state & (int(qt.Qt.WindowMaximized) | int(qt.Qt.WindowFullScreen)):
+            return
+        panel = mainWindow.findChild("QDockWidget", "PanelDockWidget")
+        if panel is None:
+            return
+        temporary = qt.QDockWidget()
+        temporary.setObjectName("WorkbenchRestoredStateDiscard")
+        mainWindow.splitDockWidget(panel, temporary, qt.Qt.Vertical)
+        mainWindow.removeDockWidget(temporary)
+        temporary.setParent(None)
+        temporary.deleteLater()
+
     def enter(self):
         if self.active:
             return
         mainWindow = slicer.util.mainWindow()
         layoutManager = slicer.app.layoutManager()
+        self.discardRestoredLayoutState(mainWindow)
         self.saved = {
             "state": mainWindow.saveState(),
             "menuBar": mainWindow.menuBar().visible,
