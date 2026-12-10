@@ -1619,6 +1619,7 @@ def actionSurveyCutout(context, result=None, circle=None, band=None, path=None, 
         raise WorkerError("The survey has no data there (in this spectral range).", "not-found")
     send(id=context.requestId, event="progress", progress=95, message="Writing the cutout")
     header = surveys.cutoutHeader(plan, record, search["target"] if search is not None else None)
+    cube = surveys.cutoutData(plan, record, cube)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     temporary = path + ".part"
     fits.PrimaryHDU(cube, header).writeto(temporary, overwrite=True)

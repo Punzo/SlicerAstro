@@ -30,6 +30,10 @@ FREQUENCY_MAXIMUM = 1.e38
 FREQUENCY_SCALE = math.log(FREQUENCY_MAXIMUM / FREQUENCY_MINIMUM)
 SPEED_OF_LIGHT = 299792458.  # m/s
 HI_REST_FREQUENCY = 1420405751.77  # Hz
+# above this frequency (below 100 micron: infrared, optical, ultraviolet) a
+# cutout without a line has a wavelength axis, as the data of these surveys
+# (e.g. MUSE): without a rest frequency, a frequency axis would be read as HI
+WAVELENGTH_FREQUENCY = 3.e12  # Hz
 MOC_SPACE_ORDER = 29
 # the coverage of a survey is kept at this order (3.4')
 COVERAGE_ORDER = 10
@@ -412,22 +416,49 @@ def restFrequency(record):
     return None
 
 
+def wavelengthAxis(plan, record):
+    """True if a cutout has a wavelength axis: a survey of the infrared,
+    optical or ultraviolet (above WAVELENGTH_FREQUENCY) without a rest
+    frequency. Its channels are then in increasing wavelength (the cube of
+    assembleCutout reversed: cutoutData)."""
+    return restFrequency(record) is None and min(channelFrequencies(plan)) > WAVELENGTH_FREQUENCY
+
+
+def cutoutData(plan, record, cube):
+    """The cube of assembleCutout in the channel order of cutoutHeader."""
+    return cube[::-1] if wavelengthAxis(plan, record) else cube
+
+
 def cutoutHeader(plan, record, target=None):
-    """The FITS header of a cutout: TAN on the sky, linear frequency (the
-    HiPS3D channels are uniform in log frequency: the largest error of the
-    linear axis is written in the history)."""
+    """The FITS header of a cutout: TAN on the sky, linear frequency (radio)
+    or vacuum wavelength (infrared, optical and ultraviolet surveys without a
+    line: wavelengthAxis). The HiPS3D channels are uniform in log frequency:
+    the largest error of the linear axis is written in the history."""
     from astropy.io import fits
     header = outputWcs(plan).to_header()
     frequencies = channelFrequencies(plan)
-    first = frequencies[0]
-    step = (frequencies[-1] - first) / (len(frequencies) - 1) if len(frequencies) > 1 else \
-        frequencyOfHash(plan["firstChannel"] + 1.5, plan["channelOrder"]) - first
-    error = max(abs(first + index * step - frequency) for index, frequency in enumerate(frequencies)) / abs(step)
+    wavelength = wavelengthAxis(plan, record)
+    if wavelength:
+        values = [SPEED_OF_LIGHT / frequency for frequency in reversed(frequencies)]
+    else:
+        values = frequencies
+    first = values[0]
+    if len(values) > 1:
+        step = (values[-1] - first) / (len(values) - 1)
+    else:
+        # one channel: the width of a channel (the next one, in frequency)
+        nextFrequency = frequencyOfHash(plan["firstChannel"] + 1.5, plan["channelOrder"])
+        step = nextFrequency - first if not wavelength else first - SPEED_OF_LIGHT / nextFrequency
+    error = max(abs(first + index * step - value) for index, value in enumerate(values)) / abs(step)
     header = fits.Header([card for card in header.cards if card.keyword not in ("DATEREF", "MJDREF", "MJDREFI",
                                                                                "MJDREFF", "LATPOLE", "LONPOLE",
                                                                                "WCSAXES")])
-    header["CTYPE3"] = ("FREQ", "frequency (linear; the HiPS has log frequency)")
-    header["CUNIT3"] = "Hz"
+    if wavelength:
+        header["CTYPE3"] = ("WAVE", "vacuum wavelength (linear; the HiPS has log frequency)")
+        header["CUNIT3"] = "m"
+    else:
+        header["CTYPE3"] = ("FREQ", "frequency (linear; the HiPS has log frequency)")
+        header["CUNIT3"] = "Hz"
     header["CRPIX3"] = 1.
     header["CRVAL3"] = first
     header["CDELT3"] = step
@@ -444,7 +475,7 @@ def cutoutHeader(plan, record, target=None):
         if record.get(key):
             header[keyword] = str(record[key])[:68]
     header["HISTORY"] = "Cut out of the HiPS3D tiles (nearest pixel) of " + str(record.get("hips_service_url", ""))
-    header["HISTORY"] = f"Linear frequency axis: largest error {error:.3f} channel"
+    header["HISTORY"] = f"Linear {'wavelength' if wavelength else 'frequency'} axis: largest error {error:.3f} channel"
     header["COMMENT"] = "The HiPS gives no unit of the values (e.g. K for HI surveys, Jy/beam for interferometers)."
     return header
 

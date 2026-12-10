@@ -522,7 +522,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_Worker, self.test_Database, self.test_Jobs, self.test_Account, self.test_Surveys,
-                     self.test_Packages, self.test_Archives, self.test_Browser, self.test_Samp,
+                     self.test_SurveyWavelengths, self.test_Packages, self.test_Archives, self.test_Browser, self.test_Samp,
                      self.test_Registry):
             self.setUp()
             try:
@@ -915,6 +915,54 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         connection.close()
         self.assertTrue(stored)
         self.assertFalse([row for row in stored if "secret" in (row[0] or "")], stored)
+
+    def test_SurveyWavelengths(self):
+        """A cutout of an optical survey cube (no line): a vacuum wavelength
+        axis in increasing order, read as wavelengths (not as HI velocities,
+        as a frequency axis without a rest frequency would be); radio
+        surveys keep their frequency axis."""
+        self.delayDisplay("Survey cubes: wavelength axis of the optical cutouts")
+        from astropy.io import fits
+        from AstroVOLib import surveys
+        hi, _, optical = surveyRecords("http://localhost")
+        c = surveys.SPEED_OF_LIGHT
+        # Halpha near the Antennae: 660.0 to 660.5 nm
+        plan = surveys.planCutout(optical, 180.4708, -18.8676, 0.01, c / 660.5e-9, c / 660.0e-9)
+        self.assertGreater(plan["channels"], 10)
+        self.assertTrue(surveys.wavelengthAxis(plan, optical))
+        header = surveys.cutoutHeader(plan, optical, "NGC 4038")
+        self.assertEqual((header["CTYPE3"], header["CUNIT3"]), ("WAVE", "m"))
+        self.assertNotIn("RESTFRQ", header)
+        self.assertGreater(header["CDELT3"], 0.)
+        frequencies = surveys.channelFrequencies(plan)
+        for channel in range(plan["channels"]):
+            # channel k: the wavelength of the frequency channel n - 1 - k
+            expected = c / frequencies[plan["channels"] - 1 - channel]
+            wavelength = header["CRVAL3"] + (channel + 1 - header["CRPIX3"]) * header["CDELT3"]
+            self.assertLess(abs(wavelength - expected), 0.5 * header["CDELT3"])
+        self.assertTrue(660.0e-9 - header["CDELT3"] < header["CRVAL3"] < 660.5e-9)
+        cube = np.zeros((plan["channels"], plan["size"], plan["size"]), dtype=np.float32)
+        cube += np.arange(plan["channels"], dtype=np.float32)[:, np.newaxis, np.newaxis]
+        data = surveys.cutoutData(plan, optical, cube)
+        self.assertEqual(data[0, 0, 0], plan["channels"] - 1)
+        self.assertEqual(data[-1, 0, 0], 0)
+        # radio: the frequency axis (HI with its rest frequency; CO without a
+        # line: frequencies too)
+        planHI = surveys.planCutout(hi, 190.7077, 2.6878, 0.5, 1.4198e9, 1.4204e9)
+        self.assertFalse(surveys.wavelengthAxis(planHI, hi))
+        self.assertEqual(surveys.cutoutHeader(planHI, hi)["CTYPE3"], "FREQ")
+        radio = dict(optical, em_min=str(c / 231.e9), em_max=str(c / 229.e9))
+        planRadio = surveys.planCutout(radio, 180.4708, -18.8676, 0.01, 229.30e9, 229.31e9)
+        self.assertFalse(surveys.wavelengthAxis(planRadio, radio))
+        self.assertIs(surveys.cutoutData(planRadio, radio, cube), cube)
+        # read by SlicerAstro: wavelengths, no line assumed
+        path = os.path.join(self.directory, "optical-cutout.fits")
+        fits.PrimaryHDU(data, header).writeto(path, overwrite=True)
+        volume = slicer.util.loadVolume(path)
+        self.assertIsNotNone(volume)
+        self.assertEqual(volume.GetAttribute("SlicerAstro.CTYPE3").strip(" '"), "WAVE")
+        self.assertEqual(float(volume.GetAttribute("SlicerAstro.RESTFREQ")), 0.)
+        slicer.mrmlScene.RemoveNode(volume)
 
     def test_Surveys(self):
         """Survey cubes of the CDS (HiPS3D): the surveys that have data in a
