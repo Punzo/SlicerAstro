@@ -69,8 +69,10 @@ The Home page replaces the views and the panels:
 
 - **Open data**, **Scenes**, **Search the sky** and **Learn** (this
   documentation);
-- **Recent**: the files and scenes opened last (newest first), cleared with
-  *Clear history*;
+- **Recent**: the files and scenes opened last (newest first, up to 50),
+  each with its kind, its folder and when it was opened; a click opens it
+  again. The list scrolls when it is long, and *Clear history* empties it;
+- **About SlicerAstro** and **Settings**, below Recent;
 - **Sample data**: a click downloads a sample (once, then it is cached) and
   opens it;
 - the **theme**: dark, light, or as the operating system.

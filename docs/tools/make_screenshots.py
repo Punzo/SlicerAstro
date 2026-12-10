@@ -193,6 +193,10 @@ def openDataset(wb, *names):
 
 def shot_home():
     """The home page: open data, scenes, sky search, recent files, sample data."""
+    # a few files opened before: rows in Recent (the settings of the shots)
+    for name in ("NGC2403_DSS", "NGC2403", "WEIN069"):
+        sample(name)
+        wait(0.5)
     wb = fresh()
     wb.setHomeVisible(True)
     wait(2.0)
