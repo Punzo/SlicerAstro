@@ -59,8 +59,8 @@ Nothing else has to be installed. SlicerAstro opens on the
 ## In the web browser
 
 The SlicerAstro application is also a Docker image that runs SlicerAstro on a
-Linux machine and shows it in the web browser: see
-[SlicerAstro in the web browser](web.md).
+Linux machine (yours, or a private server) or in GitHub Codespaces, and shows
+it in the web browser: see [SlicerAstro in the web browser](web.md).
 
 ## The 3D Slicer extension (not recommended)
 

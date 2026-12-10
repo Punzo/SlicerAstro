@@ -1,11 +1,15 @@
-# SlicerAstro in the web browser (Docker)
+# SlicerAstro in the web browser
 
 The SlicerAstro application is also published as a Docker image: the Linux
 package of SlicerAstro on a desktop that is streamed to the web browser
 ([Selkies](https://github.com/linuxserver/docker-baseimage-selkies) of
 LinuxServer). SlicerAstro starts by itself, maximized, and starts again if it
-is closed. It runs on a Linux machine (a workstation, a server, a cloud
-instance) and is used from any browser.
+is closed. It is used from any browser, and runs:
+
+- on a Linux machine of yours: a workstation, or a private server reached
+  over the network (see [On a private server](#on-a-private-server));
+- in [GitHub Codespaces](#in-github-codespaces): in the cloud of GitHub,
+  with nothing to install, on your GitHub account.
 
 ![SlicerAstro in Chrome: the Workbench with WEIN069 and its SoFiA mask, streamed from a server (the address is an example)](../images/web_browser.webp)
 
@@ -138,9 +142,120 @@ server, restart the container too (`docker restart slicerastro`).
 - Always set `PASSWORD`: without it the page has no sign in. Anyone who can
   open the page can run code in the container (the Python console of
   SlicerAstro).
-- To use it over a network, put the container behind an HTTPS reverse proxy
-  with a real certificate (e.g. [Caddy](https://caddyserver.com)) and publish
-  the port only on the local interface (`-p 127.0.0.1:3001:3001`).
+- To use it over a network, publish the port only on the local interface
+  (`-p 127.0.0.1:3001:3001`) and reach it through an SSH tunnel or an HTTPS
+  reverse proxy with a real certificate (see the next section).
+
+## On a private server
+
+SlicerAstro on a Linux server (at your institute, or a cloud instance), used
+from the browser of your computer:
+
+1. On the server, install Docker (and, with an NVIDIA GPU, the NVIDIA
+   Container Toolkit: see [The GPU](#the-gpu)), then start the container as in
+   [Run](#run), with the port published only on the server itself, a
+   password, and a restart policy (it starts again after a reboot of the
+   server):
+
+   ```bash
+   docker run -d --name slicerastro --shm-size=1g -p 127.0.0.1:3001:3001 \
+     --restart unless-stopped \
+     --device /dev/dri \
+     -e PASSWORD=<password> \
+     -v slicerastro-config:/config \
+     -v /srv/data:/data \
+     ghcr.io/punzo/slicerastroappweb:<version>
+   ```
+
+   (the GPU options of [Run](#run) for NVIDIA, none without a GPU;
+   `/srv/data` is an example: a data folder of the server).
+
+2. Reach the page in one of two ways:
+
+   - **An SSH tunnel** (nothing is opened on the network; for you, or a few
+     people with an SSH account on the server). On your computer:
+
+     ```bash
+     ssh -N -L 3001:127.0.0.1:3001 <user>@<server>
+     ```
+
+     then open <https://localhost:3001> while the tunnel runs (accept the
+     self-signed certificate, then sign in with `slicerastro` and the
+     password).
+
+   - **A web address with HTTPS** (e.g. `https://slicerastro.example.org`, a
+     name of your domain pointing to the server): a reverse proxy on the
+     server with a real certificate. With [Caddy](https://caddyserver.com),
+     which gets the certificate from Let's Encrypt and passes the WebSocket of
+     the page, the `Caddyfile`:
+
+     ```
+     slicerastro.example.org {
+         reverse_proxy https://127.0.0.1:3001 {
+             transport http {
+                 tls_insecure_skip_verify
+             }
+         }
+     }
+     ```
+
+     (`tls_insecure_skip_verify`: only the step from Caddy to the container,
+     on the same server, uses the self-signed certificate of the image). Open
+     the ports 80 and 443 of the server, not 3001. The page still asks the
+     user name and the password of the container.
+
+3. **Several users:** one container each, with its own name, port, volume and
+   password (e.g. `-p 127.0.0.1:3002:3001 -v slicerastro-config-2:/config`),
+   and one address or tunnel each. A container runs one desktop: people who
+   share it see and move the same SlicerAstro.
+
+4. **Updates:** `docker pull` the new version, `docker rm -f slicerastro`,
+   then the same `docker run` with the new version: the settings and data in
+   the volume stay.
+
+## In GitHub Codespaces
+
+[GitHub Codespaces](https://github.com/features/codespaces) runs the same
+image in the cloud of GitHub: nothing to install, only a GitHub account and
+a browser. The configuration is in SlicerAstroApp
+(`.devcontainer/devcontainer.json`): the last preview release
+(`ghcr.io/punzo/slicerastroappweb:preview`) on a machine of 4 cores and 16 GB
+of memory or more.
+
+```{note}
+**Not tested yet**: the configuration of the codespace has not been tried in
+a codespace.
+```
+
+1. Signed in to GitHub, open
+   <https://codespaces.new/Punzo/SlicerAstroApp> (or, on the
+   [SlicerAstroApp page](https://github.com/Punzo/SlicerAstroApp):
+   **Code > Codespaces > Create codespace on main**). With *Change options*,
+   choose a machine of 4 cores or more (8 cores render large cubes faster).
+2. The first start downloads the image (a few minutes). The page of
+   SlicerAstro then opens by itself in a new tab; if it does not, open the
+   **Ports** tab of the codespace and the globe icon of the port
+   **SlicerAstro** (3001).
+3. The page is private: only you, signed in to GitHub, can open it, so it has
+   no password of its own. Keep the port **private**: a public port lets
+   anyone run code in your codespace (the Python console of SlicerAstro).
+4. **Files:** the side panel of the page uploads and downloads files (in
+   `/config/Desktop`). The sample data and the sky search download from the
+   internet as on a computer.
+5. **No GPU:** the views are rendered on the CPU: fine for slices and small
+   cubes, slow for large volume renderings. AstroVR is not available.
+
+**Costs:** Codespaces is not free like the continuous integration of public
+repositories: the time and the storage of a codespace are billed to the
+GitHub account that creates it. Personal accounts have a free monthly
+allowance of core hours and storage (a 4-core machine uses 4 core hours per
+hour); see [the billing of
+Codespaces](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces).
+GitHub stops a codespace after 30 minutes without use (by default): stop it
+yourself when you are done, and delete it at
+<https://github.com/codespaces> when you no longer need it (a stopped
+codespace still uses storage; deleting it deletes its files, so download your
+results first).
 
 ## Build the image
 
