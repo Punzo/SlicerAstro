@@ -27,6 +27,9 @@ IMAGES_WIDTH = {
     "workbench_cards": None,
     "astrovr_panel_view": 512, "astrovr_panel_paint": 512, "astrovr_panel_measure": 512,
     "astrovr_panel_session": 512,
+    # not from make_screenshots.py: the web image (Docker/web of SlicerAstroApp)
+    # in Chrome, at 1x (WEIN069 with its mask in the Workbench)
+    "web_browser": 1600,
 }
 
 # crops of full-height panels: cut below their content (the bottom margin as

@@ -7,6 +7,8 @@ LinuxServer). SlicerAstro starts by itself, maximized, and starts again if it
 is closed. It runs on a Linux machine (a workstation, a server, a cloud
 instance) and is used from any browser.
 
+![SlicerAstro in Chrome: the Workbench with WEIN069 and its SoFiA mask, streamed from a server (the address is an example)](../images/web_browser.webp)
+
 ## Get the image
 
 Each release of [SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp/releases)
@@ -18,7 +20,7 @@ has the image in two forms:
   docker pull ghcr.io/punzo/slicerastroappweb:<version>
   ```
 
-  (`latest` is the last stable release);
+  (`latest` is the last stable release, `preview` the last preview release);
 
 - as a file of the release, `SlicerAstroAppWeb-<version>.docker.tar.gz`
   (about 1.5 GB), without a registry:
