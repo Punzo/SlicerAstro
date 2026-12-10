@@ -898,10 +898,210 @@ def shot_reprojectmosaic():
     save("workbench_reproject_mosaic")
 
 
+#
+# the sky search (Virtual Observatory): the Antennae, NGC 4038 (the archives
+# answer over the network: the results may differ from one day to another)
+#
+
+ANTENNAE = "NGC 4038"
+
+
+def skyPage(wb):
+    """The sky browser of the Workbench (the Sky page) and its widgets."""
+    wb.setPage("sky")
+    wait(1.5)
+    browser = slicer.modules.astrovo.browser()
+    browser.setResultsView("cards")
+    return browser
+
+
+def skySearch(browser, target, radius, typeIndex, spectralIndex=0, minimum=None, maximum=None):
+    """A search as typed in the search bar, Search clicked; waits for all
+    the archives."""
+    find("AstroVOTargetEdit", browser).text = target
+    find("AstroVORadiusField", browser).value = radius
+    find("AstroVOTypeCombo", browser).currentIndex = typeIndex
+    find("AstroVOSpectralCombo", browser).currentIndex = spectralIndex
+    wait(0.3)
+    if minimum is not None:
+        find("AstroVOSpectralMinimumField", browser).value = minimum
+        find("AstroVOSpectralMaximumField", browser).value = maximum
+    done = {"search": None}
+    callback = lambda search: done.update(search=search)
+    browser.connect("searchFinished(int)", callback)
+    find("AstroVOSearchButton", browser).click()
+    begin = time.time()
+    while done["search"] is None and time.time() - begin < 300:
+        wait(0.5)
+    browser.disconnect("searchFinished(int)", callback)
+    # the pictures of the cards (jobs of their own)
+    browser.jobManager().waitForIdle(120000)
+    wait(3.0)
+    return done["search"]
+
+
+def skyResult(browser, service, match):
+    """The first result of a service whose collection or target is match."""
+    database = browser.database()
+    for result in browser.resultIds():
+        row = database.result(result)
+        if row.get("service") == service and match in (row.get("obs_collection") or "") + (row.get("target_name") or ""):
+            return result
+    return -1
+
+
+def skyShowResult(browser, result):
+    browser.showResult(result)
+    begin = time.time()
+    while time.time() - begin < 60 and browser.database().result(result).get("products_status") not in ("done", "failed"):
+        wait(0.5)
+    wait(1.5)
+
+
+def skyWaitImport(browser):
+    """Waits for the downloads and the import into the scene."""
+    browser.jobManager().waitForIdle(600000)
+    wait(3.0)
+
+
+def shot_skysearch():
+    """CO(2-1) cubes of the Antennae (ALMA): the results, the details of a
+    JVO ALMA cube; then the cube downloaded and opened."""
+    wb = fresh()
+    browser = skyPage(wb)
+    skySearch(browser, ANTENNAE, 3.0, 0, 2, 229.0, 231.0)
+    result = skyResult(browser, "JVO ALMA", "Antennae North")
+    skyShowResult(browser, result)
+    save("sky_results")
+    find("AstroVODownloadButton", browser).click()
+    skyWaitImport(browser)
+    wb.setPage(None)
+    wb.setViewLayout(2)
+    wait(1.0)
+    arrange(wb, channel=40)
+    zoom3D(1.4, azimuth=20, elevation=20)
+    render(3.0)
+    save("sky_alma_cube")
+
+
+def shot_skycutout():
+    """Hα of the Antennae: the MUSE survey cube of the CDS, its cutout card;
+    then the cutout in the views."""
+    wb = fresh()
+    browser = skyPage(wb)
+    skySearch(browser, ANTENNAE, 3.0, 0, 3, 0.657, 0.663)
+    result = skyResult(browser, "CDS", "MUSE")
+    skyShowResult(browser, result)
+    find("AstroVOCutoutToggle", browser).checked = True
+    wait(1.0)
+    find("AstroVOCutoutRadiusField", browser).value = 1.0
+    wait(0.5)
+    # the details scrolled to the cutout card (its fields and its button)
+    find("AstroVODetailsArea", browser).ensureWidgetVisible(find("AstroVOCutoutButton", browser), 0, 20)
+    wait(0.5)
+    save("sky_cutout")
+    find("AstroVOCutoutButton", browser).click()
+    skyWaitImport(browser)
+    wb.setPage(None)
+    wb.setViewLayout(2)
+    wait(1.0)
+    arrange(wb, channel=21)
+    zoom3D(1.4, azimuth=20, elevation=20)
+    render(3.0)
+    save("sky_muse_cube")
+
+
+def shot_skyimages():
+    """Survey images around the Antennae (the CDS): the cards."""
+    wb = fresh()
+    browser = skyPage(wb)
+    skySearch(browser, ANTENNAE, 4.0, 1)
+    result = skyResult(browser, "CDS", "DSS2 Red")
+    skyShowResult(browser, result)
+    find("AstroVOCutoutToggle", browser).checked = True
+    wait(1.0)
+    save("sky_images")
+
+
+def shot_skypages():
+    """The Activity and Archives tabs, the History panel (after the searches
+    of the shots above)."""
+    wb = fresh()
+    browser = skyPage(wb)
+    find("AstroVOHistoryButton", browser).click()
+    wait(1.5)
+    save("sky_history")
+    find("AstroVOHistoryButton", browser).click()
+    wait(1.0)
+    find("AstroVOJobsButton", browser).click()
+    wait(1.5)
+    save("sky_activity")
+    # the archives, above the Storage card (it shows the path of the VO
+    # folder of the machine)
+    find("AstroVOServicesButton", browser).click()
+    wait(1.5)
+    storage = find("AstroVOStorageCard", browser)
+    bottom = storage.mapTo(mainWindow(), qt.QPoint(0, 0)).y() - 8
+    path = os.path.join(OUT, "sky_archives.png")
+    mainWindow().grab(qt.QRect(0, 0, mainWindow().width, bottom)).save(path)
+    print(f"ASTRO-SHOT sky_archives {path}")
+    find("AstroVOResultsTab", browser).click()
+
+
+def shot_samp():
+    """SAMP with TOPCAT and Aladin (ASTRO_SHOTS_SAMP=1: both already run on
+    the display, with the same home and so the same hub): WEIN069 to Aladin,
+    its SoFiA catalogue to TOPCAT, Aladin pointed at its largest galaxy; the SAMP tab,
+    then the whole screen (ASTRO_SHOTS_SAMP_SCREEN: the screen picture,
+    taken by ImageMagick's import, once the file ASTRO_SHOTS_SAMP_READY exists if set)."""
+    if not os.environ.get("ASTRO_SHOTS_SAMP"):
+        print("ASTRO-SHOT-SKIPPED samp (ASTRO_SHOTS_SAMP not set)")
+        return
+    import subprocess
+    wb = fresh()
+    mainWindow().move(0, 0)
+    cube, _ = openDataset(wb, "WEIN069", "WEIN069_MASK")
+    samp = slicer.modules.astrovo.samp()
+    if not samp.isConnected():
+        samp.connectToHub(False)
+        samp.waitForState("connected", 30000)
+    begin = time.time()
+    while time.time() - begin < 60:
+        names = " ".join(str(client.get("name", "")).lower() for client in samp.clients())
+        if "topcat" in names and "aladin" in names:
+            break
+        wait(1.0)
+    print("ASTRO-SHOT-SAMP clients", [client.get("name") for client in samp.clients()])
+    samp.waitForRequest(samp.sendNode(cube), 60000)
+    catalogues = [node for node in slicer.util.getNodesByClass("vtkMRMLTableNode") if "catalogue" in node.GetName()]
+    if catalogues:
+        samp.waitForRequest(samp.sendNode(catalogues[0]), 60000)
+    wait(8.0)
+    # Aladin at the largest galaxy (SoFiA J050439.39+431804.7)
+    samp.waitForRequest(samp.pointAt(76.16413, 43.30131), 30000)
+    wait(5.0)
+    wb.setPage("sky")
+    wait(1.0)
+    browser = slicer.modules.astrovo.browser()
+    find("AstroVOSampButton", browser).click()
+    wait(2.0)
+    save("samp_tab")
+    screen = os.environ.get("ASTRO_SHOTS_SAMP_SCREEN")
+    if screen:
+        wait(3.0)
+        # ASTRO_SHOTS_SAMP_READY: a file the script arranging the other applications writes when they are ready
+        ready = os.environ.get("ASTRO_SHOTS_SAMP_READY")
+        begin = time.time()
+        while ready and not os.path.exists(ready) and time.time() - begin < 300:
+            wait(1.0)
+        subprocess.run(["import", "-window", "root", screen], check=False)
+        print(f"ASTRO-SHOT samp_screen {screen}")
+
+
 SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_sources, shot_measure, shot_moments, shot_profiles,
          shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_vr, shot_vrmask,
          shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_reprojectgalactic,
-         shot_reprojectmosaic]
+         shot_reprojectmosaic, shot_skysearch, shot_skycutout, shot_skyimages, shot_skypages, shot_samp]
 
 
 def main():

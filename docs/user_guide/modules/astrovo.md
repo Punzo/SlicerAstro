@@ -12,6 +12,10 @@ the home page; *Data* or *Scenes* bring the views back (and so does data
 imported from it). Outside the AstroWorkbench it is a window of its own (the
 panel of the AstroVO module, *Open the sky browser*).
 
+Tutorials: [The Antennae in the Virtual Observatory](../../tutorials/sky_search.md)
+(searches, downloads, cutouts) and
+[TOPCAT and Aladin with SAMP](../../tutorials/samp.md).
+
 The search bar is on top; under it four tabs show their page in the same
 place: **Results** (with their number), **Activity** (the jobs; a badge
 while some run, red when one failed), **Archives** (the archives searched,

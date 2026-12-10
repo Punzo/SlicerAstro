@@ -8,7 +8,9 @@ SoFiA 2 mask and catalogue of its sources (sample **WEIN069_MASK**). Both are
 samples of SlicerAstro, a click away on the Home page. The contours tutorial
 also uses NGC 2403 (its HI cube and an optical image of the Digitized Sky
 Survey), and the reprojection tutorial the two ALMA CO fields of the
-Antennae galaxies.
+Antennae galaxies. The Virtual Observatory tutorial finds data of the
+Antennae in the archives, and the SAMP tutorial sends WEIN069 to TOPCAT and
+Aladin.
 
 ![WEIN069 in 3D: the volume rendering and the SoFiA mask](../images/hero_3d.webp)
 
@@ -67,6 +69,20 @@ WEIN069 in Galactic coordinates with wider channels; a mosaic of two CO
 fields of the Antennae.
 :::
 
+:::{grid-item-card} 9. The Antennae in the Virtual Observatory
+:link: sky_search
+:link-type: doc
+The Sky page: an ALMA CO cube, a cutout of the MUSE survey, survey
+images.
+:::
+
+:::{grid-item-card} 10. TOPCAT and Aladin with SAMP
+:link: samp
+:link-type: doc
+WEIN069 to Aladin, its catalogue plotted in TOPCAT, positions and
+selections both ways.
+:::
+
 :::{grid-item-card} Python scripting
 :link: ../user_guide/scripting
 :link-type: doc
@@ -85,4 +101,6 @@ contours
 kinematics
 astrovr
 reproject
+sky_search
+samp
 ```

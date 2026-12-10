@@ -27,6 +27,10 @@ IMAGES_WIDTH = {
     "workbench_cards": None,
     "astrovr_panel_view": 512, "astrovr_panel_paint": 512, "astrovr_panel_measure": 512,
     "astrovr_panel_session": 512,
+    "sky_results": 1600, "sky_alma_cube": 1600, "sky_cutout": 1600, "sky_muse_cube": 1600, "sky_images": 1600,
+    "sky_history": 1600, "sky_activity": 1600, "sky_archives": 1600, "samp_tab": 1600,
+    # the whole screen: SlicerAstro, Aladin and TOPCAT (ASTRO_SHOTS_SAMP_SCREEN)
+    "samp_screen": 2400,
     # not from make_screenshots.py: the web image (Docker/web of SlicerAstroApp)
     # in Chrome, at 1x (WEIN069 with its mask in the Workbench)
     "web_browser": 1600,

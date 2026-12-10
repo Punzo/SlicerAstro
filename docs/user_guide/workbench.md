@@ -56,8 +56,10 @@ The rail on the left switches between the activities:
 - **Scenes**: the saved scenes;
 - **Data**: the datasets and the views (the usual place);
 - **Sky**: the sky search of the Virtual Observatory, in place of the views
-  (see [AstroVO](modules/astrovo.md)). Data imported from it are shown in
-  the views.
+  (see [AstroVO](modules/astrovo.md) and the tutorials
+  [The Antennae in the Virtual Observatory](../tutorials/sky_search.md) and
+  [TOPCAT and Aladin with SAMP](../tutorials/samp.md)). Data imported from
+  it are shown in the views.
 
 ### Home
 
