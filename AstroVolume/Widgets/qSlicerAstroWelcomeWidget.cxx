@@ -471,9 +471,14 @@ void qSlicerAstroWelcomeWidgetPrivate::init()
   this->ThemeButton = new qSlicerAstroSegmentedButton(this->ThemeRow);
   this->ThemeButton->setObjectName("ThemeButton");
   this->ThemeButton->setToolTip(themeLabel->toolTip());
-  this->ThemeButton->addButton(Tr("Dark"), Tr("Observatory: dark, for long sessions with the data (default)."));
+  // the default: dark in SlicerAstroApp, as 3D Slicer in the extension
+  const bool darkByDefault = qSlicerAstroTheme::defaultMode() == "dark";
+  this->ThemeButton->addButton(Tr("Dark"), darkByDefault ? Tr("Observatory: dark, for long sessions with the data (default).")
+                                             : Tr("Observatory: dark, for long sessions with the data."));
   this->ThemeButton->addButton(Tr("Light"), Tr("Daylight: light."));
-  this->ThemeButton->addButton(Tr("System"), Tr("Dark or light as the operating system."));
+  this->ThemeButton->addButton(Tr("System"), darkByDefault ? Tr("Dark or light as the operating system.")
+                                               : Tr("Dark or light as 3D Slicer (its style: Edit > Application "
+                                                    "Settings > Appearance) (default)."));
   themeRow->addWidget(this->ThemeButton, 1);
 
   // --- quick actions

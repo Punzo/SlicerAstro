@@ -145,9 +145,14 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   QWidget* appearance = this->addCard(Tr("Appearance"), "sun");
   d->ThemeButton = new qSlicerAstroSegmentedButton(this);
   d->ThemeButton->setObjectName("SettingsThemeButton");
-  d->ThemeButton->addButton(Tr("Dark"), Tr("Observatory: dark, for long sessions with the data (default)."));
+  // the default: dark in SlicerAstroApp, as 3D Slicer in the extension
+  const bool darkByDefault = qSlicerAstroTheme::defaultMode() == "dark";
+  d->ThemeButton->addButton(Tr("Dark"), darkByDefault ? Tr("Observatory: dark, for long sessions with the data (default).")
+                                             : Tr("Observatory: dark, for long sessions with the data."));
   d->ThemeButton->addButton(Tr("Light"), Tr("Daylight: light."));
-  d->ThemeButton->addButton(Tr("System"), Tr("Dark or light as the operating system."));
+  d->ThemeButton->addButton(Tr("System"), darkByDefault ? Tr("Dark or light as the operating system.")
+                                               : Tr("Dark or light as 3D Slicer (its style: Edit > Application "
+                                                    "Settings > Appearance) (default)."));
   this->addRow(appearance, Tr("Theme"), Tr("Colours of the panels and of the AstroWorkbench."), d->ThemeButton);
 
   // 3D views

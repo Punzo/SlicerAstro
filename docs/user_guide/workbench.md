@@ -358,9 +358,12 @@ The downloaded sample data are kept in the cache of 3D Slicer, also shown in
 
 ## Themes
 
-SlicerAstro has two themes: **Observatory** (dark, the default, for long
-sessions with the data) and **Daylight** (light). The sun or moon button of
-the header, `Ctrl+Shift+T`, the Home page and the settings switch them.
+SlicerAstro has two themes: **Observatory** (dark, for long sessions with the
+data) and **Daylight** (light). The sun or moon button of the header,
+`Ctrl+Shift+T`, the Home page and the settings switch them. The default is
+Observatory in the SlicerAstro application; with the extension in 3D Slicer
+the SlicerAstro panels follow 3D Slicer (its Dark or Light style, *Edit >
+Application Settings > Appearance*) until you choose a theme.
 
 ![The Daylight theme](../images/workbench_light.webp)
 

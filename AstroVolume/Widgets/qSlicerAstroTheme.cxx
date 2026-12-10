@@ -60,6 +60,9 @@
 #include "qSlicerAstroSlidingSelection.h"
 #include "qSlicerAstroTheme.h"
 
+// Slicer includes
+#include <qSlicerCoreApplication.h>
+
 // Segmentations includes
 #include <vtkSegment.h>
 #include <vtkSegmentation.h>
@@ -404,8 +407,7 @@ qSlicerAstroTheme::qSlicerAstroTheme(QObject* parent)
 {
   Q_D(qSlicerAstroTheme);
   QSettings settings;
-  // dark ("Observatory") by default
-  const QString mode = settings.value(SettingsKey, QString("dark")).toString();
+  const QString mode = settings.value(SettingsKey, qSlicerAstroTheme::defaultMode()).toString();
   if (mode == "dark" || mode == "light" || mode == "system")
     {
     d->Mode = mode;
@@ -464,6 +466,15 @@ bool qSlicerAstroTheme::eventFilter(QObject* watched, QEvent* event)
     widget->removeEventFilter(this);
     }
   return QObject::eventFilter(watched, event);
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroTheme::defaultMode()
+{
+  // SlicerAstroApp (its application name): dark ("Observatory"); the
+  // extension in 3D Slicer: as 3D Slicer
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  return app && app->mainApplicationName() == "SlicerAstro" ? QString("dark") : QString("system");
 }
 
 //-----------------------------------------------------------------------------

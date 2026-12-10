@@ -50,7 +50,8 @@ class qSlicerAstroThemePrivate;
 /// (applyTo); SlicerAstroApp applies it to the whole application
 /// (applyToApplication). The mode (dark, light, system) is stored in the
 /// settings ("SlicerAstro/Theme"); system follows the colours of Slicer (or
-/// of the desktop for the application).
+/// of the desktop for the application). Default (defaultMode()): dark in
+/// SlicerAstroApp, system (as 3D Slicer) in the extension.
 ///
 /// Icons are SVG files drawn in the text colour ("currentColor"), tinted
 /// with a token when painted: they follow a change of theme.
@@ -73,6 +74,9 @@ public:
 
   /// "dark", "light" or "system"
   QString mode() const;
+  /// The mode without a setting: "dark" in SlicerAstroApp, "system" in the
+  /// extension (the panels as 3D Slicer, its Dark or Light style)
+  static QString defaultMode();
   /// Resolved theme
   bool isDark() const;
 
