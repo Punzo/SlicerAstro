@@ -59,7 +59,7 @@ A position-velocity slice and a tilted-ring model of the largest galaxy.
 :::{grid-item-card} 7. WEIN069 in virtual reality
 :link: astrovr
 :link-type: doc
-The cube in the headset, under the Milky Way or in your room.
+The cube in the headset, under the Milky Way or in your room: paint its mask and measure in 3D.
 :::
 
 :::{grid-item-card} 8. Reprojection and mosaics

@@ -2,7 +2,8 @@
 
 AstroVR shows a 3D view in a virtual reality headset: the cube floats in
 front of you in a crystal ball, under the Milky Way or in your room. You move
-it, zoom it and paint its mask with the controllers or your bare hands.
+it, zoom it, paint its mask and measure on the sky with the controllers or
+your bare hands.
 
 ![WEIN069 in the orb of AstroVR, under the Milky Way (the scene rendered on the desktop)](../images/astrovr_scene.webp)
 
@@ -84,9 +85,29 @@ with the right index finger.
 1. Open the **Mask** tab of the panel and choose **Paint**.
 2. Choose a segment (‹ and ›), or **+** for a new one.
 3. Hold the right trigger (or pinch the right hand) and move through the
-   emission: the voxels under the brush join the segment.
+   emission: the voxels under the brush join the segment. **Erase** takes
+   them out; **Undo the last stroke** undoes a stroke.
 
 The mask painted in the headset is the mask of the Mask tab on the desktop:
 it is there when you take off the headset, ready for the moment maps.
+
+## Measure in 3D
+
+1. Open the **Measure** tab of the panel: the type **Line**, then the tool
+   **Place**.
+2. Pull the right trigger (or pinch the right hand) at the centre of the
+   largest galaxy, then at the source to the west. The points go where the
+   small sphere at the tip of your hand is, in the cube, at the depth (the
+   velocity) you reach. The panel shows the line with its **angular
+   separation** and the **velocity difference** of its two points.
+3. Choose **Move**, hold the trigger (or pinch) on a point and move the hand:
+   the values follow.
+
+The line is a markup of the desktop, as the ones of
+[tutorial 3](sources_and_masks.md#measure-on-the-sky): it is in the
+**Measure** tab of the inspector when you take off the headset. **Angle**
+measures an angle on the sky, **Curve** a length along a path, **Point**
+marks positions. See [Measuring](../user_guide/virtual_reality.md#measuring)
+in the virtual reality guide.
 
 Next: [Reprojection and mosaics](reproject.md).
