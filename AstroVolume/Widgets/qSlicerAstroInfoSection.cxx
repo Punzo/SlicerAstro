@@ -729,8 +729,14 @@ void qSlicerAstroInfoSection::onRightAscensionFormatChanged(int index)
 void qSlicerAstroInfoSection::onVelocityDefinitionChanged(int index)
 {
   Q_D(qSlicerAstroInfoSection);
-  vtkSlicerAstroVolumeLogic::SetVelocityDefinition(d->Volume, index == 1);
+  const bool changed = vtkSlicerAstroVolumeLogic::SetVelocityDefinition(d->Volume, index == 1);
   this->updateFromVolume();
+  // the velocities change (radio or optical): the channel scrubber, the view
+  // bars and the chips show them again, not only the axes of the views
+  if (changed)
+    {
+    emit this->spectralAxisChanged();
+    }
 }
 
 //-----------------------------------------------------------------------------

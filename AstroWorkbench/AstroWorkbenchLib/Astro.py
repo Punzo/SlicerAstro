@@ -123,8 +123,12 @@ def spectralUnit(volume):
 
 
 def spectralLabel(volume):
-    """e.g. "VRAD · LSRK" """
+    """e.g. "VRAD · LSRK" (the spectral axis as shown: VOPT after a switch to
+    optical velocities, or a line set on wavelengths)"""
     ctype = attribute(volume, "CTYPE3", "").strip()
+    displayNode = volume.GetDisplayNode()
+    if displayNode is not None and displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
+        ctype = displayNode.GetVelocityDefinition().strip() or ctype
     label = ctype.split("-")[0] if ctype else ""
     specsys = attribute(volume, "SPECSYS", "").strip()
     return " · ".join(part for part in (label, specsys) if part)

@@ -340,6 +340,22 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         Astro.setSliceToChannel(volume, redNode, 5)
         self.process()
         self.assertEqual(scrubber.currentIndex, 5)
+        # radio to optical velocities (Inspect > Info): the scrubber shows the
+        # velocities of the new definition and its label, not only the axes
+        # of the views; back to radio
+        radio = scrubber.currentValue()
+        self.assertIn("VRAD", Astro.spectralLabel(volume))
+        velocity = slicer.util.findChild(workbench().inspector, "InfoVelocity")
+        velocity.setCurrentIndex(1)
+        self.waitUntil(lambda: abs(scrubber.currentValue() - radio) > 1e-3)
+        # positive velocities: optical (c z) above radio (c z / (1 + z))
+        self.assertGreater(scrubber.currentValue(), radio + 1.0)
+        self.assertIn("VOPT", Astro.spectralLabel(volume))
+        self.assertEqual(scrubber.currentIndex, 5)
+        velocity.setCurrentIndex(0)
+        self.waitUntil(lambda: abs(scrubber.currentValue() - radio) < 1e-6)
+        self.assertAlmostEqual(scrubber.currentValue(), radio, places=6)
+        self.assertIn("VRAD", Astro.spectralLabel(volume))
 
         # Inspect > Display: histogram of the data (counts per bin), window of
         # the 2D colours (fields, percentages), noise σ of the 3D colours,
