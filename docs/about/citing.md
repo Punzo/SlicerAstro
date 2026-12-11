@@ -12,6 +12,10 @@ If you use SlicerAstro in your research, please cite:
   visualization in blind surveys of HI in galaxies*, Astronomy and
   Computing, 12, 86 ([arXiv:1505.06976](https://arxiv.org/abs/1505.06976)).
 
+SlicerAstro is registered in the Astrophysics Source Code Library (ASCL) as
+[ascl:1611.021](https://ascl.net/1611.021) (indexed in ADS as
+[2016ascl.soft11021P](https://ui.adsabs.harvard.edu/abs/2016ascl.soft11021P)).
+
 For the smoothing filters:
 
 - Punzo, D., van der Hulst, J. M., Roerdink, J. B. T. M. 2016, *Finding

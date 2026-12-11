@@ -122,6 +122,10 @@ Yu, L. 2017, SlicerAstro: a 3-D interactive visual analytics tool for HI
 data, Astronomy and Computing, 19, 45, doi:[10.1016/j.ascom.2017.03.004](https://doi.org/10.1016/j.ascom.2017.03.004)
 ([arXiv:1703.06651](https://arxiv.org/abs/1703.06651)).
 
+SlicerAstro is registered in the Astrophysics Source Code Library (ASCL) as
+[ascl:1611.021](https://ascl.net/1611.021) (indexed in ADS as
+[2016ascl.soft11021P](https://ui.adsabs.harvard.edu/abs/2016ascl.soft11021P)).
+
 See [Citing SlicerAstro](docs/about/citing.md) for the other references.
 
 License

@@ -357,6 +357,9 @@ class AboutDialog(qt.QDialog):
         row.addStretch(1)
         layout.addLayout(row)
         layout.addWidget(paragraph(
+            "SlicerAstro is registered in the Astrophysics Source Code Library (ASCL) as "
+            "<a href='https://ascl.net/1611.021'>ascl:1611.021</a> (indexed in ADS as 2016ascl.soft11021P)."))
+        layout.addWidget(paragraph(
             "Please also cite 3D Slicer (Fedorov et al. 2012), 3DBarolo (Di Teodoro & Fraternali "
             "2015) for the kinematic models, and the surveys of your data."))
         layout.addWidget(overline("Built with"))
