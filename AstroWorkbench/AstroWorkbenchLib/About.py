@@ -15,8 +15,8 @@ SOURCE_URL = "https://github.com/Punzo/SlicerAstro"
 
 CITATIONS = [
     "Punzo, D., van der Hulst, J. M., Roerdink, J. B. T. M., Fillion-Robin, J. C., Yu, L. 2017, "
-    "SlicerAstro: a 3-D interactive visual analytics tool for HI data, Astronomy and Computing, 19, 45 "
-    "(arXiv:1703.06651)",
+    "SlicerAstro: a 3-D interactive visual analytics tool for HI data, Astronomy and Computing, 19, 45, "
+    "doi:10.1016/j.ascom.2017.03.004 (arXiv:1703.06651)",
     "Punzo, D., van der Hulst, J. M., Roerdink, J. B. T. M., Oosterloo, T. A., Ramatsoku, M., "
     "Verheijen, M. A. W. 2015, The role of 3-D interactive visualization in blind surveys of HI in "
     "galaxies, Astronomy and Computing, 12, 86 (arXiv:1505.06976)",

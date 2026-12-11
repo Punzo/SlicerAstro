@@ -119,7 +119,7 @@ If you use SlicerAstro, please cite:
 
 Punzo, D., van der Hulst, J. M., Roerdink, J. B. T. M., Fillion-Robin, J. C.,
 Yu, L. 2017, SlicerAstro: a 3-D interactive visual analytics tool for HI
-data, Astronomy and Computing, 19, 45
+data, Astronomy and Computing, 19, 45, doi:[10.1016/j.ascom.2017.03.004](https://doi.org/10.1016/j.ascom.2017.03.004)
 ([arXiv:1703.06651](https://arxiv.org/abs/1703.06651)).
 
 See [Citing SlicerAstro](docs/about/citing.md) for the other references.
