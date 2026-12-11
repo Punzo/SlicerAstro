@@ -356,6 +356,50 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.waitUntil(lambda: abs(scrubber.currentValue() - radio) < 1e-6)
         self.assertAlmostEqual(scrubber.currentValue(), radio, places=6)
         self.assertIn("VRAD", Astro.spectralLabel(volume))
+        # the definition belongs to each cube: optical for WEIN069, then
+        # another cube made active shows its own, set to radio there, and
+        # WEIN069 again its optical velocities (the Info buttons, the
+        # scrubber and its label follow the active cube; NGC2403 has a
+        # VELO-HEL axis, shown as optical velocities when loaded)
+        import SampleData
+        velocity.setCurrentIndex(1)
+        self.waitUntil(lambda: "VOPT" in Astro.spectralLabel(volume) and scrubber.currentValue() > radio + 1.0)
+        optical = scrubber.currentValue()
+        other = SampleData.downloadSample("NGC2403")
+        workbench().activate(other)
+        self.wait(1.0)
+        logic = slicer.modules.astrovolume.logic()
+        self.assertTrue(logic.IsOpticalVelocityDefinition(other))
+        self.assertEqual(velocity.currentIndex, 1)
+        self.assertIn("VOPT", Astro.spectralLabel(other))
+        self.assertEqual(scrubber.count(), other.GetImageData().GetDimensions()[2])
+        self.assertAlmostEqual(scrubber.currentValue(),
+                               Astro.channelVelocities(other)[scrubber.currentIndex], places=6)
+        velocity.setCurrentIndex(0)
+        self.waitUntil(lambda: abs(scrubber.currentValue()
+                                   - Astro.channelVelocities(other)[scrubber.currentIndex]) < 1e-6)
+        self.assertIn("VRAD", Astro.spectralLabel(other))
+        self.assertFalse(logic.IsOpticalVelocityDefinition(other))
+        self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
+        self.assertAlmostEqual(scrubber.currentValue(),
+                               Astro.channelVelocities(other)[scrubber.currentIndex], places=6)
+        workbench().activate(volume)
+        self.wait(1.0)
+        self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
+        self.assertFalse(logic.IsOpticalVelocityDefinition(other))
+        self.assertEqual(velocity.currentIndex, 1)
+        self.assertIn("VOPT", Astro.spectralLabel(volume))
+        self.assertEqual(scrubber.count(), dims[2])
+        self.assertAlmostEqual(scrubber.currentValue(),
+                               Astro.channelVelocities(volume)[scrubber.currentIndex], places=6)
+        scrubber.setCurrentIndex(5)
+        self.process()
+        self.assertAlmostEqual(scrubber.currentValue(), optical, places=6)
+        # back to radio and one cube, as the rest of the test expects
+        velocity.setCurrentIndex(0)
+        self.waitUntil(lambda: abs(scrubber.currentValue() - radio) < 1e-6)
+        slicer.mrmlScene.RemoveNode(other)
+        self.wait(1.0)
 
         # Inspect > Display: histogram of the data (counts per bin), window of
         # the 2D colours (fields, percentages), noise σ of the 3D colours,
