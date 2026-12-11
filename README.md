@@ -60,11 +60,13 @@ and macOS are on the
 [SlicerAstroApp releases](https://github.com/Punzo/SlicerAstroApp/releases)
 page.
 
-**The 3D Slicer extension (not recommended)**: SlicerAstro can also be added
-to 3D Slicer from its Extensions Manager (category *Astronomy*). The
-extension depends on the release cycle of 3D Slicer and on the extensions
-built for it: use it only if you need SlicerAstro together with other
-3D Slicer extensions.
+**The 3D Slicer extension**: if you already work in 3D Slicer, add
+SlicerAstro from its Extensions Manager (category *Astronomy*). The modules
+and the AstroWorkbench run in the interface of 3D Slicer, together with the
+other extensions. The extension follows the release cycle of 3D Slicer; for
+the complete experience (the whole application in the SlicerAstro theme,
+the Python packages of the sky search included, virtual reality with bare
+hands on Linux), use the application.
 
 See [Installation](docs/user_guide/installation.md).
 
