@@ -102,8 +102,8 @@ Documentation
   3D view and make movies from Python.
 
 The documentation (tutorials, user guide, modules, developer guide) is in
-[`docs/`](docs/index.md); it will be published on Read the Docs, one version per
-release.
+[`docs/`](docs/index.md) and published on Read the Docs:
+<https://slicerastro.readthedocs.io>.
 
 ```bash
 pip install -r docs/requirements.txt

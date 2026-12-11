@@ -1465,7 +1465,7 @@ void qSlicerAstroWelcomeWidget::openSkySearch()
 //-----------------------------------------------------------------------------
 void qSlicerAstroWelcomeWidget::openDocumentation()
 {
-  QDesktopServices::openUrl(QUrl("https://github.com/Punzo/SlicerAstro#readme"));
+  QDesktopServices::openUrl(QUrl("https://slicerastro.readthedocs.io"));
 }
 
 //-----------------------------------------------------------------------------

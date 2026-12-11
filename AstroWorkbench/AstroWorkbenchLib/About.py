@@ -9,7 +9,7 @@ import vtk
 
 import slicer
 
-DOCUMENTATION_URL = "https://punzo.github.io/SlicerAstro/"
+DOCUMENTATION_URL = "https://slicerastro.readthedocs.io"
 ISSUES_URL = "https://github.com/Punzo/SlicerAstro/issues"
 SOURCE_URL = "https://github.com/Punzo/SlicerAstro"
 
