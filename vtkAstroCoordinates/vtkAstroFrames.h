@@ -123,7 +123,8 @@ public:
   /// (ICRS right ascension and declination, degrees): positive when the
   /// observer moves towards the source. mjdUTC and the observatory
   /// position (ITRF, metres) are used only by the topocentric and
-  /// geocentric frames. For the frames reached through another one
+  /// geocentric frames (topocentric: false without a position, or with one
+  /// not defined: e.g. the UNDEFINED values of WCSLIB, or zeros). For the frames reached through another one
   /// (topocentric through geocentric, galactocentric through LSRD) it is
   /// the sum of the two velocities (ConvertFrequency applies the two
   /// Doppler factors, as casacore).

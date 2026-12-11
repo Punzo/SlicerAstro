@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <vtkAstroWCSErrors.h>
 #include <vtkAstroFITSErrors.h>
 #include <atomic>
@@ -731,6 +732,19 @@ std::string ZeroPadNumber(int num)
   return ret;
 }
 
+//----------------------------------------------------------------------------
+// a value that is a number as a whole (e.g. "375578418", not "0.9 m")
+bool IsNumber(const std::string& value)
+{
+  if (value.empty())
+    {
+    return false;
+    }
+  char* end = nullptr;
+  strtod(value.c_str(), &end);
+  return end && *end == '\0' && end != value.c_str();
+}
+
 }// end namespace
 
 //----------------------------------------------------------------------------
@@ -1112,6 +1126,13 @@ bool vtkFITSReader::AllocateHeader()
          }
        const std::string::size_type first = str.find_first_not_of(' ');
        str = first == std::string::npos ? std::string() : str.substr(first, str.find_last_not_of(' ') - first + 1);
+       // strings that read as numbers (e.g. DATASUM = '375578418'): the
+       // writer keeps them as strings
+       if (IsNumber(str))
+         {
+         std::string& stringKeywords = this->HeaderKeyValue["FITSStringKeywords"];
+         stringKeywords += (stringKeywords.empty() ? "" : " ") + strkey;
+         }
        }
      size_t pos = quoted ? std::string::npos : str.find("D+");
      if (pos != std::string::npos)
@@ -1590,6 +1611,7 @@ bool vtkFITSReader::AllocateHeader()
    if (this->HeaderKeyValue.find("SlicerAstro.CDELT3") == this->HeaderKeyValue.end() && n > 2)
      {
      this->HeaderKeyValue["SlicerAstro.CDELT3"] = "1.0";
+     this->HeaderKeyValue["FITSDefault.CDELT3"] = "1.0";
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.CROTA1") == this->HeaderKeyValue.end())
@@ -1616,6 +1638,7 @@ bool vtkFITSReader::AllocateHeader()
    if (this->HeaderKeyValue.find("SlicerAstro.BTYPE") == this->HeaderKeyValue.end())
      {
      this->HeaderKeyValue["SlicerAstro.BTYPE"] = "NONE";
+     this->HeaderKeyValue["FITSAdded.BTYPE"] = "NONE";
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.BUNIT") == this->HeaderKeyValue.end())
@@ -2125,6 +2148,7 @@ bool vtkFITSReader::AllocateHeader()
      {
      vtkFITSHeaderMessageMacro(vtkFITSReader::HeaderInformation, "The fits header is missing the DATE-OBS keyword.");
      this->HeaderKeyValue["SlicerAstro.DATE-OBS"] = "";
+     this->HeaderKeyValue["FITSAdded.DATE-OBS"] = "";
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.EQUINOX") == this->HeaderKeyValue.end())
@@ -2139,6 +2163,7 @@ bool vtkFITSReader::AllocateHeader()
        {
        vtkFITSHeaderMessageMacro(vtkFITSReader::HeaderWarning, "The fits header is missing the EQUINOX and EPOCH keywords. Assuming J2000.");
        this->HeaderKeyValue["SlicerAstro.EQUINOX"] = "2000.";
+       this->HeaderKeyValue["FITSAdded.EQUINOX"] = "2000.";
        }
      }
 
@@ -2146,11 +2171,13 @@ bool vtkFITSReader::AllocateHeader()
      {
      vtkFITSHeaderMessageMacro(vtkFITSReader::HeaderInformation, "The fits header is missing the RADESYS keyword.");
      this->HeaderKeyValue["SlicerAstro.RADESYS"] = "";
+     this->HeaderKeyValue["FITSAdded.RADESYS"] = "";
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.CELLSCAL") == this->HeaderKeyValue.end())
      {
      this->HeaderKeyValue["SlicerAstro.CELLSCAL"] = "";
+     this->HeaderKeyValue["FITSAdded.CELLSCAL"] = "";
      }
    else
      {
@@ -2166,12 +2193,14 @@ bool vtkFITSReader::AllocateHeader()
      else
        {
        this->HeaderKeyValue["SlicerAstro.TELESCOP"] = "";
+       this->HeaderKeyValue["FITSAdded.TELESCOP"] = "";
        }
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.OBJECT") == this->HeaderKeyValue.end())
      {
      this->HeaderKeyValue["SlicerAstro.OBJECT"] = "";
+     this->HeaderKeyValue["FITSAdded.OBJECT"] = "";
      }
 
    // Check pc, cd matrices and cdelt values
@@ -2829,6 +2858,14 @@ bool vtkFITSReader::AllocateWCS()
     return false;
     }
 
+  // A CD matrix in the file: its spectral step is CD3_3 (CDELT3 is ignored;
+  // 1 when the file has no CD3_3, after wcsfix). Written as CDELT3 when the
+  // spectral keywords of the file are written back.
+  if ((this->WCS->altlin & 2) && !(this->WCS->altlin & 1) && this->WCS->naxis > 2 && this->WCS->cd)
+    {
+    this->HeaderKeyValue["FITSMatrix.CD3_3"] = DoubleToString(this->WCS->cd[2 * this->WCS->naxis + 2]);
+    }
+
   // set internally the wcs
   const bool dssHeader = !strcmp(this->HeaderKeyValue["SlicerAstro.DSS"].c_str(), "1");
   if ((this->WCSStatus = wcsset(this->WCS)) && dssHeader &&
@@ -3055,9 +3092,11 @@ bool vtkFITSReader::AllocateWCS()
       }
     if (n > 2)
       {
-      // the spectral step can be tiny in SI units (e.g. 1.E-10 m for 1 Angstrom)
+      // the spectral step can be tiny in SI units (e.g. 1.E-10 m for 1 Angstrom);
+      // 1 is the default of a missing CDELT3 (a step of 1 in the file is valid)
       if (this->WCS->cdelt[2] == 0. ||
-          fabs(this->WCS->cdelt[2] - 1.) < 1.E-9)
+          (fabs(this->WCS->cdelt[2] - 1.) < 1.E-9 &&
+           this->HeaderKeyValue.find("FITSDefault.CDELT3") != this->HeaderKeyValue.end()))
         {
         cDeltNotValid = true;
         }
@@ -3399,6 +3438,52 @@ bool vtkFITSReader::AllocateWCS()
     if (this->HeaderKeyValue.find("SlicerAstro.CD3_3") != this->HeaderKeyValue.end())
       {
       this->HeaderKeyValue.erase("SlicerAstro.CD3_3");
+      }
+    }
+
+  // The linear transformation in the attributes is CDELTi (the pixel steps
+  // used by the modules) and PCi_j. WCSLIB uses the matrix
+  // M_ij = cdelt_i * pc_ij (after wcsset: CDi_j in pc, cdelt = 1, for a CD
+  // matrix); PCi_j = M_ij / CDELTi, so that the attributes (written in the
+  // saved files) give the coordinates of WCSLIB.
+  if (n > 1)
+    {
+    const int naxis = this->WCS->naxis;
+    const int axes = std::min(n, naxis);
+    const bool cdForm = (this->WCS->altlin & 2) && !(this->WCS->altlin & 1);
+    for (int i = 0; i < axes; i++)
+      {
+      const std::string cdeltKey = "SlicerAstro.CDELT" + IntToString(i + 1);
+      double step = this->WCS->cdelt[i];
+      // the celestial steps of a CD matrix (with its rotation) and the steps
+      // of a CD matrix in WCSLIB (cdelt = 1) are those of the attributes
+      if (cdForm || (cdMatrixFound && i < 2))
+        {
+        std::map<std::string, std::string>::const_iterator cdelt = this->HeaderKeyValue.find(cdeltKey);
+        step = cdelt != this->HeaderKeyValue.end() ? StringToDouble(cdelt->second.c_str()) : 0.;
+        }
+      const double diagonal = this->WCS->cdelt[i] * this->WCS->pc[i * naxis + i];
+      if (step == 0. || !std::isfinite(step))
+        {
+        step = diagonal != 0. ? diagonal : 1.;
+        }
+      this->HeaderKeyValue[cdeltKey] = DoubleToString(step);
+      for (int j = 0; j < axes; j++)
+        {
+        const double m = this->WCS->cdelt[i] * this->WCS->pc[i * naxis + j];
+        this->HeaderKeyValue["SlicerAstro.PC" + IntToString(i + 1) + "_" + IntToString(j + 1)] =
+          DoubleToString(m / step);
+        }
+      }
+    }
+
+  // projection parameters (e.g. NCP is SIN with PV2_1 and PV2_2 after wcsfix)
+  for (int k = 0; k < this->WCS->npv; k++)
+    {
+    const struct pvcard& pv = this->WCS->pv[k];
+    if (pv.i >= 1 && pv.i <= n)
+      {
+      this->HeaderKeyValue["SlicerAstro.PV" + IntToString(pv.i) + "_" + IntToString(pv.m)] = DoubleToString(pv.value);
       }
     }
 

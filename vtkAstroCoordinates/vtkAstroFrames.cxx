@@ -502,8 +502,17 @@ bool FrameSteps(int frame, double ra, double dec, double mjdUTC, const double ob
         {
         return true;
         }
-      // rotation of the Earth at the observatory (ITRF -> CIRS -> GCRS)
+      // rotation of the Earth at the observatory (ITRF -> CIRS -> GCRS). No
+      // position: none given, or not defined (e.g. the UNDEFINED values of
+      // WCSLIB without OBSGEO in the header, or zeros): within 1e8 m of the
+      // centre of the Earth, not at it
       if (!observatory)
+        {
+        return false;
+        }
+      const double radius = std::sqrt(observatory[0] * observatory[0] + observatory[1] * observatory[1] +
+                                      observatory[2] * observatory[2]);
+      if (!std::isfinite(radius) || radius < 1.e5 || radius > 1.e8)
         {
         return false;
         }

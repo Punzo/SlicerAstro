@@ -197,4 +197,13 @@ class AstroFramesTestTest(ScriptedLoadableModuleTest):
         # geocentric/topocentric frames need the time and the observatory
         result = vtk.reference(0.)
         self.assertFalse(F.ConvertFrequency(1.42e9, F.Topocentric, F.Barycentric, 10., 10., 0., (0., 0., 0.), result))
+        # with the time but no observatory: the UNDEFINED values of WCSLIB
+        # (no OBSGEO in the header) or zeros are not a position
+        for observatory in ((987654321.0e99,) * 3, (0., 0., 0.), (float("nan"),) * 3):
+            self.assertFalse(F.ConvertFrequency(1.42e9, F.Topocentric, F.Barycentric, 10., 10., SPECTRAL_MJD,
+                                                observatory, result), observatory)
+        # geocentric needs only the time
+        self.assertTrue(F.ConvertFrequency(1.42e9, F.Geocentric, F.Barycentric, 10., 10., SPECTRAL_MJD,
+                                           (987654321.0e99,) * 3, result))
+        self.assertTrue(math.isfinite(float(result)))
         self.delayDisplay("Test passed")

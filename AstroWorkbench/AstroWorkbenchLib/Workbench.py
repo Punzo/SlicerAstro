@@ -778,7 +778,9 @@ class StatusBar(qt.QFrame):
         data = theme().color("data").name()
         self.labels["ra"].text = f"{self.subtle(result['longitudeName'])} {result['ra']}"
         self.labels["dec"].text = f"{self.subtle(result['latitudeName'])} {result['dec']}"
-        self.labels["velocity"].text = f"{self.subtle('v')} {result['velocity']}" if result["velocity"] else ""
+        # the symbol of the spectral axis shown: v, \u03BD (frequency), \u03BB (wavelength)
+        symbol = {"frequency": "\u03BD", "wavelength": "\u03BB"}.get(Astro.spectralQuantity(volume), "v")
+        self.labels["velocity"].text = f"{self.subtle(symbol)} {result['velocity']}" if result["velocity"] else ""
         unit = Astro.displayUnit(result["unit"])
         self.labels["value"].text = f"<span style='color:{data}'>{result['value']:.4g} {unit}</span>"
 

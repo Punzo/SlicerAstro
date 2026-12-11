@@ -21,6 +21,9 @@
 #include <array>
 #include <vtkAstroFITSErrors.h>
 #include <map>
+#include <set>
+#include <cctype>
+#include <cstring>
 #include <cstdlib>
 #include <zlib.h>
 #include <stdio.h>
@@ -107,6 +110,45 @@ template <typename T> std::string NumberToString(T V)
 std::string IntToString(int Value)
 {
     return NumberToString<int>(Value);
+}
+
+//----------------------------------------------------------------------------
+// a value that is a number as a whole (e.g. "375578418", not "0.9 m")
+bool IsNumber(const std::string& value)
+{
+  if (value.empty())
+    {
+    return false;
+    }
+  char* end = nullptr;
+  strtod(value.c_str(), &end);
+  return end && *end == '\0' && end != value.c_str();
+}
+
+//----------------------------------------------------------------------------
+// an integer literal (e.g. NITERS = 1334907)
+bool IsInteger(const std::string& value)
+{
+  std::string::size_type start = (!value.empty() && (value[0] == '-' || value[0] == '+')) ? 1 : 0;
+  return value.size() > start && value.size() < 19 &&
+         value.find_first_not_of("0123456789", start) == std::string::npos;
+}
+
+//----------------------------------------------------------------------------
+// floating point keywords (written as such also when their value is an integer)
+bool IsFloatingPointKeyword(const std::string& key)
+{
+  static const char* prefixes[] = { "CRVAL", "CDELT", "CRPIX", "CROTA", "PC", "CD", "PV", "RESTF", "RESTW",
+                                    "EQUINOX", "EPOCH", "LONPOLE", "LATPOLE", "MJD", "BMAJ", "BMIN", "BPA",
+                                    "DATAMIN", "DATAMAX", "OBSGEO", "VELOSYS", "ZSOURCE", "OBSFREQ", "DRVAL" };
+  for (const char* prefix : prefixes)
+    {
+    if (!key.compare(0, strlen(prefix), prefix))
+      {
+      return true;
+      }
+    }
+  return false;
 }
 }// end namespace
 
@@ -225,6 +267,21 @@ void vtkFITSWriter::WriteData()
   // write the header.
   fits_write_comment(fptr, "processed by SlicerAstro (https://github.com/Punzo/SlicerAstro)", &WriteStatus);
 
+  // the quoted values of the file that read as numbers (strings)
+  std::set<std::string> stringKeywords;
+  if (const char* stringKeywordList = this->GetAttribute("FITSStringKeywords"))
+    {
+    std::istringstream list(stringKeywordList);
+    std::string key;
+    while (list >> key)
+      {
+      stringKeywords.insert(key);
+      }
+    }
+  // the linear transformation is written as PCi_j and CDELTi (CROTAi are
+  // not allowed with PCi_j)
+  const bool pcMatrix = this->GetAttribute("SlicerAstro.PC1_1") != nullptr;
+
   // fits_write_key
   AttributeMapType::iterator ait;
   for (ait = this->Attributes->begin(); ait != this->Attributes->end(); ++ait)
@@ -247,7 +304,28 @@ void vtkFITSWriter::WriteData()
         (!tmp.compare("BITPIX")) ||
         (!tmp.compare("BSCALE")) ||
         (!tmp.compare("BZERO")) ||
-        (!tmp.compare("BLANK")))
+        (!tmp.compare("BLANK")) ||
+        // the structure of the original HDU (e.g. an extension) and its
+        // checksums: not those of the written file
+        (!tmp.compare("XTENSION")) ||
+        (!tmp.compare("EXTEND")) ||
+        (!tmp.compare("PCOUNT")) ||
+        (!tmp.compare("GCOUNT")) ||
+        (!tmp.compare("INHERIT")) ||
+        (!tmp.compare("CHECKSUM")) ||
+        (!tmp.compare("DATASUM")) ||
+        // SlicerAstro flag of the DSS plate solutions (found again from
+        // their keywords when the file is read)
+        (!tmp.compare("DSS")) ||
+        (pcMatrix && !tmp.compare(0, 5, "CROTA")) ||
+        // the CD matrix is written as PCi_j and CDELTi
+        (pcMatrix && tmp.size() > 2 && !tmp.compare(0, 2, "CD") && isdigit(tmp[2])))
+      {
+      continue;
+      }
+    // defaults of the reader (e.g. EQUINOX assumed J2000): not in the file
+    const char* added = this->GetAttribute("FITSAdded." + tmp);
+    if (added && ait->second == added)
       {
       continue;
       }
@@ -276,24 +354,37 @@ void vtkFITSWriter::WriteData()
       continue;
       }
 
-    std::string ts = ((ait->second).substr(0,1));
+    const std::string& value = ait->second;
     if (!tmp.compare(0,5,"NAXIS"))
       {
-      int ti = StringToInt((ait->second).c_str());;
+      int ti = StringToInt(value.c_str());
       fits_update_key(fptr, TINT, tmp.c_str(), &ti, "", &WriteStatus);
       }
-    else if (!(std::string::npos != ts.find_first_of("-1234567890"))
+    else if (!IsNumber(value) || stringKeywords.count(tmp)
                || (!tmp.compare(0,4,"DATE")) || (!tmp.compare(0,8, "CELLSCAL"))
                || (!tmp.compare(0,8,"DATATYPE"))
                || (!tmp.compare(0,6,"SEGNAM")) || (!tmp.compare(0,6,"SEGCOL"))
                || (!tmp.compare(0,6,"SEGTRM")))
       {
-      fits_update_key(fptr, TSTRING, tmp.c_str(), (char *) (ait->second).c_str(), "", &WriteStatus);
+      if ((value == "T" || value == "F") && !stringKeywords.count(tmp))
+        {
+        // logical values (unquoted T or F)
+        int logical = value == "T" ? 1 : 0;
+        fits_update_key(fptr, TLOGICAL, tmp.c_str(), &logical, "", &WriteStatus);
+        }
+      else
+        {
+        fits_update_key(fptr, TSTRING, tmp.c_str(), (char *) value.c_str(), "", &WriteStatus);
+        }
+      }
+    else if (IsInteger(value) && !IsFloatingPointKeyword(tmp))
+      {
+      LONGLONG integer = strtoll(value.c_str(), nullptr, 10);
+      fits_update_key(fptr, TLONGLONG, tmp.c_str(), &integer, "", &WriteStatus);
       }
     else
       {
-      double td;
-      td = StringToDouble((ait->second).c_str());
+      double td = StringToDouble(value.c_str());
       fits_update_key(fptr, TDOUBLE, tmp.c_str(), &td, "", &WriteStatus);
       }
     }

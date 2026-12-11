@@ -118,6 +118,20 @@ void RestoreSpectralAxisKeywordsImpl(vtkMRMLNode* node, vtkFITSWriter* writer)
     // the writer skips the UNDEFINED keywords (not in the file)
     writer->SetAttribute("SlicerAstro." + key, original ? original : "UNDEFINED");
     }
+  // a CD matrix (e.g. the MUSE cubes: CD3_3 without CDELT3) is written as
+  // PCi_j and CDELTi (the matrix of the other axes): the spectral step of the
+  // file (CD3_3, CDELT3 is ignored with a CD matrix) is CDELT3, with PC3_3 = 1
+  const char* cd33 = node->GetAttribute((std::string(OriginalKeywordPrefix) + "CD3_3").c_str());
+  if (!cd33)
+    {
+    cd33 = node->GetAttribute("FITSMatrix.CD3_3");
+    }
+  if (cd33 && node->GetAttribute("SlicerAstro.PC1_1"))
+    {
+    writer->SetAttribute("SlicerAstro.CDELT3", cd33);
+    writer->SetAttribute("SlicerAstro.PC3_3", "1.0");
+    writer->SetAttribute("SlicerAstro.CD3_3", "UNDEFINED");
+    }
 }
 
 //----------------------------------------------------------------------------

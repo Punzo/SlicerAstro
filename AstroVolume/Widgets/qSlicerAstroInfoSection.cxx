@@ -856,7 +856,12 @@ void qSlicerAstroInfoSection::updateFromVolume()
       vtkMRMLAstroVolumeDisplayNode* display = volume->GetAstroVolumeDisplayNode();
       const QString fileType = display ? QString::fromStdString(display->GetFileSpectralType()) : QString();
       const QString ctype = fileType.isEmpty() ? Attribute(volume, "CTYPE3") : fileType;
-      const QString specsys = Attribute(volume, "SPECSYS");
+      // (the frame of the WCS: also from the axis type, e.g. VELO-LSR)
+      QString specsys = Attribute(volume, "SPECSYS");
+      if (specsys.isEmpty() && display && display->GetWCSStruct())
+        {
+        specsys = QString::fromLatin1(display->GetWCSStruct()->specsys).trimmed();
+        }
       QStringList parts;
       if (!ctype.isEmpty())
         {

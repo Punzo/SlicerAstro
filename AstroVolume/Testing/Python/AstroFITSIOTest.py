@@ -1,5 +1,6 @@
 import glob
 import gzip
+import math
 import os
 import shutil
 import stat
@@ -195,7 +196,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
                      self.test_WavelengthsWithoutLine, self.test_DisplayOptions,
-                     self.test_Compression, self.test_RoundTrip,
+                     self.test_Compression, self.test_RoundTrip, self.test_RoundTripHeaders,
                      self.test_Memory, self.test_LargeCube):
             self.setUp()
             test()
@@ -618,6 +619,20 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(read.GetDisplaySpectralAxis(), D.SpectralAxisRadioVelocity)
         self.assertEqual(read.GetDisplaySkyFrame(), D.AsInFile)
         self.assertTrue(read.GetDisplaySexagesimal())
+        # the date but no observatory (e.g. a VLA cube with DATE-OBS, no
+        # OBSGEO): geocentric yes, topocentric not possible, with why (not NaN)
+        path = os.path.join(self.directory, "display_noobsgeo.fits")
+        writeFITS(path, data, -32, celestialWCS() + radioVelocityWCS() + [("DATE-OBS", "1999-01-02T12:51:38.7")] +
+                  beamCards())
+        dated = self.load(path)
+        datedDisplay = dated.GetAstroVolumeDisplayNode()
+        self.assertEqual(datedDisplay.GetSpectralFrameUnavailableReason(F.Geocentric), "")
+        self.assertNotEqual(datedDisplay.GetSpectralFrameUnavailableReason(F.Topocentric), "")
+        L.SetDisplaySpectralFrame(dated, F.Topocentric)
+        self.assertAlmostEqual(self.displayWorld(dated, (2, 2, 0))[2], 1000.0, delta=1.e-6)
+        L.SetDisplaySpectralFrame(dated, F.Geocentric)
+        self.assertTrue(math.isfinite(self.displayWorld(dated, (2, 2, 0))[2]))
+        self.assertNotAlmostEqual(self.displayWorld(dated, (2, 2, 0))[2], 1000.0, delta=1.0)
         # no SPECSYS: shown in the frame of the file, with why
         path = os.path.join(self.directory, "display_nospecsys.fits")
         writeFITS(path, data, -32, celestialWCS() + radioVelocityWCS()[:-1] + beamCards())
@@ -1084,6 +1099,92 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         finally:
             slicer.mrmlScene.Clear(0)
             os.remove(path)
+
+    def test_RoundTripHeaders(self):
+        """Saved and loaded again (e.g. a scene): the same world coordinates for
+        the WCS that the reader converts (NCP, rotated CD matrix, CD matrix of
+        a wavelength cube with a line), and the keywords of the file as they
+        were (strings that read as numbers, integers, logicals; no keywords of
+        the original HDU structure; no defaults of the reader)."""
+        self.delayDisplay("Save and load: WCS and keywords")
+        data = cubeData(shape=(5, 6, 7))
+        cos, sin = math.cos(math.radians(25.0)), math.sin(math.radians(25.0))
+        rotatedCD = [("CD1_1", -0.001 * cos), ("CD1_2", 0.001 * sin), ("CD2_1", 0.001 * sin), ("CD2_2", 0.001 * cos)]
+        cases = {
+            # NCP at declination 30: SIN with PV2_2 = cot(30) (PV needed in the saved file)
+            "ncp": celestialWCS("NCP", crval=(180.0, 30.0)) + radioVelocityWCS(),
+            # rotated CD matrix (no CDELT): CDELT and PC must not be applied twice
+            "rotatedcd": [("CTYPE1", "RA---TAN"), ("CRVAL1", 150.0), ("CRPIX1", 3.0), ("CUNIT1", "deg"),
+                          ("CTYPE2", "DEC--TAN"), ("CRVAL2", 60.0), ("CRPIX2", 3.0), ("CUNIT2", "deg")]
+                         + rotatedCD + radioVelocityWCS() + [("RADESYS", "ICRS")],
+            # CD matrix of a wavelength cube with a line (MUSE): converted to optical velocities
+            "musecd": [("CTYPE1", "RA---TAN"), ("CRVAL1", 180.0), ("CRPIX1", 3.0), ("CUNIT1", "deg"),
+                       ("CD1_1", -5.55555555555556e-05), ("CD1_2", 0.0), ("CD2_1", 0.0),
+                       ("CTYPE2", "DEC--TAN"), ("CRVAL2", -19.0), ("CRPIX2", 3.0), ("CUNIT2", "deg"),
+                       ("CD2_2", 5.55555555555556e-05), ("CTYPE3", "AWAV"), ("CRVAL3", 6560.0),
+                       ("CD3_3", 1.25), ("CRPIX3", 1.0), ("CUNIT3", "Angstrom"), ("CD1_3", 0.0),
+                       ("CD2_3", 0.0), ("CD3_1", 0.0), ("CD3_2", 0.0), ("RESTWAV", 6.564614e-07),
+                       ("SPECSYS", "BARYCENT"), ("RADESYS", "FK5"), ("EQUINOX", 2000.0)],
+        }
+        keywords = [("BUNIT", "10**(-20)*erg/s/cm**2/Angstrom"), ("TELESCOP", "0.9 m"),
+                    ("PROPID", "12345"), ("NITERS", 1334907), ("FLAGGED", True), ("OBJECT", "SYNTHETIC")]
+        dims = (7, 6, 5)
+        corners = [(i, j, k) for i in (0, dims[0] - 1) for j in (0, dims[1] - 1) for k in (0, dims[2] - 1)]
+        for name, wcs in cases.items():
+            for extension in (False, True):
+                label = f"{name}{'_extension' if extension else ''}"
+                path = os.path.join(self.directory, label + ".fits")
+                writeFITS(path, data, -32, wcs + keywords + [("CHECKSUM", "n4oQq3mNn3mNn3mN"),
+                                                             ("DATASUM", "375578418")], extension=extension)
+                original = self.load(path)
+                self.assertIsNotNone(original, label)
+                self.assertEqual(original.GetAstroVolumeDisplayNode().GetWCSStatus(), 0, label)
+                savedPath = os.path.join(self.directory, label + "_saved.fits")
+                self.assertTrue(slicer.util.saveNode(original, savedPath), label)
+                saved = self.load(savedPath)
+                self.assertIsNotNone(saved, label)
+                self.assertVoxels(saved, data, rtol=0.0)
+                self.assertEqual(saved.GetAttribute("SlicerAstro.CTYPE3"),
+                                 original.GetAttribute("SlicerAstro.CTYPE3"), label)
+                for ijk in corners:
+                    before, after = self.world(original, ijk), self.world(saved, ijk)
+                    self.assertLess(separationMilliarcsec(before[:2], after[:2]), 0.01, f"{label} {ijk}")
+                    self.assertAlmostEqual(after[2], before[2], delta=1.e-6 * max(1.0, abs(before[2])),
+                                           msg=f"{label} {ijk}: spectral {before[2]} -> {after[2]}")
+                for key in ("CDELT1", "CDELT2", "CDELT3"):
+                    self.assertAlmostEqual(float(saved.GetAttribute("SlicerAstro." + key)),
+                                           float(original.GetAttribute("SlicerAstro." + key)), places=12,
+                                           msg=f"{label}: {key}")
+                cards = readHeaderCards(savedPath)
+                # strings stay strings, integers and logicals as they were
+                with open(savedPath, "rb") as f:
+                    header = f.read(2880 * 4).decode("ascii", "replace")
+                headerCards = [header[start:start + 80] for start in range(0, len(header), 80)]
+                card = lambda key: next(c for c in headerCards if c[:8].strip() == key)
+                quoted = lambda key: card(key)[10:].split("'")[1].strip()
+                self.assertEqual(quoted("BUNIT"), "10**(-20)*erg/s/cm**2/Angstrom", label)
+                self.assertEqual(cards["TELESCOP"], "0.9 m", label)
+                self.assertEqual(card("PROPID")[10:].split("/")[0].strip(), "'12345   '", label)
+                self.assertEqual(cards["NITERS"], "1334907", label)
+                self.assertEqual(cards["FLAGGED"], "T", label)
+                # structure and checksums of the original HDU; CD with PC; CROTA with PC
+                for key in ("XTENSION", "PCOUNT", "GCOUNT", "CHECKSUM", "DATASUM", "DSS", "CROTA1", "CROTA2",
+                            "CD1_1", "CD2_2", "CD3_3"):
+                    self.assertNotIn(key, cards, f"{label}: {key}")
+                # defaults of the reader: not in the file
+                for key in ("CELLSCAL", "DATE-OBS", "BTYPE"):
+                    self.assertNotIn(key, cards, f"{label}: {key}")
+                if name == "rotatedcd":
+                    self.assertNotIn("EQUINOX", cards, label)
+                    self.assertEqual(cards["RADESYS"], "ICRS", label)
+                if name == "ncp":
+                    self.assertEqual(cards["CTYPE2"], "DEC--SIN", label)
+                    self.assertAlmostEqual(float(cards["PV2_2"]), 1.0 / math.tan(math.radians(30.0)), places=12)
+                if name == "musecd":
+                    self.assertEqual(cards["CTYPE3"], "AWAV", label)
+                    self.assertAlmostEqual(float(cards["CDELT3"]), 1.25, places=12)
+                    self.assertAlmostEqual(float(cards["PC3_3"]), 1.0, places=12)
+        self.delayDisplay("Test passed")
 
     def test_RoundTrip(self):
         """Saved and loaded again (.fits and .fits.gz, float and double): same voxels and header."""

@@ -128,6 +128,11 @@ def channelVelocities(volume):
     return velocities
 
 
+def spectralQuantity(volume):
+    """"velocity", "frequency" or "wavelength": the spectral axis shown."""
+    return _spectralQuantity(volume)
+
+
 def spectralUnit(volume):
     return _SPECTRAL_UNITS.get(_spectralQuantity(volume), ("km/s", 1.0))[0]
 
