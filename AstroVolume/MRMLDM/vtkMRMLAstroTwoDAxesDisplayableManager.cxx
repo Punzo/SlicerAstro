@@ -696,22 +696,21 @@ struct SideSamples
 const double SIDE_SAMPLING_PIXELS = 8.;
 
 //---------------------------------------------------------------------------
-/// World coordinates (WCSLIB, one call for all the samples) of the points of
-/// a side of the view
+/// Display coordinates (the display options of the coordinates: sky frame,
+/// spectral axis and frame; one call for all the samples) of the points of a
+/// side of the view
 template <class DisplayNodeType>
 bool SampleSideWorld(DisplayNodeType* displayNode, vtkGeneralTransform* xyToIJK,
                      bool horizontal, int lengthPixel,
                      std::vector<double>& positions, std::vector<double>& world)
 {
-  struct wcsprm* wcs = displayNode->GetWCSStruct();
-  if (!wcs || lengthPixel <= 0)
+  if (!displayNode->GetDisplayWCSStruct() || lengthPixel <= 0)
     {
     return false;
     }
   const int numberOfSamples = static_cast<int>(lengthPixel / SIDE_SAMPLING_PIXELS) + 2;
   positions.resize(numberOfSamples);
-  std::vector<double> pixel(numberOfSamples * 4, 0.), imgcrd(numberOfSamples * 4, 0.);
-  std::vector<double> phi(numberOfSamples, 0.), theta(numberOfSamples, 0.);
+  std::vector<double> pixel(numberOfSamples * 4, 0.);
   std::vector<int> stat(numberOfSamples, 0);
   world.assign(numberOfSamples * 4, 0.);
   for (int sample = 0; sample < numberOfSamples; sample++)
@@ -728,24 +727,8 @@ bool SampleSideWorld(DisplayNodeType* displayNode, vtkGeneralTransform* xyToIJK,
       }
     pixel[sample * 4 + 3] = 1.;
     }
-  // points outside the domain of the projection have stat != 0 (not an error)
-  const int status = wcsp2s(wcs, numberOfSamples, 4, pixel.data(), imgcrd.data(),
-                            phi.data(), theta.data(), world.data(), stat.data());
-  if (status && status != WCSERR_BAD_PIX)
-    {
-    return false;
-    }
-  for (int sample = 0; sample < numberOfSamples; sample++)
-    {
-    if (stat[sample])
-      {
-      for (int axis = 0; axis < 4; axis++)
-        {
-        world[sample * 4 + axis] = std::numeric_limits<double>::quiet_NaN();
-        }
-      }
-    }
-  return true;
+  // points outside the domain of the projection: NaN (not an error)
+  return displayNode->GetDisplayWorld(numberOfSamples, pixel.data(), world.data(), stat.data());
 }
 
 //---------------------------------------------------------------------------
@@ -916,7 +899,7 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
     }
 
   // longitude (unwrapped across 0/360 degrees) and latitude of a celestial WCS
-  struct wcsprm* wcs = displayNode->GetWCSStruct();
+  struct wcsprm* wcs = displayNode->GetDisplayWCSStruct();
   const bool celestial = wcs && wcs->lng == 0 && wcs->lat == 1;
 
   bool drawn = false;

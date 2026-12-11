@@ -176,6 +176,20 @@ QComboBox QAbstractItemView {
   selection-color: @text@;
   outline: none;
 }
+/* lists of choices with a styled delegate (e.g. the coordinates of Inspect >
+   Info): rows with room, hover and selection as rounded pills, the choices
+   not possible greyed */
+QComboBox[astroRole="options"] QAbstractItemView { padding: 4px; }
+QComboBox[astroRole="options"] QAbstractItemView::item {
+  min-height: 26px;
+  padding: 0px 8px;
+  border: none;
+  border-radius: 6px;
+  color: @text@;
+}
+QComboBox[astroRole="options"] QAbstractItemView::item:hover { background: @hover@; }
+QComboBox[astroRole="options"] QAbstractItemView::item:selected { background: @accent-soft-strong@; color: @text@; }
+QComboBox[astroRole="options"] QAbstractItemView::item:disabled { color: @subtle@; background: transparent; }
 
 /* Check boxes and radio buttons */
 QCheckBox, QRadioButton { spacing: 8px; background: transparent; }

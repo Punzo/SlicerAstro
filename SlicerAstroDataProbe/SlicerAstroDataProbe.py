@@ -428,13 +428,23 @@ def generateViewDescriptionAstro(self, xyz, ras, sliceNode, sliceLogic):
         displayNode = volumeNode.GetDisplayNode()
         if displayNode is not None and displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
           CoordinateSystemName = displayNode.GetSpace()
-          displayNode.GetReferenceSpace(ijkFloat, world)
+          # display coordinates (sky frame, spectral axis and frame of the
+          # display options of the coordinates)
+          displayNode.GetDisplaySpace(ijkFloat, world)
           # the formatter leaves out the fields equal to the previous value
           # (labels of the WCS axes): -1 never equals a field, all are shown
           noPrevious = [-1., -1., -1.]
           output = [0., 0., 0.]
           worldX = displayNode.GetDisplayStringFromValueX(world[0], noPrevious, output, 3)
-          if displayNode.IsLongitudeRightAscension():
+          # display sky frame: vtkAstroFrames ICRS (0), FK5 J2000 (1), FK4 B1950 (2)
+          skyFrame = displayNode.GetDisplaySkyFrame()
+          if displayNode.IsLongitudeRightAscension() and skyFrame == 0:
+            equinoxString = "ICRS"
+          elif displayNode.IsLongitudeRightAscension() and skyFrame == 1:
+            equinoxString = "J2000"
+          elif displayNode.IsLongitudeRightAscension() and skyFrame == 2:
+            equinoxString = "B1950"
+          elif displayNode.IsLongitudeRightAscension():
             equinox = float(volumeNode.GetAttribute("SlicerAstro.EQUINOX") or 2000.)
             if equinox > 1975:
               equinoxString = "J" + str(equinox)[:4]
@@ -447,7 +457,7 @@ def generateViewDescriptionAstro(self, xyz, ras, sliceNode, sliceLogic):
             worldY = displayNode.GetDisplayStringFromValueY(world[1], noPrevious, output, 3)
           if dimensionality > 2:
             worldZ = displayNode.GetDisplayStringFromValueZ(world[2], noPrevious, output, 3)
-            worldZ = displayNode.AddVelocityInfoToDisplayStringZ(worldZ)
+            worldZ = displayNode.AddDisplaySpectralInfoToStringZ(worldZ)
           break
 
     if CoordinateSystemName == "WCS":

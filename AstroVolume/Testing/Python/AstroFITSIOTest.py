@@ -162,6 +162,16 @@ def cubeData(shape=(4, 5, 6), dtype=np.float32):
     return (np.arange(np.prod(shape)).reshape(shape) * 0.25 - 3.0).astype(dtype)
 
 
+def separationMilliarcsec(a, b):
+    """Angular distance (mas) of two (longitude, latitude) positions in degrees."""
+    import math
+    la, ba, lb, bb = map(math.radians, (a[0], a[1], b[0], b[1]))
+    x = math.cos(bb) * math.sin(lb - la)
+    y = math.cos(ba) * math.sin(bb) - math.sin(ba) * math.cos(bb) * math.cos(lb - la)
+    z = math.sin(ba) * math.sin(bb) + math.cos(ba) * math.cos(bb) * math.cos(lb - la)
+    return math.degrees(math.atan2(math.hypot(x, y), z)) * 3.6e6
+
+
 def voxelArray(volumeNode):
     from vtk.util.numpy_support import vtk_to_numpy
     imageData = volumeNode.GetImageData()
@@ -184,7 +194,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                      self.test_CelestialFrames, self.test_SpectralAxes, self.test_HeaderDialects,
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
-                     self.test_WavelengthsWithoutLine,
+                     self.test_WavelengthsWithoutLine, self.test_DisplayOptions,
                      self.test_Compression, self.test_RoundTrip,
                      self.test_Memory, self.test_LargeCube):
             self.setUp()
@@ -219,6 +229,12 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         for axis in range(len(expected)):
             self.assertAlmostEqual(world[axis], expected[axis], places=places[axis],
                                    msg=f"{node.GetName()}: axis {axis} at {ijk}: {world} != {expected}")
+
+    def displayWorld(self, node, ijk):
+        """World coordinates shown (display options of Inspect > Info)."""
+        world = [0.0, 0.0, 0.0]
+        self.assertTrue(node.GetAstroVolumeDisplayNode().GetDisplaySpace([float(v) for v in ijk], world))
+        return world
 
     def assertRoundTripWCS(self, node):
         """Pixel -> world -> pixel at the corners."""
@@ -416,7 +432,11 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         section = slicer.qSlicerAstroInfoSection()
         section.setVolumeNode(node)
         self.assertFalse(slicer.util.findChild(section, "InfoLine").parentWidget().isHidden())
-        self.assertTrue(slicer.util.findChild(section, "InfoVelocity").isHidden())
+        # no velocities without the line: only the axis of the file or frequencies
+        D = slicer.vtkMRMLAstroVolumeDisplayNode
+        self.assertNotEqual(displayNode.GetSpectralAxisUnavailableReason(D.SpectralAxisRadioVelocity), "")
+        self.assertNotEqual(displayNode.GetSpectralAxisUnavailableReason(D.SpectralAxisOpticalVelocity), "")
+        self.assertEqual(displayNode.GetSpectralAxisUnavailableReason(D.SpectralAxisFrequency), "")
         lambda0 = 6564.61e-10
         self.assertAlmostEqual(section.selectedLineWavelength(), lambda0, delta=1.e-16)
         self.assertTrue(section.applyLine())
@@ -451,6 +471,179 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
             self.assertLess(abs(self.world(airNode, (2, 2, k))[2]), 2.e6)
         # a cube already in velocities is not changed
         self.assertFalse(slicer.vtkSlicerAstroVolumeLogic.SetRestWavelength(reloaded, lambda0))
+        self.delayDisplay("Test passed")
+
+    def test_DisplayOptions(self):
+        """Display options of the coordinates of each volume (Inspect > Info,
+        by default as in the file): sky frame, format, spectral axis and
+        spectral frame, against astropy (the values of AstroFramesTest); the
+        data keep their WCS unless a radio or optical velocity is chosen; the
+        options are saved with the scene; rest frequency."""
+        self.delayDisplay("Display options of the coordinates")
+        L = slicer.vtkSlicerAstroVolumeLogic
+        D = slicer.vtkMRMLAstroVolumeDisplayNode
+        from vtkAstroCoordinatesPython import vtkAstroFrames as F
+        c = SPEED_OF_LIGHT
+        f0 = HI_REST_FREQUENCY
+        data = cubeData()
+        # sky frames: FK5 (150, 60) at the reference pixel (astropy 8.0.2)
+        path = os.path.join(self.directory, "display_fk5.fits")
+        writeFITS(path, data, -32, celestialWCS(crval=(150.0, 60.0)) + radioVelocityWCS() + beamCards())
+        cube = self.load(path)
+        displayNode = cube.GetAstroVolumeDisplayNode()
+        self.assertEqual(displayNode.GetLongitudeName(), "RA")
+        expected = {
+            F.ICRS: ((149.9999997414, 60.000004953), "RA", "Dec"),
+            F.FK5: ((150.0, 60.0), "RA", "Dec"),
+            # FK4 B1950 (epoch B1950: no MJD-OBS): E-terms of aberration included
+            F.FK4: ((149.1139436348, 60.2399584397), "RA", "Dec"),
+            F.Galactic: ((152.3300468025, 46.1441254153), "l", "b"),
+            F.Supergalactic: ((47.7298525587, -5.6464840258), "SGL", "SGB"),
+            F.Ecliptic: ((127.0370102814, 44.0366752362), "\u03BB", "\u03B2"),
+        }
+        for frame, (position, longitudeName, latitudeName) in expected.items():
+            L.SetDisplaySkyFrame(cube, frame)
+            self.assertEqual(displayNode.GetSkyFrameUnavailableReason(frame), "")
+            world = self.displayWorld(cube, (2, 2, 0))
+            error = separationMilliarcsec(world[:2], position)
+            # FK4: astropy and ERFA differ by a few mas (as AstroFramesTest)
+            tolerance = 10.0 if frame == F.FK4 else 1.0
+            self.assertLess(error, tolerance,
+                            f"{F.GetCelestialFrameName(frame)}: {world} != {position}: {error:.3f} mas")
+            self.assertAlmostEqual(world[2], 1000.0, places=6)
+            self.assertEqual(displayNode.GetLongitudeName(), longitudeName)
+            self.assertEqual(displayNode.GetLatitudeName(), latitudeName)
+            # the data keep their WCS (the modules use it)
+            self.assertWorld(cube, (2, 2, 0), (150.0, 60.0, 1000.0))
+        # away from the reference pixel too: back to the pixel of the data
+        L.SetDisplaySkyFrame(cube, F.Galactic)
+        for ijk in ((0, 0, 0), (5, 4, 3)):
+            galactic = self.displayWorld(cube, ijk)
+            fk5 = self.world(cube, ijk)
+            back = [0.0, 0.0]
+            self.assertTrue(F.ConvertCelestial(galactic[0], galactic[1], F.Galactic, 0., F.FK5, 2000., 0., back))
+            self.assertLess(separationMilliarcsec(back, fk5[:2]), 1.0)
+
+        # format: sexagesimal or decimal degrees
+        values = [0.0, 0.0, 0.0]
+        L.SetDisplaySkyFrame(cube, D.AsInFile)
+        self.assertTrue(L.IsRightAscensionSexagesimal(cube))
+        self.assertIn("h", displayNode.GetDisplayStringFromValueX(150.0, values, values, 0))
+        L.SetDisplaySexagesimal(cube, False)
+        self.assertFalse(L.IsRightAscensionSexagesimal(cube))
+        text = displayNode.GetDisplayStringFromValueX(150.25, values, values, 2)
+        self.assertIn("150.25", text)
+        self.assertNotIn("h", text)
+        self.assertIn("60.5", displayNode.GetDisplayStringFromValueY(60.5, values, values, 2))
+        L.SetDisplaySexagesimal(cube, True)
+
+        # spectral axis of a velocity cube (VRAD): frequencies
+        self.assertEqual(displayNode.GetFileSpectralType(), "VRAD")
+        self.assertTrue(displayNode.GetDisplaySpectralType().startswith("VRAD"))
+        L.SetDisplaySpectralAxis(cube, D.SpectralAxisFrequency)
+        self.assertTrue(displayNode.GetDisplaySpectralType().startswith("FREQ"))
+        self.assertEqual(displayNode.GetDisplaySpectralQuantity(), "frequency")
+        for k in range(data.shape[0]):
+            velocity = 1000.0 + 5000.0 * k
+            self.assertAlmostEqual(self.displayWorld(cube, (2, 2, k))[2], f0 * (1.0 - velocity / c), delta=1.e-3)
+            self.assertAlmostEqual(self.world(cube, (2, 2, k))[2], velocity, places=6)
+        self.assertFalse(L.IsOpticalVelocityDefinition(cube))
+        # optical velocities: also the definition of the data (modules)
+        L.SetDisplaySpectralAxis(cube, D.SpectralAxisOpticalVelocity)
+        self.assertTrue(L.IsOpticalVelocityDefinition(cube))
+        optical = c * (1.0 / (1.0 - 1000.0 / c) - 1.0)
+        self.assertAlmostEqual(self.displayWorld(cube, (2, 2, 0))[2], optical, delta=1.e-6)
+        self.assertAlmostEqual(self.world(cube, (2, 2, 0))[2], optical, delta=1.e-6)
+        # as in the file: radio velocities again (the definition of the reader)
+        L.SetDisplaySpectralAxis(cube, D.SpectralAxisAsInFile)
+        self.assertFalse(L.IsOpticalVelocityDefinition(cube))
+        self.assertAlmostEqual(self.displayWorld(cube, (2, 2, 0))[2], 1000.0, delta=1.e-6)
+        self.assertFalse(L.CanSetRestFrequency(cube))
+
+        # a frequency cube (barycentric) with the date and the position of
+        # the observation (astropy 8.0.2)
+        ra, dec = 10.68458, 41.26917
+        truth = {"TOPOCENT": 1420000000.0, "GEOCENTR": 1419999221.344327, "BARYCENT": 1419902890.8567622,
+                 "LSRK": 1419882061.2926528, "LSRD": 1419890378.9341106}
+        spectral = [("CTYPE3", "FREQ"), ("CRVAL3", truth["BARYCENT"]), ("CDELT3", -2.0e5), ("CRPIX3", 1.0),
+                    ("CUNIT3", "Hz"), ("RESTFRQ", f0), ("SPECSYS", "BARYCENT"), ("MJD-OBS", 59380.5),
+                    ("OBSGEO-X", -1601185.4), ("OBSGEO-Y", -5041977.5), ("OBSGEO-Z", 3554875.9)]
+        path = os.path.join(self.directory, "display_freq.fits")
+        writeFITS(path, data, -32, celestialWCS(crval=(ra, dec)) + spectral + beamCards())
+        frequencies = self.load(path)
+        frequencyDisplay = frequencies.GetAstroVolumeDisplayNode()
+        # as in the file: frequencies (the data: radio velocities)
+        self.assertEqual(frequencyDisplay.GetFileSpectralType(), "FREQ")
+        self.assertEqual(frequencyDisplay.GetDisplaySpectralQuantity(), "frequency")
+        self.assertAlmostEqual(self.displayWorld(frequencies, (2, 2, 0))[2], truth["BARYCENT"], delta=1.e-3)
+        self.assertAlmostEqual(self.world(frequencies, (2, 2, 0))[2], c * (1.0 - truth["BARYCENT"] / f0),
+                               delta=1.e-3)
+        names = {"TOPOCENT": F.Topocentric, "GEOCENTR": F.Geocentric, "BARYCENT": F.Barycentric,
+                 "LSRK": F.LSRK, "LSRD": F.LSRD}
+        for name, frame in names.items():
+            L.SetDisplaySpectralFrame(frequencies, frame)
+            self.assertEqual(frequencyDisplay.GetSpectralFrameUnavailableReason(frame), "", name)
+            self.assertEqual(frequencyDisplay.GetDisplaySpectralFrameName(), F.GetSpectralFrameName(frame))
+            frequency = self.displayWorld(frequencies, (2, 2, 0))[2]
+            # 0.1 m/s
+            self.assertLess(abs(frequency - truth[name]) / truth[name] * c, 0.1, f"{name}: {frequency}")
+            # the data keep their frame
+            self.assertAlmostEqual(self.world(frequencies, (2, 2, 0))[2], c * (1.0 - truth["BARYCENT"] / f0),
+                                   delta=1.e-3)
+        # LSRK radio velocities
+        L.SetDisplaySpectralFrame(frequencies, F.LSRK)
+        L.SetDisplaySpectralAxis(frequencies, D.SpectralAxisRadioVelocity)
+        self.assertAlmostEqual(self.displayWorld(frequencies, (2, 2, 0))[2], c * (1.0 - truth["LSRK"] / f0),
+                               delta=0.1)
+        self.assertIn("LSRK", frequencyDisplay.AddDisplaySpectralInfoToStringZ("1 km/s"))
+        # of each volume: the velocity cube keeps its own coordinates
+        self.assertEqual(displayNode.GetDisplaySpectralFrame(), D.AsInFile)
+        self.assertEqual(displayNode.GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
+        self.assertAlmostEqual(self.displayWorld(cube, (2, 2, 0))[2], 1000.0, delta=1.e-6)
+        # saved with the scene
+        sceneDisplay = slicer.vtkMRMLAstroVolumeDisplayNode()
+        sceneDisplay.Copy(frequencyDisplay)
+        self.assertEqual(sceneDisplay.GetDisplaySpectralFrame(), F.LSRK)
+        path = os.path.join(self.directory, "display_options.mrml")
+        sceneCopy = slicer.vtkMRMLScene()
+        sceneCopy.RegisterNodeClass(slicer.vtkMRMLAstroVolumeDisplayNode())
+        sceneCopy.SetURL(path)
+        sceneCopy.AddNode(sceneDisplay)
+        self.assertTrue(sceneCopy.Commit())
+        sceneCopy.Clear(1)
+        sceneCopy.SetURL(path)
+        self.assertTrue(sceneCopy.Connect())
+        read = sceneCopy.GetFirstNodeByClass("vtkMRMLAstroVolumeDisplayNode")
+        self.assertEqual(read.GetDisplaySpectralFrame(), F.LSRK)
+        self.assertEqual(read.GetDisplaySpectralAxis(), D.SpectralAxisRadioVelocity)
+        self.assertEqual(read.GetDisplaySkyFrame(), D.AsInFile)
+        self.assertTrue(read.GetDisplaySexagesimal())
+        # no SPECSYS: shown in the frame of the file, with why
+        path = os.path.join(self.directory, "display_nospecsys.fits")
+        writeFITS(path, data, -32, celestialWCS() + radioVelocityWCS()[:-1] + beamCards())
+        noFrame = self.load(path)
+        noFrameDisplay = noFrame.GetAstroVolumeDisplayNode()
+        self.assertNotEqual(noFrameDisplay.GetSpectralFrameUnavailableReason(F.LSRK), "")
+        L.SetDisplaySpectralFrame(noFrame, F.LSRK)
+        self.assertAlmostEqual(self.displayWorld(noFrame, (2, 2, 0))[2], 1000.0, delta=1.e-6)
+        L.SetDisplaySpectralFrame(frequencies, D.AsInFile)
+        L.SetDisplaySpectralAxis(frequencies, D.SpectralAxisAsInFile)
+        self.assertAlmostEqual(self.displayWorld(frequencies, (2, 2, 0))[2], truth["BARYCENT"], delta=1.e-3)
+
+        # rest frequency (frequency axes only): CO (1-0) instead of HI
+        self.assertTrue(L.CanSetRestFrequency(frequencies))
+        self.assertAlmostEqual(L.GetRestFrequency(frequencies), f0, delta=1.e-3)
+        names = [L.GetRadioLineName(index) for index in range(L.GetNumberOfRadioLines())]
+        co = L.GetRadioLineFrequency(names.index(next(name for name in names if name.startswith("CO"))))
+        self.assertAlmostEqual(co, 115.2712018e9, delta=1.)
+        self.assertTrue(L.SetRestFrequency(frequencies, co))
+        self.assertAlmostEqual(L.GetRestFrequency(frequencies), co, delta=1.e-3)
+        self.assertAlmostEqual(float(frequencies.GetAttribute("SlicerAstro.RESTFREQ")), co, delta=1.e-3)
+        for k in range(data.shape[0]):
+            frequency = truth["BARYCENT"] - 2.0e5 * k
+            self.assertAlmostEqual(self.world(frequencies, (2, 2, k))[2], c * (1.0 - frequency / co), delta=1.e-3)
+            self.assertAlmostEqual(self.displayWorld(frequencies, (2, 2, k))[2], frequency, delta=1.e-3)
+        self.assertFalse(L.SetRestFrequency(frequencies, 0.0))
         self.delayDisplay("Test passed")
 
     def test_HeaderDialects(self):

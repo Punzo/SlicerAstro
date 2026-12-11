@@ -609,8 +609,8 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         """Info section (reusable widget of the AstroVolume panel and the
         Workbench) and its logic: facts, beam (GetBeam, SetBeam: estimate,
         edit, apply; the header precision is kept when the beam is not
-        changed), coordinate conventions (right ascension, velocity
-        definition), channel width, FITS keywords with a filter."""
+        changed), coordinates of the volume (sky frame, format, spectral axis
+        and frame), channel width, FITS keywords with a filter."""
         logic = slicer.vtkSlicerAstroVolumeLogic
         data = self.correlatedNoise((3, 160, 160), 8.0, 5.0, 30.0, seed=11)
         volume = self.loadCube("info_section", data)
@@ -657,17 +657,61 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(section.applyBeam())
         self.assertEqual(volume.GetAttribute("SlicerAstro.BMAJ"), precise)
 
-        # coordinate conventions
-        raFormat = slicer.util.findChild(section, "InfoRightAscension")
-        raFormat.setCurrentIndex(1)
+        # coordinates of this volume (by default as in the file): one item
+        # per frame or axis, the one of the file selected (file icon)
+        from vtkAstroCoordinatesPython import vtkAstroFrames as F
+        D = slicer.vtkMRMLAstroVolumeDisplayNode
+        displayNode = volume.GetAstroVolumeDisplayNode()
+        skyFrame = slicer.util.findChild(section, "InfoSkyFrame")
+        self.assertEqual(skyFrame.currentText, "FK5 (J2000)")
+        texts = [skyFrame.itemText(index) for index in range(skyFrame.count)]
+        self.assertIn("FK4 (B1950)", texts)
+        self.assertTrue(skyFrame.view().isRowHidden(0))
+        preview = lambda name: slicer.util.findChild(section, "InfoPreview" + name).text
+        self.assertEqual(preview("LongitudeName"), "RA")
+        self.assertIn("h", preview("Longitude"))
+        skyFrame.setCurrentIndex(skyFrame.findData(F.Galactic))
+        self.assertEqual(displayNode.GetDisplaySkyFrame(), F.Galactic)
+        self.assertEqual(displayNode.GetLongitudeName(), "l")
+        self.assertEqual(preview("LongitudeName"), "l")
+        self.assertEqual(slicer.util.findChild(section, "InfoCoordinateFormat").button(0).text, "dms")
+        # the item of the file: as in the file
+        skyFrame.setCurrentIndex(skyFrame.findData(F.FK5))
+        self.assertEqual(displayNode.GetDisplaySkyFrame(), D.AsInFile)
+        coordinateFormat = slicer.util.findChild(section, "InfoCoordinateFormat")
+        coordinateFormat.setCurrentIndex(1)
         self.assertFalse(logic.IsRightAscensionSexagesimal(volume))
-        raFormat.setCurrentIndex(0)
+        self.assertNotIn("h", preview("Longitude"))
+        coordinateFormat.setCurrentIndex(0)
         self.assertTrue(logic.IsRightAscensionSexagesimal(volume))
-        velocity = slicer.util.findChild(section, "InfoVelocity")
-        velocity.setCurrentIndex(1)
+        # spectral axis: the radio velocities of the file; optical velocities
+        # (also the definition of the data, for the modules)
+        spectralAxis = slicer.util.findChild(section, "InfoSpectralAxis")
+        self.assertEqual(spectralAxis.currentText, "Radio velocity")
+        self.assertEqual(section.fact("Spectral axis"), "Radio velocity · Barycentric")
+        spectralAxis.setCurrentIndex(spectralAxis.findData(D.SpectralAxisOpticalVelocity))
         self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
-        velocity.setCurrentIndex(0)
+        self.assertEqual(preview("SpectralName"), "Optical velocity")
+        spectralAxis.setCurrentIndex(spectralAxis.findData(D.SpectralAxisRadioVelocity))
+        self.assertEqual(displayNode.GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
         self.assertFalse(logic.IsOpticalVelocityDefinition(volume))
+        # spectral frame: LSRK; topocentric not possible (no date and place of
+        # the observation): shown as in the file, with why
+        spectralFrame = slicer.util.findChild(section, "InfoSpectralFrame")
+        self.assertEqual(spectralFrame.currentText, "Barycentric")
+        spectralFrame.setCurrentIndex(spectralFrame.findData(F.LSRK))
+        self.assertEqual(displayNode.GetDisplaySpectralFrame(), F.LSRK)
+        self.assertIn("LSRK", preview("Spectral"))
+        status = slicer.util.findChild(section, "InfoCoordinatesStatus")
+        self.assertTrue(status.isHidden())
+        spectralFrame.setCurrentIndex(spectralFrame.findData(F.Topocentric))
+        self.assertFalse(status.isHidden())
+        self.assertIn("spectral frame", status.text)
+        spectralFrame.setCurrentIndex(spectralFrame.findData(F.Barycentric))
+        self.assertEqual(displayNode.GetDisplaySpectralFrame(), D.AsInFile)
+        self.assertTrue(status.isHidden())
+        # no rest frequency to set: the file has velocities
+        self.assertTrue(slicer.util.findChild(section, "InfoRestFrequency").parentWidget().isHidden())
 
         # FITS keywords, filtered
         total = section.keywordRowCount()

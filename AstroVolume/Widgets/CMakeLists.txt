@@ -19,6 +19,7 @@ set(${KIT}_INCLUDE_DIRECTORIES
     ${WCSLIB_INCLUDE_DIR}
     ${CFITSIO_INCLUDE_DIR}
     ${vtkFits_INCLUDE_DIRS}
+    ${vtkAstroCoordinates_INCLUDE_DIRS}
     ${qSlicerSegmentationsModuleWidgets_INCLUDE_DIRS}
     ${vtkSlicerSegmentationsModuleLogic_INCLUDES_DIRS}
     ${vtkSlicerSegmentationsModuleMRML_INCLUDES_DIRS}

@@ -63,6 +63,9 @@ public:
   Q_INVOKABLE QStringList extensionNames() const;
   /// Rest wavelength (vacuum, m) of the line chosen in the Line row
   Q_INVOKABLE double selectedLineWavelength() const;
+  /// Rest frequency (Hz) chosen in the Rest frequency row
+  Q_INVOKABLE double selectedRestFrequency() const;
+
 
 public slots:
   /// The volume described (nullptr: none)
@@ -80,17 +83,25 @@ public slots:
   /// Data in wavelengths: sets the chosen line (the spectral axis becomes an
   /// optical velocity); false if not applied
   bool applyLine();
+  /// Data with a frequency axis: sets the chosen rest frequency (the
+  /// velocities are computed again); false if not applied
+  bool applyRestFrequency();
   /// The data of another image extension of the file: loaded as a new
   /// dataset (or the dataset already loaded), made active; returns it
   vtkMRMLNode* loadExtension(int hdu);
 
 signals:
-  /// The spectral axis changed (e.g. a line set: wavelengths to velocities)
+  /// The coordinates shown changed: a display option of the coordinates
+  /// (sky frame, format, spectral axis or frame), or the spectral axis of
+  /// the data (e.g. a line set: wavelengths to velocities)
   void spectralAxisChanged();
 
 protected slots:
-  void onRightAscensionFormatChanged(int index);
-  void onVelocityDefinitionChanged(int index);
+  void onSkyFrameChanged(int index);
+  void onCoordinateFormatChanged(int index);
+  void onSpectralAxisChanged(int index);
+  void onSpectralFrameChanged(int index);
+  void onRestFrequencyChanged(int index);
   void onBeamEdited();
   void onExtensionActivated(int index);
   void onLineChanged(int index);
@@ -100,6 +111,15 @@ protected:
   void updateExtensions();
   /// Chooses the line most likely in the wavelengths of the data
   void preselectLine();
+  /// Shows the rest frequency of the data in the Rest frequency row
+  void preselectRestFrequency();
+  /// The display options of the coordinates in the rows (common to all the
+  /// volumes; the choices not possible for the volume disabled, with why)
+  void updateCoordinateOptions();
+  /// The centre of the data with the display options of the coordinates
+  void updateCoordinatePreview();
+  /// The file icon of "As in the file" (theme colours)
+  void updateCoordinateIcons();
   /// The loaded dataset of an HDU of a file (whole data), or nullptr
   vtkMRMLNode* loadedData(const QString& file, int hdu) const;
   /// Makes a dataset the active volume

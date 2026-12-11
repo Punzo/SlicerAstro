@@ -718,7 +718,8 @@ void qSlicerAstroVolumeModule::setup()
   vtkMRMLUnitNode* unitNodeFrequency = selectionNode->GetUnitNode("frequency");
   unitNodeFrequency->SetDisplayCoefficient(0.000001);
   unitNodeFrequency->SetPrefix("");
-  unitNodeFrequency->SetPrecision(2);
+  // 1 kHz (HI channels of a few kHz; readouts and axes of frequency axes)
+  unitNodeFrequency->SetPrecision(3);
   unitNodeFrequency->SetSuffix("MHz");
   unitNodeFrequency->SetAttribute("DisplayHint","");
   selectionNode->SetUnitNodeID("frequency", unitNodeFrequency->GetID());

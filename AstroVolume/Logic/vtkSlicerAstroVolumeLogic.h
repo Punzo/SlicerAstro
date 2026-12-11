@@ -303,6 +303,24 @@ public:
   /// saved. False if the axis is not in wavelengths or the conversion fails.
   static bool SetRestWavelength(vtkMRMLAstroVolumeNode* volume, double restWavelength);
 
+  /// Common radio and (sub)millimetre lines (names, e.g. "HI 21 cm", and rest
+  /// frequencies, in Hz), to choose the rest frequency of radio data
+  static int GetNumberOfRadioLines();
+  static std::string GetRadioLineName(int index);
+  static double GetRadioLineFrequency(int index);
+
+  /// Whether the rest frequency of a volume can be set: its spectral axis is
+  /// a frequency in the file (e.g. FREQ, the velocities are computed with
+  /// the rest frequency)
+  static bool CanSetRestFrequency(vtkMRMLAstroVolumeNode* volume);
+  /// Rest frequency (Hz) of the spectral axis of a volume (0 if none)
+  static double GetRestFrequency(vtkMRMLAstroVolumeNode* volume);
+  /// Sets the rest frequency (Hz) of a volume whose file has a frequency
+  /// axis: the velocities are computed again from the frequencies (views,
+  /// readouts, modules) and the file keeps its axis with RESTFRQ when saved.
+  /// False if not possible (CanSetRestFrequency) or the conversion fails.
+  static bool SetRestFrequency(vtkMRMLAstroVolumeNode* volume, double restFrequency);
+
   static std::string GetFreeNodeName(vtkMRMLScene* scene, const std::string& baseName,
                                      vtkMRMLNode* except = nullptr);
 
@@ -472,14 +490,27 @@ public:
   /// 2, data in km/s or m/s), whose σ is not a noise of the sky.
   static bool HasNoise(vtkMRMLAstroVolumeNode* volumeNode);
 
-  /// Velocity definition of the coordinates of a cube (readouts, axes):
-  /// optical or radio. The slice views are updated. Returns false if the
-  /// definition can not be changed (e.g. no velocity axis).
+  /// \name Display options of the coordinates of a volume
+  /// (vtkMRMLAstroVolumeDisplayNode::SetDisplaySkyFrame ...; by default as
+  /// in the file): its readouts and the axes of the views are updated.
+  /// SetDisplaySpectralAxis with a radio or optical velocity also sets the
+  /// velocity definition of its data (the modules follow it); AsInFile and
+  /// Frequency set back the velocity definition of the reader.
+  /// @{
+  static void SetDisplaySkyFrame(vtkMRMLAstroVolumeNode* volume, int frame);
+  static void SetDisplaySexagesimal(vtkMRMLAstroVolumeNode* volume, bool sexagesimal);
+  static void SetDisplaySpectralAxis(vtkMRMLAstroVolumeNode* volume, int option);
+  static void SetDisplaySpectralFrame(vtkMRMLAstroVolumeNode* volume, int frame);
+  /// @}
+
+  /// Velocity definition of the coordinates of a cube: optical or radio
+  /// (SetDisplaySpectralAxis). Returns false if the definition of this
+  /// volume can not be changed (e.g. no velocity axis).
   static bool SetVelocityDefinition(vtkMRMLAstroVolumeNode* volumeNode, bool optical);
   static bool IsOpticalVelocityDefinition(vtkMRMLAstroVolumeNode* volumeNode);
 
-  /// Right ascension in hours, minutes and seconds (true) or in degrees
-  /// (readouts, axes). The slice views are updated.
+  /// Sexagesimal coordinates (right ascension in h m s) or decimal degrees
+  /// of a volume (SetDisplaySexagesimal)
   static bool SetRightAscensionSexagesimal(vtkMRMLAstroVolumeNode* volumeNode, bool sexagesimal);
   static bool IsRightAscensionSexagesimal(vtkMRMLAstroVolumeNode* volumeNode);
 

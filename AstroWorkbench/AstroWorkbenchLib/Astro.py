@@ -93,44 +93,58 @@ def formatAngle(degrees):
     return f"{arcsec:.3g}″"
 
 
+def _spectralQuantity(volume):
+    """Quantity of the spectral axis of the display ("velocity",
+    "frequency", "wavelength"): the display options of the coordinates."""
+    displayNode = volume.GetDisplayNode() if volume is not None else None
+    if displayNode is None or not displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
+        return "velocity"
+    return displayNode.GetDisplaySpectralQuantity() or "velocity"
+
+
+# display units of the spectral quantities (values of WCSLIB in SI units)
+_SPECTRAL_UNITS = {"velocity": ("km/s", 0.001), "frequency": ("MHz", 1.e-6), "wavelength": ("Å", 1.e10)}
+
+
 def channelVelocities(volume):
-    """Velocity (km/s, or the spectral unit) of each channel at the centre
-    of the field."""
+    """Spectral value of each channel at the centre of the field, as shown
+    (display options of the coordinates): velocity in km/s, frequency in MHz
+    or wavelength in Angstrom (spectralUnit)."""
     if dimensions(volume) < 3:
         return []
     displayNode = volume.GetDisplayNode()
     if displayNode is None or not displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
         return []
     channels = int(attribute(volume, "NAXIS3", "0"))
-    unit = attribute(volume, "CUNIT3", "").strip()
-    # km/s, or Angstrom for wavelengths (optical data without a line)
-    factor = 0.001 if unit.lower() == "m/s" else (1.e10 if unit == "m" else 1.0)
+    factor = _SPECTRAL_UNITS.get(_spectralQuantity(volume), ("", 1.0))[1]
     ijk = [float(attribute(volume, "NAXIS1", "1")) * 0.5, float(attribute(volume, "NAXIS2", "1")) * 0.5, 0.0]
     world = [0.0, 0.0, 0.0]
     velocities = []
     for k in range(channels):
         ijk[2] = float(k)
-        displayNode.GetReferenceSpace(ijk, world)
+        if not displayNode.GetDisplaySpace(ijk, world):
+            world[2] = float("nan")
         velocities.append(world[2] * factor)
     return velocities
 
 
 def spectralUnit(volume):
-    unit = attribute(volume, "CUNIT3", "").strip()
-    if unit == "m":
-        return "Å"
-    return "km/s" if unit.lower() in ("m/s", "km/s", "") else unit
+    return _SPECTRAL_UNITS.get(_spectralQuantity(volume), ("km/s", 1.0))[0]
 
 
 def spectralLabel(volume):
-    """e.g. "VRAD · LSRK" (the spectral axis as shown: VOPT after a switch to
-    optical velocities, or a line set on wavelengths)"""
-    ctype = attribute(volume, "CTYPE3", "").strip()
+    """e.g. "VRAD · LSRK": the spectral axis and its reference frame as shown
+    (display options of the coordinates)"""
     displayNode = volume.GetDisplayNode()
+    label = ""
+    specsys = ""
     if displayNode is not None and displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
-        ctype = displayNode.GetVelocityDefinition().strip() or ctype
-    label = ctype.split("-")[0] if ctype else ""
-    specsys = attribute(volume, "SPECSYS", "").strip()
+        label = displayNode.GetDisplaySpectralType()
+        specsys = displayNode.GetDisplaySpectralFrameName()
+    if not label:
+        ctype = attribute(volume, "CTYPE3", "").strip()
+        label = ctype.split("-")[0] if ctype else ""
+        specsys = attribute(volume, "SPECSYS", "").strip()
     return " · ".join(part for part in (label, specsys) if part)
 
 
@@ -401,13 +415,14 @@ def readout(volume, ras):
     if displayNode is None or not displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
         return None
     world = [0.0, 0.0, 0.0]
-    displayNode.GetReferenceSpace(ijkFloat, world)
+    # display coordinates (display options of the coordinates)
+    displayNode.GetDisplaySpace(ijkFloat, world)
     noPrevious = [-1.0, -1.0, -1.0]
     output = [0.0, 0.0, 0.0]
     result = {
         "ra": displayNode.GetDisplayStringFromValueX(world[0], noPrevious, output, 2),
         "dec": displayNode.GetDisplayStringFromValueY(world[1], noPrevious, output, 1),
-        # RA and Dec, or l and b (Galactic), ... (the frame of the data)
+        # RA and Dec, or l and b (Galactic), ... (the display sky frame)
         "longitudeName": displayNode.GetLongitudeName(),
         "latitudeName": displayNode.GetLatitudeName(),
         "velocity": "",

@@ -316,7 +316,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
         self.assertTrue(card.active)
         self.assertEqual(card.kind, "cube")
-        self.assertTrue(any(chip.endswith("km/s") for chip in card.chips))
+        # the channel width as the cube is shown (WEIN069: frequencies, as in the file)
+        self.assertTrue(any(chip.endswith("MHz") for chip in card.chips), card.chips)
         thumbnail = slicer.qSlicerAstroThumbnails().image(volume, 76, 58)
         self.assertFalse(thumbnail.isNull())
         spectrum = slicer.qSlicerAstroThumbnails().integratedSpectrum(volume)
@@ -340,54 +341,63 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         Astro.setSliceToChannel(volume, redNode, 5)
         self.process()
         self.assertEqual(scrubber.currentIndex, 5)
-        # radio to optical velocities (Inspect > Info): the scrubber shows the
-        # velocities of the new definition and its label, not only the axes
-        # of the views; back to radio
+        # the spectral axis of the cube (Inspect > Info): as in the file,
+        # frequencies (WEIN069: FREQ, no SPECSYS); radio and optical
+        # velocities: the scrubber shows the values of the new axis and its
+        # label, not only the axes of the views; back to the file
+        D = slicer.vtkMRMLAstroVolumeDisplayNode
+        spectralAxis = slicer.util.findChild(workbench().inspector, "InfoSpectralAxis")
+        self.assertEqual(spectralAxis.currentData, D.SpectralAxisFrequency)
+        self.assertIn("FREQ", Astro.spectralLabel(volume))
+        self.assertEqual(Astro.spectralUnit(volume), "MHz")
+        frequency = scrubber.currentValue()
+        self.assertGreater(frequency, 1000.0)
+
+        def select(option):
+            spectralAxis.setCurrentIndex(spectralAxis.findData(option))
+
+        select(D.SpectralAxisRadioVelocity)
+        self.waitUntil(lambda: "VRAD" in Astro.spectralLabel(volume))
+        self.process()
         radio = scrubber.currentValue()
-        self.assertIn("VRAD", Astro.spectralLabel(volume))
-        velocity = slicer.util.findChild(workbench().inspector, "InfoVelocity")
-        velocity.setCurrentIndex(1)
+        self.assertEqual(Astro.spectralUnit(volume), "km/s")
+        self.assertEqual(scrubber.currentIndex, 5)
+        select(D.SpectralAxisOpticalVelocity)
         self.waitUntil(lambda: abs(scrubber.currentValue() - radio) > 1e-3)
         # positive velocities: optical (c z) above radio (c z / (1 + z))
         self.assertGreater(scrubber.currentValue(), radio + 1.0)
         self.assertIn("VOPT", Astro.spectralLabel(volume))
         self.assertEqual(scrubber.currentIndex, 5)
-        velocity.setCurrentIndex(0)
-        self.waitUntil(lambda: abs(scrubber.currentValue() - radio) < 1e-6)
-        self.assertAlmostEqual(scrubber.currentValue(), radio, places=6)
-        self.assertIn("VRAD", Astro.spectralLabel(volume))
-        # the definition belongs to each cube: optical for WEIN069, then
-        # another cube made active shows its own, set to radio there, and
-        # WEIN069 again its optical velocities (the Info buttons, the
-        # scrubber and its label follow the active cube; NGC2403 has a
-        # VELO-HEL axis, shown as optical velocities when loaded)
-        import SampleData
-        velocity.setCurrentIndex(1)
-        self.waitUntil(lambda: "VOPT" in Astro.spectralLabel(volume) and scrubber.currentValue() > radio + 1.0)
         optical = scrubber.currentValue()
+        logic = slicer.modules.astrovolume.logic()
+        self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
+        # the options belong to each cube: optical for WEIN069; another cube
+        # made active shows its own (NGC2403: a VELO-HEL axis, optical
+        # velocities as in the file), set to radio there, and WEIN069 again
+        # its optical velocities (the Info lists, the scrubber and its label
+        # follow the active cube)
+        import SampleData
         other = SampleData.downloadSample("NGC2403")
         workbench().activate(other)
         self.wait(1.0)
-        logic = slicer.modules.astrovolume.logic()
         self.assertTrue(logic.IsOpticalVelocityDefinition(other))
-        self.assertEqual(velocity.currentIndex, 1)
+        self.assertEqual(other.GetAstroVolumeDisplayNode().GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
+        self.assertEqual(spectralAxis.currentData, D.SpectralAxisOpticalVelocity)
         self.assertIn("VOPT", Astro.spectralLabel(other))
         self.assertEqual(scrubber.count(), other.GetImageData().GetDimensions()[2])
         self.assertAlmostEqual(scrubber.currentValue(),
                                Astro.channelVelocities(other)[scrubber.currentIndex], places=6)
-        velocity.setCurrentIndex(0)
+        select(D.SpectralAxisRadioVelocity)
+        self.waitUntil(lambda: "VRAD" in Astro.spectralLabel(other))
         self.waitUntil(lambda: abs(scrubber.currentValue()
                                    - Astro.channelVelocities(other)[scrubber.currentIndex]) < 1e-6)
-        self.assertIn("VRAD", Astro.spectralLabel(other))
         self.assertFalse(logic.IsOpticalVelocityDefinition(other))
         self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
-        self.assertAlmostEqual(scrubber.currentValue(),
-                               Astro.channelVelocities(other)[scrubber.currentIndex], places=6)
         workbench().activate(volume)
         self.wait(1.0)
         self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
         self.assertFalse(logic.IsOpticalVelocityDefinition(other))
-        self.assertEqual(velocity.currentIndex, 1)
+        self.assertEqual(spectralAxis.currentData, D.SpectralAxisOpticalVelocity)
         self.assertIn("VOPT", Astro.spectralLabel(volume))
         self.assertEqual(scrubber.count(), dims[2])
         self.assertAlmostEqual(scrubber.currentValue(),
@@ -395,9 +405,12 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         scrubber.setCurrentIndex(5)
         self.process()
         self.assertAlmostEqual(scrubber.currentValue(), optical, places=6)
-        # back to radio and one cube, as the rest of the test expects
-        velocity.setCurrentIndex(0)
-        self.waitUntil(lambda: abs(scrubber.currentValue() - radio) < 1e-6)
+        # back to the file (frequencies, radio velocities for the modules) and
+        # one cube, as the rest of the test expects
+        select(D.SpectralAxisFrequency)
+        self.waitUntil(lambda: abs(scrubber.currentValue() - frequency) < 1e-6)
+        self.assertEqual(volume.GetAstroVolumeDisplayNode().GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
+        self.assertFalse(logic.IsOpticalVelocityDefinition(volume))
         slicer.mrmlScene.RemoveNode(other)
         self.wait(1.0)
 
@@ -1708,8 +1721,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     def test_GalacticCoordinates(self):
         """Data in Galactic coordinates (WEIN069 reprojected): the longitude
         in degrees and the axes named l and b in the readout and the status
-        bar; no right ascension format in Inspect > Info. WEIN069 keeps RA
-        (hours) and Dec."""
+        bar; Inspect > Info shows its frame. WEIN069 keeps RA (hours) and Dec,
+        and can be shown in Galactic coordinates."""
         from AstroWorkbenchLib import Astro
         volume = self.cube()
         P = slicer.vtkMRMLAstroReprojectParametersNode
@@ -1755,13 +1768,34 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertIn("RA</span> 5h", status["ra"].text)
 
-        # Inspect > Info: the format of the right ascension only with a right ascension
+        # Inspect > Info: the frame of each dataset, its item selected; the
+        # format in hours with a right ascension, degrees otherwise
+        from vtkAstroCoordinatesPython import vtkAstroFrames as F
+        D = slicer.vtkMRMLAstroVolumeDisplayNode
         info = slicer.qSlicerAstroInfoSection()
-        format = slicer.util.findChild(info, "InfoRightAscension")
+        skyFrame = slicer.util.findChild(info, "InfoSkyFrame")
+        coordinateFormat = slicer.util.findChild(info, "InfoCoordinateFormat")
         info.setVolumeNode(volume)
-        self.assertFalse(format.isHidden())
+        self.assertEqual(skyFrame.currentData, F.FK5)
+        self.assertEqual(coordinateFormat.button(0).text, "hms")
         info.setVolumeNode(galactic)
-        self.assertTrue(format.isHidden())
+        self.assertEqual(skyFrame.currentText, "Galactic")
+        self.assertEqual(coordinateFormat.button(0).text, "dms")
+        # WEIN069 shown in Galactic coordinates (not reprojected): l and b in
+        # the readout and in the status bar; the reprojected cube keeps its own
+        info.setVolumeNode(volume)
+        skyFrame.setCurrentIndex(skyFrame.findData(F.Galactic))
+        self.assertEqual(volume.GetAstroVolumeDisplayNode().GetDisplaySkyFrame(), F.Galactic)
+        shown = Astro.readout(volume, centre(volume))
+        self.assertEqual((shown["longitudeName"], shown["latitudeName"]), ("l", "b"))
+        self.assertTrue(shown["ra"].startswith("163\u00B0"), shown["ra"])
+        crosshair.SetCursorPositionRAS(centre(volume))
+        self.process()
+        self.assertIn("l</span> 163\u00B0", status["ra"].text)
+        self.assertEqual(galactic.GetAstroVolumeDisplayNode().GetDisplaySkyFrame(), D.AsInFile)
+        skyFrame.setCurrentIndex(skyFrame.findData(F.FK5))
+        self.assertEqual(volume.GetAstroVolumeDisplayNode().GetDisplaySkyFrame(), D.AsInFile)
+        self.assertEqual(Astro.readout(volume, centre(volume))["longitudeName"], "RA")
 
     def test_HIContours(self):
         """HI contours over an optical image: nothing is computed when the

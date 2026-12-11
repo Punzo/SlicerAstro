@@ -369,6 +369,23 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
       // optical data without a rest wavelength: wavelengths (Angstrom)
       disNode->SetSpaceQuantity(2, "wavelength");
       }
+    else if (disNode->GetWCSStruct() && disNode->GetWCSStruct()->naxis > 2 &&
+             (!disNode->GetVelocityDefinition().compare(0, 4, "VRAD") ||
+              !disNode->GetVelocityDefinition().compare(0, 4, "VOPT")))
+      {
+      // the velocity definition chosen for this volume (its display options,
+      // e.g. from a saved scene: the modules follow it); otherwise the one
+      // of the reader
+      const int spectralAxis = disNode->GetDisplaySpectralAxis();
+      if (spectralAxis == vtkMRMLAstroVolumeDisplayNode::SpectralAxisRadioVelocity)
+        {
+        disNode->SetRadioVelocityDefinition(false);
+        }
+      else if (spectralAxis == vtkMRMLAstroVolumeDisplayNode::SpectralAxisOpticalVelocity)
+        {
+        disNode->SetOpticalVelocityDefinition(false);
+        }
+      }
 
     if (!strcmp(reader->GetHeaderValue("SlicerAstro.BUNIT"), "W.U."))
       {

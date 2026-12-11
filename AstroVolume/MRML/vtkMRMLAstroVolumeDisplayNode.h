@@ -153,16 +153,93 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// without a rest wavelength, no velocities)
   bool IsWavelengthAxis();
 
-  /// Whether the longitude of the celestial axes is the right ascension
-  /// (also without celestial axes). The longitudes of the other frames
-  /// (Galactic, ecliptic, supergalactic) are shown in degrees, whatever the
-  /// format of the right ascension (SpaceQuantities 0: time or length).
+  /// Whether the longitude of the celestial axes of the display (display sky
+  /// frame) is the right ascension (also without celestial axes). In the
+  /// sexagesimal format the right ascension is in h m s, the longitudes of
+  /// the other frames (Galactic, ecliptic, supergalactic) in d m s.
   bool IsLongitudeRightAscension();
 
-  /// Short names of the celestial axes: RA and Dec, l and b (Galactic),
-  /// the ecliptic longitude and latitude, SGL and SGB (supergalactic)
+  /// Short names of the celestial axes of the display: RA and Dec, l and b
+  /// (Galactic), the ecliptic longitude and latitude, SGL and SGB
+  /// (supergalactic)
   std::string GetLongitudeName();
   std::string GetLatitudeName();
+
+  /// \name Display options of the coordinates
+  /// Of each volume (saved in the scene; by default as in the file): the sky
+  /// frame, the format of the sky coordinates, the spectral axis and its
+  /// reference frame of the readouts and of the axes of the views (to see
+  /// several datasets in the same frame, reproject them). They are
+  /// applied to a copy of the WCS (GetDisplayWCSStruct): the WCS of the data
+  /// (GetWCSStruct, GetReferenceSpace), used by the modules, is unchanged,
+  /// except the velocity definition (radio or optical), which the modules
+  /// follow (vtkSlicerAstroVolumeLogic::SetDisplaySpectralAxis).
+  /// The vtkSlicerAstroVolumeLogic setters also update the views (and the
+  /// velocity definition of the data).
+  /// @{
+  enum
+    {
+    /// the frame (or the spectral axis) of the file
+    AsInFile = -1
+    };
+  enum SpectralAxisOption
+    {
+    SpectralAxisAsInFile = 0,
+    SpectralAxisFrequency,
+    SpectralAxisRadioVelocity,
+    SpectralAxisOpticalVelocity
+    };
+  /// Sky frame: AsInFile or vtkAstroFrames::ICRS, FK5 (J2000), FK4 (B1950),
+  /// Galactic, Supergalactic, Ecliptic (J2000)
+  void SetDisplaySkyFrame(int frame);
+  int GetDisplaySkyFrame();
+  /// Sexagesimal (right ascension in h m s, the other coordinates in d m s)
+  /// or decimal degrees
+  void SetDisplaySexagesimal(bool sexagesimal);
+  bool GetDisplaySexagesimal();
+  /// Spectral axis: SpectralAxisOption
+  void SetDisplaySpectralAxis(int option);
+  int GetDisplaySpectralAxis();
+  /// Spectral reference frame: AsInFile or vtkAstroFrames::SpectralFrame
+  void SetDisplaySpectralFrame(int frame);
+  int GetDisplaySpectralFrame();
+  /// @}
+
+  /// WCS of the readouts and of the axes: the WCS of the data in the sky frame
+  /// and with the spectral axis of the display options (its spectral
+  /// reference frame is applied per position by GetDisplaySpace and
+  /// GetDisplayWorld). nullptr without WCS.
+  struct wcsprm* GetDisplayWCSStruct();
+
+  /// Display coordinates (display options) of a voxel (IJK, from 0)
+  bool GetDisplaySpace(const double ijk[3], double world[3]);
+
+  /// Display coordinates of numberOfPoints FITS pixel coordinates (from 1, 4
+  /// per point, as wcsp2s): stat[i] != 0 (and NaN coordinates) for the points
+  /// outside the projection. False if the WCS is not valid.
+  bool GetDisplayWorld(int numberOfPoints, const double* pixel, double* world, int* stat);
+
+  /// Spectral axis of the display WCS: its type (FREQ, VRAD, VOPT, WAVE...),
+  /// its quantity (frequency, velocity, wavelength) and its reference frame
+  /// (FITS SPECSYS, e.g. LSRK; empty if unknown)
+  std::string GetDisplaySpectralType();
+  std::string GetDisplaySpectralQuantity();
+  std::string GetDisplaySpectralFrameName();
+
+  /// Spectral axis of the file (CTYPE3 as in the file, e.g. FREQ, VRAD, WAVE;
+  /// the AIPS VELO-xxx and FELO-xxx as VRAD and VOPT)
+  std::string GetFileSpectralType();
+
+  /// Why a display option cannot be applied to this volume (empty if it can):
+  /// e.g. no celestial axes, no spectral reference frame (SPECSYS) in the
+  /// file, no date or position of the observation (topocentric, geocentric)
+  std::string GetSkyFrameUnavailableReason(int frame);
+  std::string GetSpectralAxisUnavailableReason(int option);
+  std::string GetSpectralFrameUnavailableReason(int frame);
+
+  /// The display string of a spectral value with its type and frame, e.g.
+  /// "1420.10 MHz (FREQ, LSRK)" (readouts)
+  std::string AddDisplaySpectralInfoToStringZ(std::string value);
 
   /// Get WCS Coordinates from IJK
   virtual bool GetReferenceSpace(const double ijk[3],
@@ -272,6 +349,31 @@ protected:
 
   double PresetStretch;
   double OldPresetStretch;
+
+  /// display WCS (GetDisplayWCSStruct), rebuilt when the node (or its
+  /// display options) change
+  bool UpdateDisplayWCS();
+  /// spectral value of the display WCS -> display spectral frame, at a sky
+  /// position of the data WCS (degrees)
+  bool ConvertDisplaySpectralFrame(double& spectral, double longitude, double latitude);
+  struct wcsprm* DisplayWCS;
+  bool DisplayWCSValid;
+  vtkMTimeType DisplayWCSNodeTime;
+  /// display options of the coordinates
+  int DisplaySkyFrame;
+  bool DisplaySexagesimal;
+  int DisplaySpectralAxis;
+  int DisplaySpectralFrame;
+  /// spectral frames of the conversion of GetDisplayWorld (-1: none)
+  int DisplayFromSpectralFrame;
+  int DisplayToSpectralFrame;
+  /// sky frames of the conversion of GetDisplayWorld (-1: none), their
+  /// equinoxes and the epoch (MJD) of the observation
+  int DisplayFromSkyFrame;
+  int DisplayToSkyFrame;
+  double DisplayFromSkyEquinox;
+  double DisplayToSkyEquinox;
+  double DisplaySkyEpoch;
 
   vtkMRMLAstroVolumeDisplayNode();
   ~vtkMRMLAstroVolumeDisplayNode() override;

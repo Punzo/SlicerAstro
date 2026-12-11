@@ -419,7 +419,9 @@ void qMRMLSliceAstroControllerWidget::setWCSDisplay()
           break;
           }
 
-        displayNode->GetReferenceSpace(ijk, world);
+        // display coordinates (sky frame, spectral axis and frame of the
+        // display options)
+        displayNode->GetDisplaySpace(ijk, world);
         d->WCSDisplay->setFixedWidth(115);
 
         // -1: no previous value, every field is shown

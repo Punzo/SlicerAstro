@@ -5193,6 +5193,105 @@ bool vtkSlicerAstroVolumeLogic::HasNoise(vtkMRMLAstroVolumeNode* volumeNode)
 }
 
 //----------------------------------------------------------------------------
+namespace
+{
+/// The display node of the volume, nullptr if none
+vtkMRMLAstroVolumeDisplayNode* AstroDisplay(vtkMRMLAstroVolumeNode* volume)
+{
+  return volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+}
+
+/// The volume shows its new coordinates: the display WCS is rebuilt (the
+/// options are members of the display node) and the slice views updated
+void UpdateAstroDisplay(vtkMRMLAstroVolumeNode* volume)
+{
+  volume->Modified();
+  UpdateSliceViews(volume->GetScene());
+}
+
+/// Velocity type of the data after loading (the reader: e.g. VRAD for a
+/// FREQ axis), empty if it is not a velocity
+std::string ReaderVelocityType(vtkMRMLAstroVolumeNode* volume)
+{
+  const char* converted = volume ? volume->GetAttribute("FITSConverted.CTYPE3") : nullptr;
+  std::string type = converted ? converted : "";
+  type.erase(0, type.find_first_not_of(" '"));
+  type = type.substr(0, 4);
+  return type == "VRAD" || type == "VOPT" ? type : std::string();
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetDisplaySkyFrame(vtkMRMLAstroVolumeNode* volume, int frame)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = AstroDisplay(volume);
+  if (displayNode)
+    {
+    displayNode->SetDisplaySkyFrame(frame);
+    UpdateAstroDisplay(volume);
+    }
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetDisplaySexagesimal(vtkMRMLAstroVolumeNode* volume, bool sexagesimal)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = AstroDisplay(volume);
+  if (displayNode)
+    {
+    displayNode->SetDisplaySexagesimal(sexagesimal);
+    UpdateAstroDisplay(volume);
+    }
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetDisplaySpectralAxis(vtkMRMLAstroVolumeNode* volume, int option)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = AstroDisplay(volume);
+  if (!displayNode)
+    {
+    return;
+    }
+  displayNode->SetDisplaySpectralAxis(option);
+  // the velocity definition of the data (the modules follow it)
+  const std::string current = displayNode->GetVelocityDefinition().substr(0, 4);
+  if (!displayNode->IsWavelengthAxis() && (current == "VRAD" || current == "VOPT"))
+    {
+    std::string target = ReaderVelocityType(volume);
+    if (option == vtkMRMLAstroVolumeDisplayNode::SpectralAxisRadioVelocity)
+      {
+      target = "VRAD";
+      }
+    else if (option == vtkMRMLAstroVolumeDisplayNode::SpectralAxisOpticalVelocity)
+      {
+      target = "VOPT";
+      }
+    if (!target.empty() && target != current)
+      {
+      if (target == "VOPT")
+        {
+        displayNode->SetOpticalVelocityDefinition(false);
+        }
+      else
+        {
+        displayNode->SetRadioVelocityDefinition(false);
+        }
+      }
+    }
+  UpdateAstroDisplay(volume);
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetDisplaySpectralFrame(vtkMRMLAstroVolumeNode* volume, int frame)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = AstroDisplay(volume);
+  if (displayNode)
+    {
+    displayNode->SetDisplaySpectralFrame(frame);
+    UpdateAstroDisplay(volume);
+    }
+}
+
+//----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::SetVelocityDefinition(vtkMRMLAstroVolumeNode* volumeNode, bool optical)
 {
   vtkMRMLAstroVolumeDisplayNode* displayNode = volumeNode ? volumeNode->GetAstroVolumeDisplayNode() : nullptr;
@@ -5200,14 +5299,11 @@ bool vtkSlicerAstroVolumeLogic::SetVelocityDefinition(vtkMRMLAstroVolumeNode* vo
     {
     return false;
     }
-  const bool changed = optical ? displayNode->SetOpticalVelocityDefinition() :
-    displayNode->SetRadioVelocityDefinition();
-  if (changed)
-    {
-    volumeNode->Modified();
-    UpdateSliceViews(volumeNode->GetScene());
-    }
-  return changed;
+  vtkSlicerAstroVolumeLogic::SetDisplaySpectralAxis(volumeNode, optical ?
+    vtkMRMLAstroVolumeDisplayNode::SpectralAxisOpticalVelocity :
+    vtkMRMLAstroVolumeDisplayNode::SpectralAxisRadioVelocity);
+  const std::string after = displayNode->GetVelocityDefinition();
+  return !after.compare(0, 4, optical ? "VOPT" : "VRAD");
 }
 
 //----------------------------------------------------------------------------
@@ -5220,22 +5316,19 @@ bool vtkSlicerAstroVolumeLogic::IsOpticalVelocityDefinition(vtkMRMLAstroVolumeNo
 //----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::SetRightAscensionSexagesimal(vtkMRMLAstroVolumeNode* volumeNode, bool sexagesimal)
 {
-  vtkMRMLAstroVolumeDisplayNode* displayNode = volumeNode ? volumeNode->GetAstroVolumeDisplayNode() : nullptr;
-  if (!displayNode || !displayNode->SetSpaceQuantity(0, sexagesimal ? "time" : "length"))
+  if (!AstroDisplay(volumeNode))
     {
     return false;
     }
-  volumeNode->Modified();
-  UpdateSliceViews(volumeNode->GetScene());
+  vtkSlicerAstroVolumeLogic::SetDisplaySexagesimal(volumeNode, sexagesimal);
   return true;
 }
 
 //----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::IsRightAscensionSexagesimal(vtkMRMLAstroVolumeNode* volumeNode)
 {
-  vtkMRMLAstroVolumeDisplayNode* displayNode = volumeNode ? volumeNode->GetAstroVolumeDisplayNode() : nullptr;
-  vtkStringArray* quantities = displayNode ? displayNode->GetSpaceQuantities() : nullptr;
-  return quantities && quantities->GetNumberOfValues() > 0 && quantities->GetValue(0) == "time";
+  vtkMRMLAstroVolumeDisplayNode* displayNode = AstroDisplay(volumeNode);
+  return displayNode ? displayNode->GetDisplaySexagesimal() : true;
 }
 
 //----------------------------------------------------------------------------
@@ -7217,6 +7310,136 @@ std::string vtkSlicerAstroVolumeLogic::GetOpticalLineName(int index)
 double vtkSlicerAstroVolumeLogic::GetOpticalLineWavelength(int index)
 {
   return index >= 0 && index < GetNumberOfOpticalLines() ? OpticalLines[index].Wavelength * 1.e-10 : 0.;
+}
+
+//----------------------------------------------------------------------------
+namespace
+{
+struct RadioLine
+{
+  const char* Name;
+  /// rest frequency, MHz (Splatalogue, CDMS/JPL)
+  double Frequency;
+};
+const RadioLine RadioLines[] = {
+  {"HI 21 cm", 1420.405751768},
+  {"OH 1612", 1612.2310},
+  {"OH 1665", 1665.4018},
+  {"OH 1667", 1667.3590},
+  {"OH 1720", 1720.5300},
+  {"CH3OH 6.7 GHz", 6668.5192},
+  {"H2O 22 GHz", 22235.0800},
+  {"NH3 (1,1)", 23694.4955},
+  {"HCN (1-0)", 88631.6022},
+  {"HCO+ (1-0)", 89188.5247},
+  {"CS (2-1)", 97980.9533},
+  {"C18O (1-0)", 109782.1734},
+  {"13CO (1-0)", 110201.3541},
+  {"CO (1-0)", 115271.2018},
+  {"CO (2-1)", 230538.0000},
+  {"CO (3-2)", 345795.9899},
+  {"[CII] 158 \u00B5m", 1900536.9000},
+};
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+int vtkSlicerAstroVolumeLogic::GetNumberOfRadioLines()
+{
+  return static_cast<int>(sizeof(RadioLines) / sizeof(RadioLines[0]));
+}
+
+//----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetRadioLineName(int index)
+{
+  return index >= 0 && index < GetNumberOfRadioLines() ? RadioLines[index].Name : "";
+}
+
+//----------------------------------------------------------------------------
+double vtkSlicerAstroVolumeLogic::GetRadioLineFrequency(int index)
+{
+  return index >= 0 && index < GetNumberOfRadioLines() ? RadioLines[index].Frequency * 1.e6 : 0.;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::CanSetRestFrequency(vtkMRMLAstroVolumeNode* volume)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+  struct wcsprm* wcs = displayNode ? displayNode->GetWCSStruct() : nullptr;
+  if (!wcs || wcs->spec < 0 || displayNode->IsWavelengthAxis())
+    {
+    return false;
+    }
+  return displayNode->GetFileSpectralType() == "FREQ";
+}
+
+//----------------------------------------------------------------------------
+double vtkSlicerAstroVolumeLogic::GetRestFrequency(vtkMRMLAstroVolumeNode* volume)
+{
+  vtkMRMLAstroVolumeDisplayNode* displayNode = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+  struct wcsprm* wcs = displayNode ? displayNode->GetWCSStruct() : nullptr;
+  if (!wcs)
+    {
+    return 0.;
+    }
+  if (wcs->restfrq > 0.)
+    {
+    return wcs->restfrq;
+    }
+  return wcs->restwav > 0. ? 299792458. / wcs->restwav : 0.;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::SetRestFrequency(vtkMRMLAstroVolumeNode* volume, double restFrequency)
+{
+  if (!vtkSlicerAstroVolumeLogic::CanSetRestFrequency(volume) || !(restFrequency > 0.))
+    {
+    return false;
+    }
+  vtkMRMLAstroVolumeDisplayNode* displayNode = volume->GetAstroVolumeDisplayNode();
+  struct wcsprm* wcs = displayNode->GetWCSStruct();
+  const std::string velocityType = displayNode->GetVelocityDefinition().substr(0, 4);
+  // the frequencies of the file, then the velocities with the new line
+  vtkFITSReader::ConvertCDMatrixToPC(wcs);
+  int index = wcs->spec;
+  char frequencyType[9] = "FREQ-???";
+  if (wcsset(wcs) || wcssptr(wcs, &index, frequencyType) || wcsset(wcs))
+    {
+    vtkGenericWarningMacro("SetRestFrequency: the spectral axis of " << (volume->GetName() ? volume->GetName() : "")
+                           << " could not be converted to frequencies.");
+    return false;
+    }
+  wcs->restfrq = restFrequency;
+  wcs->restwav = 0.;
+  wcs->flag = 0;
+  if (wcsset(wcs))
+    {
+    return false;
+    }
+  if (velocityType == "VOPT")
+    {
+    displayNode->SetOpticalVelocityDefinition(false);
+    }
+  else
+    {
+    displayNode->SetRadioVelocityDefinition(false);
+    }
+  // the attributes of the spectral axis, as after loading
+  volume->SetAttribute("SlicerAstro.RESTFREQ", DoubleToString(restFrequency).c_str());
+  volume->SetAttribute("SlicerAstro.CTYPE3", wcs->ctype[2]);
+  volume->SetAttribute("SlicerAstro.CUNIT3", wcs->cunit[2]);
+  volume->SetAttribute("SlicerAstro.CRVAL3", DoubleToString(wcs->crval[2]).c_str());
+  volume->SetAttribute("SlicerAstro.CDELT3", DoubleToString(wcs->cdelt[2]).c_str());
+  volume->SetAttribute("SlicerAstro.CRPIX3", DoubleToString(wcs->crpix[2]).c_str());
+  if (wcs->naxis == 3)
+    {
+    volume->SetAttribute("SlicerAstro.PC3_3", DoubleToString(wcs->pc[8]).c_str());
+    }
+  // saved with the axis of the file and the line (RESTFRQ)
+  vtkMRMLAstroVolumeStorageNode::RecordRestFrequency(volume, restFrequency);
+  displayNode->Modified();
+  volume->Modified();
+  UpdateSliceViews(volume->GetScene());
+  return true;
 }
 
 //----------------------------------------------------------------------------

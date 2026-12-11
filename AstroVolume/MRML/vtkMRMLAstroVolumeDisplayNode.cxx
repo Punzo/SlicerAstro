@@ -27,6 +27,9 @@
 #include <limits>
 #include <type_traits>
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <vector>
 
 // MRML includes
 #include <vtkMRMLAstroVolumeDisplayNode.h>
@@ -35,6 +38,10 @@
 #include <vtkMRMLSelectionNode.h>
 #include <vtkMRMLUnitNode.h>
 #include <vtkMRMLVolumeNode.h>
+
+// SlicerAstro includes
+#include <vtkAstroFrames.h>
+#include <vtkFITSReader.h>
 
 // VTK includes
 #include <vtkAlgorithm.h>
@@ -85,6 +92,20 @@ vtkMRMLAstroVolumeDisplayNode::vtkMRMLAstroVolumeDisplayNode()
   this->OldPresetOffset = 0.;
   this->PresetStretch = 0.;
   this->OldPresetStretch = 0.;
+  this->DisplayWCS = nullptr;
+  this->DisplayWCSValid = false;
+  this->DisplayWCSNodeTime = 0;
+  this->DisplaySkyFrame = vtkMRMLAstroVolumeDisplayNode::AsInFile;
+  this->DisplaySexagesimal = true;
+  this->DisplaySpectralAxis = vtkMRMLAstroVolumeDisplayNode::SpectralAxisAsInFile;
+  this->DisplaySpectralFrame = vtkMRMLAstroVolumeDisplayNode::AsInFile;
+  this->DisplayFromSpectralFrame = -1;
+  this->DisplayToSpectralFrame = -1;
+  this->DisplayFromSkyFrame = -1;
+  this->DisplayToSkyFrame = -1;
+  this->DisplayFromSkyEquinox = 0.;
+  this->DisplayToSkyEquinox = 0.;
+  this->DisplaySkyEpoch = 0.;
 }
 
 //----------------------------------------------------------------------------
@@ -113,6 +134,13 @@ vtkMRMLAstroVolumeDisplayNode::~vtkMRMLAstroVolumeDisplayNode()
       }
     free(this->WCS);
     this->WCS = nullptr;
+    }
+
+  if (this->DisplayWCS)
+    {
+    wcsfree(this->DisplayWCS);
+    free(this->DisplayWCS);
+    this->DisplayWCS = nullptr;
     }
 }
 
@@ -178,6 +206,11 @@ void vtkMRMLAstroVolumeDisplayNode::WriteXML(ostream& of, int nIndent)
   std::string quantities = "";
 
   of << indent << " FitSlices=\"" << this->FitSlices << "\"";
+  // display options of the coordinates
+  of << indent << " DisplaySkyFrame=\"" << this->DisplaySkyFrame << "\"";
+  of << indent << " DisplaySexagesimal=\"" << (this->DisplaySexagesimal ? 1 : 0) << "\"";
+  of << indent << " DisplaySpectralAxis=\"" << this->DisplaySpectralAxis << "\"";
+  of << indent << " DisplaySpectralFrame=\"" << this->DisplaySpectralFrame << "\"";
 
   if (this->ContoursColor)
     {
@@ -396,14 +429,16 @@ std::string LongitudeType(const struct wcsprm* wcs)
 //----------------------------------------------------------------------------
 bool vtkMRMLAstroVolumeDisplayNode::IsLongitudeRightAscension()
 {
-  const std::string type = LongitudeType(this->WCS);
+  struct wcsprm* displayWCS = this->GetDisplayWCSStruct();
+  const std::string type = LongitudeType(displayWCS ? displayWCS : this->WCS);
   return type.empty() || type == "RA";
 }
 
 //----------------------------------------------------------------------------
 std::string vtkMRMLAstroVolumeDisplayNode::GetLongitudeName()
 {
-  const std::string type = LongitudeType(this->WCS);
+  struct wcsprm* displayWCS = this->GetDisplayWCSStruct();
+  const std::string type = LongitudeType(displayWCS ? displayWCS : this->WCS);
   if (type.empty() || type == "RA")
     {
     return "RA";
@@ -426,7 +461,9 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetLongitudeName()
 //----------------------------------------------------------------------------
 std::string vtkMRMLAstroVolumeDisplayNode::GetLatitudeName()
 {
-  const std::string type = LongitudeType(this->WCS);
+  struct wcsprm* displayWCS = this->GetDisplayWCSStruct();
+  struct wcsprm* wcs = displayWCS ? displayWCS : this->WCS;
+  const std::string type = LongitudeType(wcs);
   if (type.empty() || type == "RA")
     {
     return "Dec";
@@ -443,7 +480,7 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetLatitudeName()
     {
     return "SGB";
     }
-  return this->WCS && this->WCS->lat >= 0 ? std::string(this->WCS->ctype[this->WCS->lat], 4) : type;
+  return wcs && wcs->lat >= 0 ? std::string(wcs->ctype[wcs->lat], 4) : type;
 }
 
 //----------------------------------------------------------------------------
@@ -542,6 +579,779 @@ bool vtkMRMLAstroVolumeDisplayNode::GetIJKSpace(const double SpaceCoordinates[3]
 }
 
 //----------------------------------------------------------------------------
+// Display options of the coordinates (of each volume)
+//----------------------------------------------------------------------------
+namespace
+{
+
+const double SPEED_OF_LIGHT = 299792458.;
+
+/// The first four letters of a CTYPE, without quotes, spaces and dashes,
+/// in upper case (e.g. "VOPT-F2W" -> "VOPT", "'FREQ    '" -> "FREQ")
+std::string SpectralCode(const char* ctype)
+{
+  std::string type = ctype ? ctype : "";
+  type.erase(0, type.find_first_not_of(" '"));
+  type = type.substr(0, 4);
+  const std::string::size_type dash = type.find_first_of("- '");
+  if (dash != std::string::npos)
+    {
+    type = type.substr(0, dash);
+    }
+  std::transform(type.begin(), type.end(), type.begin(), ::toupper);
+  return type;
+}
+
+/// Spectral types the display shows
+bool IsDisplaySpectralType(const std::string& type)
+{
+  return type == "FREQ" || type == "VRAD" || type == "VOPT" || type == "WAVE" || type == "AWAV" ||
+         type == "VELO" || type == "ZOPT";
+}
+
+/// Celestial frame of a WCS (vtkAstroFrames) and its equinox
+int CelestialFrameOf(const struct wcsprm* wcs, double& equinox)
+{
+  equinox = 0.;
+  if (!wcs || wcs->lng < 0 || wcs->lat < 0)
+    {
+    return vtkAstroFrames::CelestialUnknown;
+    }
+  const double headerEquinox = (wcs->equinox == UNDEFINED || !(wcs->equinox > 0.)) ? 0. : wcs->equinox;
+  return vtkAstroFrames::GetCelestialFrame(wcs->ctype[wcs->lng], wcs->radesys, headerEquinox, equinox);
+}
+
+/// Representative time of the observation (MJD, UTC): MJD-AVG, else MJD-OBS
+/// (as vtkAstroReprojector), 0 if unknown
+double ObservationMJD(const struct wcsprm* wcs)
+{
+  if (!wcs)
+    {
+    return 0.;
+    }
+  if (wcs->mjdavg != UNDEFINED && wcs->mjdavg > 0.)
+    {
+    return wcs->mjdavg;
+    }
+  if (wcs->mjdobs != UNDEFINED && wcs->mjdobs > 0.)
+    {
+    return wcs->mjdobs;
+    }
+  return 0.;
+}
+
+/// Rest frequency (Hz) and rest wavelength (m) of a WCS, one from the other
+/// if only one is given (0 if none)
+void RestFrequencyAndWavelength(const struct wcsprm* wcs, double& restFrequency, double& restWavelength)
+{
+  restFrequency = wcs && wcs->restfrq > 0. ? wcs->restfrq : 0.;
+  restWavelength = wcs && wcs->restwav > 0. ? wcs->restwav : 0.;
+  if (restFrequency <= 0. && restWavelength > 0.)
+    {
+    restFrequency = SPEED_OF_LIGHT / restWavelength;
+    }
+  if (restWavelength <= 0. && restFrequency > 0.)
+    {
+    restWavelength = SPEED_OF_LIGHT / restFrequency;
+    }
+}
+
+/// Spectral value (SI units of WCSLIB) of a type -> frequency (Hz)
+bool SpectralToFrequency(const std::string& type, double value, double restFrequency, double restWavelength,
+                         double& frequency)
+{
+  int stat[1] = {0};
+  double wavelength = 0.;
+  if (type == "FREQ")
+    {
+    frequency = value;
+    return true;
+    }
+  if (type == "VRAD")
+    {
+    return restFrequency > 0. && !vradfreq(restFrequency, 1, 1, 1, &value, &frequency, stat) && !stat[0];
+    }
+  if (type == "VELO")
+    {
+    return restFrequency > 0. && !velofreq(restFrequency, 1, 1, 1, &value, &frequency, stat) && !stat[0];
+    }
+  if (type == "VOPT")
+    {
+    return restWavelength > 0. && !voptwave(restWavelength, 1, 1, 1, &value, &wavelength, stat) && !stat[0] &&
+           !wavefreq(0., 1, 1, 1, &wavelength, &frequency, stat) && !stat[0];
+    }
+  if (type == "ZOPT")
+    {
+    return restWavelength > 0. && !zoptwave(restWavelength, 1, 1, 1, &value, &wavelength, stat) && !stat[0] &&
+           !wavefreq(0., 1, 1, 1, &wavelength, &frequency, stat) && !stat[0];
+    }
+  if (type == "WAVE")
+    {
+    return !wavefreq(0., 1, 1, 1, &value, &frequency, stat) && !stat[0];
+    }
+  if (type == "AWAV")
+    {
+    return !awavfreq(0., 1, 1, 1, &value, &frequency, stat) && !stat[0];
+    }
+  return false;
+}
+
+/// Frequency (Hz) -> spectral value of a type
+bool FrequencyToSpectral(const std::string& type, double frequency, double restFrequency, double restWavelength,
+                         double& value)
+{
+  int stat[1] = {0};
+  double wavelength = 0.;
+  if (type == "FREQ")
+    {
+    value = frequency;
+    return true;
+    }
+  if (type == "VRAD")
+    {
+    return restFrequency > 0. && !freqvrad(restFrequency, 1, 1, 1, &frequency, &value, stat) && !stat[0];
+    }
+  if (type == "VELO")
+    {
+    return restFrequency > 0. && !freqvelo(restFrequency, 1, 1, 1, &frequency, &value, stat) && !stat[0];
+    }
+  if (type == "VOPT")
+    {
+    return restWavelength > 0. && !freqwave(0., 1, 1, 1, &frequency, &wavelength, stat) && !stat[0] &&
+           !wavevopt(restWavelength, 1, 1, 1, &wavelength, &value, stat) && !stat[0];
+    }
+  if (type == "ZOPT")
+    {
+    return restWavelength > 0. && !freqwave(0., 1, 1, 1, &frequency, &wavelength, stat) && !stat[0] &&
+           !wavezopt(restWavelength, 1, 1, 1, &wavelength, &value, stat) && !stat[0];
+    }
+  if (type == "WAVE")
+    {
+    return !freqwave(0., 1, 1, 1, &frequency, &value, stat) && !stat[0];
+    }
+  if (type == "AWAV")
+    {
+    return !freqawav(0., 1, 1, 1, &frequency, &value, stat) && !stat[0];
+    }
+  return false;
+}
+
+/// Spectral axis of a WCS changed to a type (WCSLIB wcssptr; the spectral
+/// step of a CD matrix moved to PC/CDELT first). False if not possible.
+bool ChangeSpectralType(struct wcsprm* wcs, const std::string& type)
+{
+  if (!wcs || wcs->spec < 0)
+    {
+    return false;
+    }
+  if (SpectralCode(wcs->ctype[wcs->spec]) == type)
+    {
+    return true;
+    }
+  if ((wcs->altlin & 2) && !(wcs->altlin & 1))
+    {
+    vtkFITSReader::ConvertCDMatrixToPC(wcs);
+    if (wcsset(wcs))
+      {
+      return false;
+      }
+    }
+  int index = wcs->spec;
+  char ctypeS[9];
+  snprintf(ctypeS, sizeof(ctypeS), "%s-???", type.c_str());
+  return !wcssptr(wcs, &index, ctypeS) && !wcsset(wcs);
+}
+
+/// A copy of a WCS (wcsprm allocated with calloc, released with FreeWCS)
+struct wcsprm* CopyWCSStruct(const struct wcsprm* source)
+{
+  if (!source)
+    {
+    return nullptr;
+    }
+  struct wcsprm* copy = static_cast<struct wcsprm*>(calloc(1, sizeof(struct wcsprm)));
+  copy->flag = -1;
+  if (wcssub(1, source, nullptr, nullptr, copy) || wcsset(copy))
+    {
+    wcsfree(copy);
+    free(copy);
+    return nullptr;
+    }
+  return copy;
+}
+
+void FreeWCSStruct(struct wcsprm* wcs)
+{
+  if (wcs)
+    {
+    wcsfree(wcs);
+    free(wcs);
+    }
+}
+
+/// CTYPE codes of the celestial axes, RADESYS and EQUINOX of a frame
+void CelestialAxisCodes(int frame, const char*& longitude, const char*& latitude, const char*& radesys,
+                        double& equinox)
+{
+  longitude = "RA";
+  latitude = "DEC";
+  radesys = nullptr;
+  equinox = 0.;
+  switch (frame)
+    {
+    case vtkAstroFrames::ICRS:
+      radesys = "ICRS";
+      break;
+    case vtkAstroFrames::FK5:
+      radesys = "FK5";
+      equinox = 2000.;
+      break;
+    case vtkAstroFrames::FK4:
+      radesys = "FK4";
+      equinox = 1950.;
+      break;
+    case vtkAstroFrames::Galactic:
+      longitude = "GLON";
+      latitude = "GLAT";
+      break;
+    case vtkAstroFrames::Supergalactic:
+      longitude = "SLON";
+      latitude = "SLAT";
+      break;
+    case vtkAstroFrames::Ecliptic:
+      longitude = "ELON";
+      latitude = "ELAT";
+      equinox = 2000.;
+      break;
+    default:
+      break;
+    }
+}
+
+/// Decimal degrees: precision > 0 (readouts) precision + 3 decimals; 0 (axis
+/// labels) the shortest form up to 6 decimals
+std::string DecimalDegreesString(double value, int precision)
+{
+  std::ostringstream stream;
+  stream.setf(std::ios::fixed, std::ios::floatfield);
+  stream.precision(precision > 0 ? precision + 3 : 6);
+  stream << value;
+  std::string text = stream.str();
+  if (precision <= 0 && text.find('.') != std::string::npos)
+    {
+    text.erase(text.find_last_not_of('0') + 1);
+    if (!text.empty() && text.back() == '.')
+      {
+      text.pop_back();
+      }
+    }
+  if (text == "-0")
+    {
+    text = "0";
+    }
+  return text + "°";
+}
+
+/// A round step (1, 2, 5 x 10^n) for the decimal axis labels
+double DecimalTickStep(double length)
+{
+  if (!(length > 0.))
+    {
+    return 0.;
+    }
+  const double power = pow(10., floor(log10(length)));
+  const double mantissa = length / power;
+  const double rounded = mantissa <= 1. ? 1. : (mantissa <= 2. ? 2. : (mantissa <= 5. ? 5. : 10.));
+  return rounded * power;
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeDisplayNode::SetDisplaySkyFrame(int frame)
+{
+  if (frame != vtkMRMLAstroVolumeDisplayNode::AsInFile && frame != vtkAstroFrames::ICRS &&
+      frame != vtkAstroFrames::FK5 && frame != vtkAstroFrames::FK4 && frame != vtkAstroFrames::Galactic &&
+      frame != vtkAstroFrames::Supergalactic && frame != vtkAstroFrames::Ecliptic)
+    {
+    return;
+    }
+  if (this->DisplaySkyFrame != frame)
+    {
+    this->DisplaySkyFrame = frame;
+    this->Modified();
+    }
+}
+
+//----------------------------------------------------------------------------
+int vtkMRMLAstroVolumeDisplayNode::GetDisplaySkyFrame()
+{
+  return this->DisplaySkyFrame;
+}
+
+//----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeDisplayNode::SetDisplaySexagesimal(bool sexagesimal)
+{
+  if (this->DisplaySexagesimal != sexagesimal)
+    {
+    this->DisplaySexagesimal = sexagesimal;
+    this->Modified();
+    }
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::GetDisplaySexagesimal()
+{
+  return this->DisplaySexagesimal;
+}
+
+//----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeDisplayNode::SetDisplaySpectralAxis(int option)
+{
+  if (option < vtkMRMLAstroVolumeDisplayNode::SpectralAxisAsInFile ||
+      option > vtkMRMLAstroVolumeDisplayNode::SpectralAxisOpticalVelocity)
+    {
+    return;
+    }
+  if (this->DisplaySpectralAxis != option)
+    {
+    this->DisplaySpectralAxis = option;
+    this->Modified();
+    }
+}
+
+//----------------------------------------------------------------------------
+int vtkMRMLAstroVolumeDisplayNode::GetDisplaySpectralAxis()
+{
+  return this->DisplaySpectralAxis;
+}
+
+//----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeDisplayNode::SetDisplaySpectralFrame(int frame)
+{
+  if (frame != vtkMRMLAstroVolumeDisplayNode::AsInFile &&
+      (frame < vtkAstroFrames::Topocentric || frame > vtkAstroFrames::Galactocentric))
+    {
+    return;
+    }
+  if (this->DisplaySpectralFrame != frame)
+    {
+    this->DisplaySpectralFrame = frame;
+    this->Modified();
+    }
+}
+
+//----------------------------------------------------------------------------
+int vtkMRMLAstroVolumeDisplayNode::GetDisplaySpectralFrame()
+{
+  return this->DisplaySpectralFrame;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetFileSpectralType()
+{
+  if (!this->WCS || this->WCS->spec < 0)
+    {
+    return std::string();
+    }
+  // the spectral axis of the data after loading (the reader converts e.g.
+  // FREQ to VRAD) and the one of the file (vtkMRMLAstroVolumeStorageNode)
+  vtkMRMLVolumeNode* volume = this->GetVolumeNode();
+  const char* converted = volume ? volume->GetAttribute("FITSConverted.CTYPE3") : nullptr;
+  const char* original = volume ? volume->GetAttribute("FITSOriginal.CTYPE3") : nullptr;
+  const std::string readerType = converted ? SpectralCode(converted) : SpectralCode(this->WCS->ctype[this->WCS->spec]);
+  if (!original)
+    {
+    return readerType;
+    }
+  std::string fileType = original;
+  fileType.erase(0, fileType.find_first_not_of(" '"));
+  std::transform(fileType.begin(), fileType.end(), fileType.begin(), ::toupper);
+  // AIPS convention (VELO-LSR, FELO-HEL...): the velocity definition the
+  // reader translated it to
+  if (fileType.size() >= 8 && fileType[4] == '-' &&
+      (fileType.compare(0, 4, "VELO") == 0 || fileType.compare(0, 4, "FELO") == 0))
+    {
+    const std::string suffix = fileType.substr(5, 3);
+    if (suffix == "LSR" || suffix == "HEL" || suffix == "OBS")
+      {
+      return readerType;
+      }
+    }
+  const std::string code = SpectralCode(fileType.c_str());
+  return IsDisplaySpectralType(code) ? code : readerType;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetSkyFrameUnavailableReason(int frame)
+{
+  if (frame == vtkMRMLAstroVolumeDisplayNode::AsInFile)
+    {
+    return std::string();
+    }
+  if (!this->WCS || !this->Space || strcmp(this->Space, "WCS") || this->WCS->lng < 0 || this->WCS->lat < 0)
+    {
+    return "no celestial axes";
+    }
+  double equinox = 0.;
+  if (CelestialFrameOf(this->WCS, equinox) == vtkAstroFrames::CelestialUnknown)
+    {
+    return "celestial frame of the file not supported";
+    }
+  return std::string();
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetSpectralAxisUnavailableReason(int option)
+{
+  if (!this->WCS || !this->Space || strcmp(this->Space, "WCS") || this->WCS->spec < 0)
+    {
+    return "no spectral axis";
+    }
+  if (option == vtkMRMLAstroVolumeDisplayNode::SpectralAxisAsInFile)
+    {
+    return std::string();
+    }
+  if (option != vtkMRMLAstroVolumeDisplayNode::SpectralAxisFrequency && this->IsWavelengthAxis())
+    {
+    return "no rest wavelength: set the line";
+    }
+  const std::string type = option == vtkMRMLAstroVolumeDisplayNode::SpectralAxisFrequency ? "FREQ" :
+    (option == vtkMRMLAstroVolumeDisplayNode::SpectralAxisRadioVelocity ? "VRAD" : "VOPT");
+  struct wcsprm* trial = CopyWCSStruct(this->WCS);
+  const bool possible = trial && ChangeSpectralType(trial, type);
+  FreeWCSStruct(trial);
+  return possible ? std::string() : "spectral axis not convertible (rest frequency?)";
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetSpectralFrameUnavailableReason(int frame)
+{
+  if (!this->WCS || !this->Space || strcmp(this->Space, "WCS") || this->WCS->spec < 0)
+    {
+    return "no spectral axis";
+    }
+  if (frame == vtkMRMLAstroVolumeDisplayNode::AsInFile)
+    {
+    return std::string();
+    }
+  const int fileFrame = vtkAstroFrames::GetSpectralFrame(this->WCS->specsys);
+  if (fileFrame == vtkAstroFrames::SpectralUnknown)
+    {
+    return "no spectral frame in the file (SPECSYS)";
+    }
+  if (fileFrame == frame)
+    {
+    return std::string();
+    }
+  double equinox = 0.;
+  const int celestial = CelestialFrameOf(this->WCS, equinox);
+  if (celestial == vtkAstroFrames::CelestialUnknown)
+    {
+    return "no sky position";
+    }
+  double direction[2] = {0., 0.}, frequency = 0.;
+  const double mjd = ObservationMJD(this->WCS);
+  if (!vtkAstroFrames::ConvertCelestial(this->WCS->crval[this->WCS->lng], this->WCS->crval[this->WCS->lat],
+                                        celestial, equinox, vtkAstroFrames::ICRS, 0., mjd, direction) ||
+      !vtkAstroFrames::ConvertFrequency(1.e9, fileFrame, frame, direction[0], direction[1], mjd,
+                                        this->WCS->obsgeo, frequency))
+    {
+    return "no date or position of the observation (MJD-OBS, OBSGEO)";
+    }
+  return std::string();
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::UpdateDisplayWCS()
+{
+  if (!this->WCS || !this->Space || strcmp(this->Space, "WCS") || this->WCS->naxis < 1)
+    {
+    this->DisplayWCSValid = false;
+    return false;
+    }
+  // (the options are members: they change the time of the node)
+  if (this->DisplayWCS && this->DisplayWCSNodeTime == this->GetMTime())
+    {
+    return this->DisplayWCSValid;
+    }
+  this->DisplayWCSNodeTime = this->GetMTime();
+  this->DisplayFromSpectralFrame = -1;
+  this->DisplayToSpectralFrame = -1;
+  this->DisplayFromSkyFrame = -1;
+  this->DisplayToSkyFrame = -1;
+
+  FreeWCSStruct(this->DisplayWCS);
+  this->DisplayWCS = CopyWCSStruct(this->WCS);
+  this->DisplayWCSValid = this->DisplayWCS != nullptr;
+  if (!this->DisplayWCSValid)
+    {
+    return false;
+    }
+
+  // sky frame: the display WCS is a rotation of the celestial coordinates
+  // (WCSLIB wcsccs, the poles of the two frames from vtkAstroFrames: the
+  // names and the types of the axes); the coordinates of each point are
+  // converted exactly by GetDisplayWorld (vtkAstroFrames: e.g. the E-terms
+  // of aberration of FK4, not a rotation)
+  const int skyFrame = this->DisplaySkyFrame;
+  if (skyFrame != vtkMRMLAstroVolumeDisplayNode::AsInFile && this->GetSkyFrameUnavailableReason(skyFrame).empty())
+    {
+    double fromEquinox = 0.;
+    const int fromFrame = CelestialFrameOf(this->WCS, fromEquinox);
+    const char *longitude = nullptr, *latitude = nullptr, *radesys = nullptr;
+    double toEquinox = 0.;
+    CelestialAxisCodes(skyFrame, longitude, latitude, radesys, toEquinox);
+    const bool sameFrame = fromFrame == skyFrame &&
+      (fromEquinox == toEquinox || skyFrame == vtkAstroFrames::ICRS || skyFrame == vtkAstroFrames::Galactic ||
+       skyFrame == vtkAstroFrames::Supergalactic);
+    double pole1In2[2] = {0., 0.}, pole2In1[2] = {0., 0.};
+    const double epoch = ObservationMJD(this->WCS);
+    if (!sameFrame &&
+        vtkAstroFrames::ConvertCelestial(0., 90., fromFrame, fromEquinox, skyFrame, toEquinox, epoch, pole1In2) &&
+        vtkAstroFrames::ConvertCelestial(0., 90., skyFrame, toEquinox, fromFrame, fromEquinox, epoch, pole2In1))
+      {
+      struct wcsprm* rotated = CopyWCSStruct(this->DisplayWCS);
+      if (rotated && !wcsccs(rotated, pole1In2[0], pole1In2[1], pole2In1[0], longitude, latitude, radesys,
+                             toEquinox, nullptr))
+        {
+        FreeWCSStruct(this->DisplayWCS);
+        this->DisplayWCS = rotated;
+        this->DisplayFromSkyFrame = fromFrame;
+        this->DisplayFromSkyEquinox = fromEquinox;
+        this->DisplayToSkyFrame = skyFrame;
+        this->DisplayToSkyEquinox = toEquinox;
+        this->DisplaySkyEpoch = epoch;
+        }
+      else
+        {
+        FreeWCSStruct(rotated);
+        vtkWarningMacro("UpdateDisplayWCS: the celestial coordinates could not be shown in the "
+                        << vtkAstroFrames::GetCelestialFrameName(skyFrame) << " frame.");
+        }
+      }
+    }
+
+  // spectral axis (WCSLIB wcssptr)
+  if (this->DisplayWCS->spec >= 0)
+    {
+    std::string type;
+    switch (this->DisplaySpectralAxis)
+      {
+      case vtkMRMLAstroVolumeDisplayNode::SpectralAxisFrequency: type = "FREQ"; break;
+      case vtkMRMLAstroVolumeDisplayNode::SpectralAxisRadioVelocity: type = "VRAD"; break;
+      case vtkMRMLAstroVolumeDisplayNode::SpectralAxisOpticalVelocity: type = "VOPT"; break;
+      default: type = this->GetFileSpectralType(); break;
+      }
+    if (!type.empty() && type != SpectralCode(this->DisplayWCS->ctype[this->DisplayWCS->spec]) &&
+        (this->DisplaySpectralAxis == vtkMRMLAstroVolumeDisplayNode::SpectralAxisAsInFile ||
+         this->GetSpectralAxisUnavailableReason(this->DisplaySpectralAxis).empty()))
+      {
+      struct wcsprm* converted = CopyWCSStruct(this->DisplayWCS);
+      if (converted && ChangeSpectralType(converted, type))
+        {
+        FreeWCSStruct(this->DisplayWCS);
+        this->DisplayWCS = converted;
+        }
+      else
+        {
+        FreeWCSStruct(converted);
+        }
+      }
+    }
+
+  // spectral reference frame: converted per position (GetDisplayWorld)
+  const int spectralFrame = this->DisplaySpectralFrame;
+  if (this->DisplayWCS->spec >= 0 && spectralFrame != vtkMRMLAstroVolumeDisplayNode::AsInFile &&
+      this->GetSpectralFrameUnavailableReason(spectralFrame).empty())
+    {
+    const int fileFrame = vtkAstroFrames::GetSpectralFrame(this->WCS->specsys);
+    if (fileFrame != spectralFrame)
+      {
+      this->DisplayFromSpectralFrame = fileFrame;
+      this->DisplayToSpectralFrame = spectralFrame;
+      }
+    snprintf(this->DisplayWCS->specsys, 72, "%s", vtkAstroFrames::GetSpectralFrameName(spectralFrame));
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+struct wcsprm* vtkMRMLAstroVolumeDisplayNode::GetDisplayWCSStruct()
+{
+  return this->UpdateDisplayWCS() ? this->DisplayWCS : nullptr;
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::ConvertDisplaySpectralFrame(double& spectral, double longitude, double latitude)
+{
+  double equinox = 0.;
+  const int celestial = CelestialFrameOf(this->WCS, equinox);
+  const double mjd = ObservationMJD(this->WCS);
+  double direction[2] = {0., 0.};
+  if (!std::isfinite(spectral) ||
+      !vtkAstroFrames::ConvertCelestial(longitude, latitude, celestial, equinox, vtkAstroFrames::ICRS, 0., mjd,
+                                        direction))
+    {
+    return false;
+    }
+  const std::string type = SpectralCode(this->DisplayWCS->ctype[this->DisplayWCS->spec]);
+  double restFrequency = 0., restWavelength = 0.;
+  RestFrequencyAndWavelength(this->DisplayWCS, restFrequency, restWavelength);
+  double frequency = 0., converted = 0.;
+  if (!SpectralToFrequency(type, spectral, restFrequency, restWavelength, frequency) ||
+      !vtkAstroFrames::ConvertFrequency(frequency, this->DisplayFromSpectralFrame, this->DisplayToSpectralFrame,
+                                        direction[0], direction[1], mjd, this->WCS->obsgeo, converted) ||
+      !FrequencyToSpectral(type, converted, restFrequency, restWavelength, spectral))
+    {
+    return false;
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::GetDisplayWorld(int numberOfPoints, const double* pixel,
+                                                    double* world, int* stat)
+{
+  if (numberOfPoints <= 0 || !pixel || !world || !stat || !this->UpdateDisplayWCS())
+    {
+    return false;
+    }
+  const int naxis = this->DisplayWCS->naxis;
+  if (naxis > 4)
+    {
+    return false;
+    }
+  std::vector<double> imgcrd(numberOfPoints * 4, 0.), phi(numberOfPoints, 0.), theta(numberOfPoints, 0.);
+  std::fill(world, world + numberOfPoints * 4, 0.);
+  // points outside the domain of the projection have stat != 0 (not an error)
+  const int status = wcsp2s(this->DisplayWCS, numberOfPoints, 4, pixel, imgcrd.data(), phi.data(),
+                            theta.data(), world, stat);
+  if (status && status != WCSERR_BAD_PIX)
+    {
+    return false;
+    }
+  const int spec = this->DisplayWCS->spec;
+  std::vector<double> data;
+  std::vector<int> dataStat;
+  const bool spectralConversion = this->DisplayFromSpectralFrame >= 0 && spec >= 0 && spec < 4;
+  const bool skyConversion = this->DisplayToSkyFrame >= 0 && this->WCS->lng >= 0 && this->WCS->lat >= 0 &&
+                             this->DisplayWCS->lng == this->WCS->lng && this->DisplayWCS->lat == this->WCS->lat;
+  if (spectralConversion || skyConversion)
+    {
+    // the direction of each point from the WCS of the data
+    data.assign(numberOfPoints * 4, 0.);
+    dataStat.assign(numberOfPoints, 0);
+    const int dataStatus = wcsp2s(this->WCS, numberOfPoints, 4, pixel, imgcrd.data(), phi.data(),
+                                  theta.data(), data.data(), dataStat.data());
+    if (dataStatus && dataStatus != WCSERR_BAD_PIX)
+      {
+      data.clear();
+      }
+    }
+  for (int point = 0; point < numberOfPoints; point++)
+    {
+    bool valid = stat[point] == 0;
+    const bool direction = !data.empty() && !dataStat[point];
+    if (valid && skyConversion)
+      {
+      double converted[2] = {0., 0.};
+      valid = direction &&
+        vtkAstroFrames::ConvertCelestial(data[point * 4 + this->WCS->lng], data[point * 4 + this->WCS->lat],
+                                         this->DisplayFromSkyFrame, this->DisplayFromSkyEquinox,
+                                         this->DisplayToSkyFrame, this->DisplayToSkyEquinox, this->DisplaySkyEpoch,
+                                         converted);
+      if (valid)
+        {
+        world[point * 4 + this->WCS->lng] = converted[0];
+        world[point * 4 + this->WCS->lat] = converted[1];
+        }
+      }
+    if (valid && spectralConversion)
+      {
+      valid = direction &&
+        this->ConvertDisplaySpectralFrame(world[point * 4 + spec], data[point * 4 + this->WCS->lng],
+                                          data[point * 4 + this->WCS->lat]);
+      }
+    if (!valid)
+      {
+      stat[point] = stat[point] ? stat[point] : 1;
+      for (int axis = 0; axis < 4; axis++)
+        {
+        world[point * 4 + axis] = std::numeric_limits<double>::quiet_NaN();
+        }
+      }
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::GetDisplaySpace(const double ijk[3], double world[3])
+{
+  // IJK (voxel centers from 0) to FITS pixel coordinates (from 1)
+  double pixel[4] = {ijk[0] + 1., ijk[1] + 1., ijk[2] + 1., 1.}, displayWorld[4] = {0., 0., 0., 0.};
+  int stat[1] = {0};
+  if (!this->GetDisplayWorld(1, pixel, displayWorld, stat) || stat[0])
+    {
+    return false;
+    }
+  std::copy(displayWorld, displayWorld + 3, world);
+  return true;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetDisplaySpectralType()
+{
+  struct wcsprm* wcs = this->GetDisplayWCSStruct();
+  return wcs && wcs->spec >= 0 ? SpectralCode(wcs->ctype[wcs->spec]) : std::string();
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetDisplaySpectralQuantity()
+{
+  const std::string type = this->GetDisplaySpectralType();
+  if (type == "FREQ")
+    {
+    return "frequency";
+    }
+  if (type == "WAVE" || type == "AWAV")
+    {
+    return "wavelength";
+    }
+  if (type == "VRAD" || type == "VOPT" || type == "VELO")
+    {
+    return "velocity";
+    }
+  // no spectral axis in the WCS (e.g. PV diagrams: the spectral axis is in
+  // the attributes) or other types: as the data
+  return this->SpaceQuantities->GetValue(2);
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetDisplaySpectralFrameName()
+{
+  struct wcsprm* wcs = this->GetDisplayWCSStruct();
+  if (!wcs)
+    {
+    return std::string();
+    }
+  std::string frame = wcs->specsys;
+  frame.erase(frame.find_last_not_of(' ') + 1);
+  return frame;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::AddDisplaySpectralInfoToStringZ(std::string value)
+{
+  const std::string type = this->GetDisplaySpectralType();
+  if (type.empty())
+    {
+    return value;
+    }
+  const std::string frame = this->GetDisplaySpectralFrameName();
+  return value + " (" + type + (frame.empty() ? std::string() : ", " + frame) + ")";
+}
+
+//----------------------------------------------------------------------------
 double vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxis(const double worldA,
                                                           const double worldB,
                                                           const double wcsStep,
@@ -575,9 +1385,10 @@ double vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxisX(const double worldA,
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
   if (selectionNode)
     {
-    // longitudes other than the right ascension: in degrees
+    // sexagesimal right ascension in hours; the other longitudes and the
+    // decimal format in degrees
     vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
-      this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
+      this->DisplaySexagesimal && this->IsLongitudeRightAscension() ? "time" : "length");
     return vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxis(worldA, worldB, wcsStep, unitNode);
     }
   return 0.;
@@ -609,8 +1420,8 @@ double vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxisZ(const double worldA,
     {
     // wavelengths have no unit node: the ticks are rounded as velocities
     // (plain numbers, in the units of the WCS)
-    const std::string quantity = this->SpaceQuantities->GetValue(2) == "wavelength" ?
-      std::string("velocity") : this->SpaceQuantities->GetValue(2);
+    const std::string displayQuantity = this->GetDisplaySpectralQuantity();
+    const std::string quantity = displayQuantity == "wavelength" ? std::string("velocity") : displayQuantity;
     vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(quantity.c_str());
     return vtkMRMLAstroVolumeDisplayNode::GetFirstWcsTickAxis(worldA, worldB, wcsStep, unitNode);
     }
@@ -775,11 +1586,17 @@ double vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxisX(const double wcsLength
 {
   vtkMRMLSelectionNode* selectionNode =  vtkMRMLSelectionNode::SafeDownCast(
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
+  if (!this->DisplaySexagesimal)
+    {
+    // decimal degrees: 1, 2, 5 x 10^n
+    const int requested = std::max(1, *numberOfPoints);
+    *numberOfPoints = requested + 3;
+    return DecimalTickStep(wcsLength / requested);
+    }
   if (selectionNode)
     {
-    // longitudes other than the right ascension: in degrees
-    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
-      this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
+    // sexagesimal right ascension in hours, the other longitudes in degrees
+    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->IsLongitudeRightAscension() ? "time" : "length");
     return vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxis(wcsLength, numberOfPoints, unitNode);
     }
   return 0.;
@@ -791,6 +1608,13 @@ double vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxisY(const double wcsLength
 {
   vtkMRMLSelectionNode* selectionNode =  vtkMRMLSelectionNode::SafeDownCast(
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
+  if (!this->DisplaySexagesimal)
+    {
+    // decimal degrees: 1, 2, 5 x 10^n
+    const int requested = std::max(1, *numberOfPoints);
+    *numberOfPoints = requested + 3;
+    return DecimalTickStep(wcsLength / requested);
+    }
   if (selectionNode)
     {
     vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(1).c_str());
@@ -807,8 +1631,8 @@ double vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxisZ(const double wcsLength
               this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
   if (selectionNode)
     {
-    const std::string quantity = this->SpaceQuantities->GetValue(2) == "wavelength" ?
-      std::string("velocity") : this->SpaceQuantities->GetValue(2);
+    const std::string displayQuantity = this->GetDisplaySpectralQuantity();
+    const std::string quantity = displayQuantity == "wavelength" ? std::string("velocity") : displayQuantity;
     vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(quantity.c_str());
     return vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxis(wcsLength, numberOfPoints, unitNode);
     }
@@ -831,6 +1655,30 @@ void vtkMRMLAstroVolumeDisplayNode::ReadXMLAttributes(const char** atts)
     if (!strcmp(attName, "FitSlices"))
       {
       this->FitSlices = StringToInt(attValue);
+      continue;
+      }
+
+    if (!strcmp(attName, "DisplaySkyFrame"))
+      {
+      this->SetDisplaySkyFrame(StringToInt(attValue));
+      continue;
+      }
+
+    if (!strcmp(attName, "DisplaySexagesimal"))
+      {
+      this->SetDisplaySexagesimal(StringToInt(attValue) != 0);
+      continue;
+      }
+
+    if (!strcmp(attName, "DisplaySpectralAxis"))
+      {
+      this->SetDisplaySpectralAxis(StringToInt(attValue));
+      continue;
+      }
+
+    if (!strcmp(attName, "DisplaySpectralFrame"))
+      {
+      this->SetDisplaySpectralFrame(StringToInt(attValue));
       continue;
       }
 
@@ -925,6 +1773,10 @@ void vtkMRMLAstroVolumeDisplayNode::Copy(vtkMRMLNode *anode)
 
   this->SetInputImageDataConnection(node->GetInputImageDataConnection());
   this->SetFitSlices(node->GetFitSlices());
+  this->SetDisplaySkyFrame(node->GetDisplaySkyFrame());
+  this->SetDisplaySexagesimal(node->GetDisplaySexagesimal());
+  this->SetDisplaySpectralAxis(node->GetDisplaySpectralAxis());
+  this->SetDisplaySpectralFrame(node->GetDisplaySpectralFrame());
   this->SetContoursColor(node->GetContoursColor());
   this->SetSpaceQuantities(node->GetSpaceQuantities());
   this->SetSpace(node->GetSpace());
@@ -1284,9 +2136,13 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueX(const doub
     RightAscensionDegree -= 360.;
     }
 
-  // longitudes other than the right ascension: in degrees
-  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(
-    this->IsLongitudeRightAscension() ? this->SpaceQuantities->GetValue(0).c_str() : "length");
+  if (!this->DisplaySexagesimal)
+    {
+    std::copy(oldOutputValues, oldOutputValues + 3, outputValues);
+    return DecimalDegreesString(RightAscensionDegree, precision);
+    }
+  // sexagesimal right ascension in h m s, the other longitudes in d m s
+  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->IsLongitudeRightAscension() ? "time" : "length");
   return this->GetDisplayStringFromValue(world, unitNode, precision, oldOutputValues, outputValues, additionalSpace);
 }
 
@@ -1312,6 +2168,11 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueY(const doub
     return "";
     }
 
+  if (!this->DisplaySexagesimal)
+    {
+    std::copy(oldOutputValues, oldOutputValues + 3, outputValues);
+    return DecimalDegreesString(DeclinationDegree, precision);
+    }
    vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(1).c_str());
    return this->GetDisplayStringFromValue(DeclinationDegree, unitNode, precision, oldOutputValues, outputValues, additionalSpace);
 }
@@ -1332,7 +2193,8 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueZ(const doub
 
   // wavelengths (m for WCSLIB) in Angstrom: formatted here (Slicer's unit
   // nodes and their settings do not take the factor 1e10)
-  if (this->SpaceQuantities->GetValue(2) == "wavelength")
+  const std::string quantity = this->GetDisplaySpectralQuantity();
+  if (quantity == "wavelength")
     {
     std::ostringstream stream;
     stream.setf(std::ios::fixed, std::ios::floatfield);
@@ -1340,7 +2202,7 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueZ(const doub
     stream << world * 1.e10 << " \u00C5";
     return stream.str();
     }
-  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->SpaceQuantities->GetValue(2).c_str());
+  vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(quantity.c_str());
   return this->GetDisplayStringFromValue(world, unitNode, precision, oldOutputValues, outputValues, additionalSpace);
 }
 
