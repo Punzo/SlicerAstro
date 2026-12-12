@@ -4,6 +4,11 @@ Tilted-ring models of the kinematics of disk galaxies with
 [3DBarolo](https://bbarolo.readthedocs.io) (Di Teodoro & Fraternali 2015):
 the model is fitted directly on the data cube, with the beam of the data.
 
+3DBarolo and FFTW are distributed under the GPL-2 (the rest of SlicerAstro
+is BSD 3-Clause, see [Licence](../../about/license.md)). In the 3D Slicer
+extension the panel asks once to accept the GPL-2 before the first
+operation (**Accept and continue**); SlicerAstroApp does not ask.
+
 ## Setup
 
 - **Galaxy**: *Find source* (3DBarolo searches the largest source in the

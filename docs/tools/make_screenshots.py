@@ -427,6 +427,7 @@ def shot_model():
     wb.inspector.tabs["Model"].click()
     wait(2.0)
     widget = slicer.modules.astromodeling.widgetRepresentation()
+    widget.acceptLicence()  # (3D Slicer extension: GPL-2 of 3DBarolo, FFTW)
     logic = slicer.modules.astromodeling.logic()
     parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroModelingParametersNode")
     for operation in (widget.estimate, widget.fit):

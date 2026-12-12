@@ -21,6 +21,7 @@
 // Qt includes
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
@@ -33,10 +34,12 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QTextStream>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 // VTK includes
@@ -166,6 +169,28 @@ const RingParameter RingParameters[] = {
 } // end of anonymous namespace
 
 //-----------------------------------------------------------------------------
+namespace
+{
+/// The setting of the accepted GPL-2 licence of 3DBarolo and FFTW
+const char* LicenceSettingsKey = "SlicerAstro/Modeling/GPLAccepted";
+const char* LicenceUrl = "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html";
+/// Accepted in this session (kept also if the settings are cleared, e.g. by
+/// another 3D Slicer started for testing, which clears its settings)
+bool LicenceAcceptedInSession = false;
+
+/// SlicerAstroApp (main application name "SlicerAstro") states the licences
+/// in its About and documentation: no approval in the panel
+bool LicenceApprovalNeeded()
+{
+  qSlicerApplication* app = qSlicerApplication::application();
+  if (LicenceAcceptedInSession || (app && app->mainApplicationName() == "SlicerAstro"))
+    {
+    return false;
+    }
+  return !QSettings().value(LicenceSettingsKey, false).toBool();
+}
+}
+
 class qSlicerAstroModelingModuleWidgetPrivate
 {
   Q_DECLARE_PUBLIC(qSlicerAstroModelingModuleWidget);
@@ -187,6 +212,8 @@ public:
   bool embedded() const;
   bool hasResults() const;
   void start(int operation);
+  /// The notice of the GPL-2 licence (3D Slicer extension, until accepted)
+  void updateLicence();
   void appendLog(const QString& text);
   void updateFromNode();
   void updateBeam();
@@ -197,6 +224,7 @@ public:
   void setSliceObservers(bool observe);
 
   qSlicerAstroPanelHeader* Header{nullptr};
+  qSlicerAstroMessageWidget* LicenceMessage{nullptr};
   qSlicerAstroDatasetSelector* InputVolumeNodeSelector{nullptr};
   qSlicerAstroMessageWidget* Message{nullptr};
   QWidget* Setup{nullptr};
@@ -396,6 +424,21 @@ void qSlicerAstroModelingModuleWidgetPrivate::init()
   this->InputVolumeNodeSelector->setNoneText(qSlicerAstroModelingModuleWidget::tr("Select a data cube"));
   this->InputVolumeNodeSelector->setToolTip(qSlicerAstroModelingModuleWidget::tr("Data cube of the galaxy modelled."));
   bodyLayout->addWidget(this->InputVolumeNodeSelector);
+  this->LicenceMessage = new qSlicerAstroMessageWidget(body);
+  this->LicenceMessage->setObjectName("LicenceMessageWidget");
+  bodyLayout->addWidget(this->LicenceMessage);
+  QObject::connect(this->LicenceMessage, &qSlicerAstroMessageWidget::actionTriggered, q,
+                   [q](const QString& name)
+    {
+    if (name == "accept")
+      {
+      q->acceptLicence();
+      }
+    else if (name == "licence")
+      {
+      QDesktopServices::openUrl(QUrl(LicenceUrl));
+      }
+    });
   this->Message = new qSlicerAstroMessageWidget(body);
   this->Message->setObjectName("MessageWidget");
   bodyLayout->addWidget(this->Message);
@@ -1268,11 +1311,37 @@ void qSlicerAstroModelingModuleWidgetPrivate::appendLog(const QString& text)
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroModelingModuleWidgetPrivate::updateLicence()
+{
+  if (!LicenceApprovalNeeded())
+    {
+    this->LicenceMessage->clearMessage();
+    return;
+    }
+  if (!this->LicenceMessage->text().isEmpty())
+    {
+    return;
+    }
+  this->LicenceMessage->showMessage("info", qSlicerAstroModelingModuleWidget::tr(
+    "Modelling uses 3DBarolo and FFTW, distributed under the GNU General Public License "
+    "version 2 (GPL-2); the rest of SlicerAstro is BSD 3-Clause. To use this module, "
+    "accept the terms of the GPL-2 (asked once)."));
+  this->LicenceMessage->addAction("accept", qSlicerAstroModelingModuleWidget::tr("Accept and continue"), true);
+  this->LicenceMessage->addAction("licence", qSlicerAstroModelingModuleWidget::tr("Read the GPL-2"));
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroModelingModuleWidgetPrivate::start(int operation)
 {
   vtkSlicerAstroModelingLogic* logic = this->logic();
   if (!logic || !this->parametersNode || logic->IsOperationRunning())
     {
+    return;
+    }
+  if (LicenceApprovalNeeded())
+    {
+    this->updateLicence();
+    this->updateRunning();
     return;
     }
   this->Message->clearMessage();
@@ -1301,7 +1370,8 @@ void qSlicerAstroModelingModuleWidgetPrivate::updateRunning()
 {
   vtkSlicerAstroModelingLogic* logic = this->logic();
   const bool running = logic && logic->IsOperationRunning();
-  const bool ready = this->parametersNode && this->inputVolume();
+  this->updateLicence();
+  const bool ready = this->parametersNode && this->inputVolume() && !LicenceApprovalNeeded();
   this->Setup->setEnabled(ready && !running);
   this->EstimateButton->setEnabled(ready && !running);
   for (qSlicerAstroRunButton* button : {this->CreateButton, this->FitButton, this->UpdateButton})
@@ -1877,6 +1947,21 @@ void qSlicerAstroModelingModuleWidget::updateModelFromTable()
 {
   Q_D(qSlicerAstroModelingModuleWidget);
   d->start(vtkMRMLAstroModelingParametersNode::UPDATE);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroModelingModuleWidget::licenceAccepted() const
+{
+  return !LicenceApprovalNeeded();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroModelingModuleWidget::acceptLicence()
+{
+  Q_D(qSlicerAstroModelingModuleWidget);
+  LicenceAcceptedInSession = true;
+  QSettings().setValue(LicenceSettingsKey, true);
+  d->updateRunning();
 }
 
 //-----------------------------------------------------------------------------

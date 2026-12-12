@@ -50,7 +50,7 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         slicer.mrmlScene.Clear(0)
 
     def runTest(self):
-        for test in (self.test_EstimateInitialParameters, self.test_CreateFitAndUpdate,
+        for test in (self.test_LicenceApproval, self.test_EstimateInitialParameters, self.test_CreateFitAndUpdate,
                      self.test_CancelFit, self.test_DoublePrecision, self.test_Mask, self.test_BeamStatus,
                      self.test_PVSlicesAfterSceneReload):
             self.setUp()
@@ -70,6 +70,8 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         mainWindow.moduleSelector().selectModule("AstroVolume")
         mainWindow.moduleSelector().selectModule("AstroModeling")
         widget = slicer.modules.astromodeling.widgetRepresentation()
+        # the GPL-2 licence of 3DBarolo and FFTW (asked once in the extension)
+        widget.acceptLicence()
         parametersNode = widget.mrmlAstroModelingParametersNode()
         self.assertEqual(parametersNode.GetInputVolumeNodeID(), volumeNode.GetID())
         return volumeNode, widget, parametersNode
@@ -132,6 +134,48 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
     #
     # tests
     #
+
+    def test_LicenceApproval(self):
+        """3DBarolo and FFTW are GPL-2: in the 3D Slicer extension the panel
+        asks to accept their licence (inline notice, once, kept in the
+        settings) before any operation; SlicerAstroApp states the licences in
+        its About and documentation and does not ask."""
+        settingsKey = "SlicerAstro/Modeling/GPLAccepted"
+        settings = qt.QSettings()
+        saved = settings.value(settingsKey)
+        try:
+            settings.remove(settingsKey)
+            import AstroSampleData
+            volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("NGC2403")
+            slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(volumeNode.GetID())
+            slicer.util.mainWindow().moduleSelector().selectModule("AstroModeling")
+            widget = slicer.modules.astromodeling.widgetRepresentation()
+            notice = slicer.util.findChild(widget, "LicenceMessageWidget")
+            fitButton = slicer.util.findChild(widget, "FitPushButton")
+            slicer.app.processEvents()
+            if slicer.app.mainApplicationName == "SlicerAstro":
+                self.assertTrue(widget.licenceAccepted())
+                self.assertFalse(notice.isVisibleTo(widget))
+                self.assertTrue(fitButton.enabled)
+                return
+            self.assertFalse(widget.licenceAccepted())
+            self.assertTrue(notice.isVisibleTo(widget))
+            self.assertIn("GPL-2", notice.text)
+            self.assertFalse(fitButton.enabled)
+            # no operation before the licence is accepted
+            widget.fit()
+            self.assertFalse(slicer.modules.astromodeling.logic().IsOperationRunning())
+            slicer.util.findChild(notice, "accept").click()
+            slicer.app.processEvents()
+            self.assertTrue(widget.licenceAccepted())
+            self.assertTrue(settings.value(settingsKey) in (True, "true"))
+            self.assertFalse(notice.isVisibleTo(widget))
+            self.assertTrue(fitButton.enabled)
+        finally:
+            if saved is None:
+                settings.remove(settingsKey)
+            else:
+                settings.setValue(settingsKey, saved)
 
     def test_CreateFitAndUpdate(self):
         """Model from the estimated parameters, a short fit of the rotation

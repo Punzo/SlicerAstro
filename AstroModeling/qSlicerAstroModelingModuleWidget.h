@@ -65,6 +65,11 @@ public:
   Q_INVOKABLE qSlicerAstroRingPlot* ringPlot() const;
   /// The column of the rings table shown in the plot (e.g. "VRot")
   Q_INVOKABLE QString ringParameter() const;
+  /// Whether the operations may run: 3DBarolo and FFTW are GPL-2, so in the
+  /// 3D Slicer extension the user accepts their licence once (inline notice
+  /// of the panel, kept in the settings); always true in SlicerAstroApp,
+  /// whose About and documentation state the licences
+  Q_INVOKABLE bool licenceAccepted() const;
 
 public slots:
   /// The data cube of the model
@@ -76,6 +81,8 @@ public slots:
   /// The model of the rings of the table (e.g. edited rings)
   void updateModelFromTable();
   void cancelOperation();
+  /// Accept the GPL-2 licence of 3DBarolo and FFTW (kept in the settings)
+  void acceptLicence();
   /// The ring parameter shown in the plot (a column of the rings table)
   void setRingParameter(const QString& column);
   /// The plot of the rings in a plot view of the layout
