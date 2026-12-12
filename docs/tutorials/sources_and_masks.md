@@ -27,7 +27,8 @@ Open the **Mask** tab of the inspector:
   `SoFiA J050439.39+431804.7`). The eye shows or hides a segment;
 - **Edit** opens the Segment Editor in the tab. Choose a segment, then an
   effect: **Paint** or **Erase** with a brush, **Draw**, **Threshold**, or
-  the **Cloud Lasso** of SlicerAstro. The Cloud Lasso draws a lasso around a
+  the **Cloud Lasso** of SlicerAstro (see
+  [below](#select-a-galaxy-with-the-cloud-lasso)). The Cloud Lasso draws a lasso around a
   cloud of emission and keeps the voxels within a range of intensities,
   from 3 times the noise by default (`n` `m` lower or raise the minimum,
   `k` `l` the maximum, `c` turns on or off the update of the last lasso
@@ -41,6 +42,49 @@ a few voxels of its edge in the channel map. Undo with `Ctrl+Z`.
 The mask is used by the other steps: the moment maps and spectra of the
 sources only (next tutorial), the region of 3DBarolo, and the crop or
 blanking of the cube (**Process › Crop / blank**).
+
+## Select a galaxy with the Cloud Lasso
+
+The Cloud Lasso selects a cloud of emission: you draw a lasso around it, and
+the voxels inside the lasso with an intensity in a range are added to the
+segment (by default, from 3 times the noise to the maximum of the cube).
+Drawn in the 3D view, the lasso goes through the whole cube along the line
+of sight; drawn in a channel map, it selects only the channel shown.
+
+Make your own mask of the largest galaxy of WEIN069:
+
+1. In the **Mask** tab, click **Edit**. Click the eye above the list to hide
+   the SoFiA segments, then **+**: a new segment, `Segment_1`, is added and
+   selected.
+2. Choose the **Cloud Lasso** (the lasso icon among the effects). The
+   **Editable intensity range** under **Masking** is the range of the lasso.
+3. In the bar of the 3D view, click **Look from** and choose **From z**: you
+   look along the velocity axis, at the sky as in the channel maps (east on
+   the left).
+4. Drag a lasso around the largest galaxy, the one with the tidal tail,
+   following its outline. When you release the button, its emission in all
+   the channels is added to the segment.
+
+   ![A free-form lasso drawn around the largest galaxy of WEIN069 in the 3D view, seen along the velocity axis](../images/workbench_cloudlasso_3d.webp)
+
+5. Rotate the 3D view: the segment is the galaxy and its tail in 3D. A few
+   small clouds of noise above 3 times the noise are selected too: the
+   **Islands** effect removes them.
+6. Now a lasso in a channel map: click **+** for a second segment, and drag a
+   lasso around the source to the west in a channel map. While you draw, the
+   voxels of the channel that the lasso selects are shown in the colour of
+   the segment; only that channel is filled. Move to another channel with the
+   scrubber and draw again to add it.
+7. Tune the selection: press `c` (**Update the last lasso with the intensity
+   range**), then `m` to raise the minimum of the range: the last lasso is
+   applied again and keeps only the brighter emission; `n` lowers the
+   minimum again.
+
+![The Cloud Lasso: the largest galaxy selected in the 3D view through all the channels (pink), and a lasso being drawn around the source to the west in a channel map (cyan)](../images/workbench_cloudlasso.webp)
+
+Show the SoFiA segment of the galaxy again (its eye) to compare the two
+masks. `x` switches the lasso between **Fill** and **Erase** (erase the
+voxels inside the lasso), and `Ctrl+Z` undoes the last lasso.
 
 ## The catalogue
 

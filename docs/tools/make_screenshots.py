@@ -270,6 +270,199 @@ def shot_mask():
     save("workbench_mask")
 
 
+def freeformOutline(points, margin=0.15, steps=72):
+    """A hand-drawn lasso around points (display coordinates): their convex
+    hull, widened by a margin, walked at even steps with a small wobble."""
+    import math
+    points = sorted(set((round(x, 1), round(y, 1)) for x, y in points))
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for point in points:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], point) <= 0:
+            lower.pop()
+        lower.append(point)
+    for point in reversed(points):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], point) <= 0:
+            upper.pop()
+        upper.append(point)
+    hull = lower[:-1] + upper[:-1]
+    cx = sum(x for x, _ in hull) / len(hull)
+    cy = sum(y for _, y in hull) / len(hull)
+    size = max(max(x for x, _ in hull) - min(x for x, _ in hull), max(y for _, y in hull) - min(y for _, y in hull))
+    widened = []
+    for x, y in hull:
+        dx, dy = x - cx, y - cy
+        length = math.hypot(dx, dy) or 1.0
+        widened.append((x + dx / length * margin * size, y + dy / length * margin * size))
+    closed = widened + widened[:1]
+    lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(closed, closed[1:])]
+    total = sum(lengths)
+    outline = []
+    for index in range(steps + 1):
+        target = total * index / steps
+        for (a, b), length in zip(zip(closed, closed[1:]), lengths):
+            if target <= length or (a, b) == (closed[-2], closed[-1]):
+                t = target / length if length else 0.0
+                wobble = 0.02 * size * math.sin(5 * 2 * math.pi * index / steps)
+                x, y = a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
+                dx, dy = x - cx, y - cy
+                length2 = math.hypot(dx, dy) or 1.0
+                outline.append((x + dx / length2 * wobble, y + dy / length2 * wobble))
+                break
+            target -= length
+    return outline
+
+
+def drawLasso(view, center, radius, steps=48, beforeRelease=None, path=None):
+    """A left-drag along a circle (or along path) in a view (display
+    coordinates of its render window, origin at the bottom left), as a user
+    draws a lasso; beforeRelease: called while the lasso is drawn (button
+    down)."""
+    import math
+    interactor = view.interactor()
+    if path:
+        points = [(int(x), int(y)) for x, y in path]
+    else:
+        points = [(int(center[0] + radius * math.cos(2 * math.pi * i / steps)),
+                   int(center[1] + radius * math.sin(2 * math.pi * i / steps))) for i in range(steps + 1)]
+    interactor.SetEventInformation(points[0][0], points[0][1], 0, 0, chr(0), 0, None)
+    interactor.MouseMoveEvent()
+    interactor.LeftButtonPressEvent()
+    for x, y in points[1:]:
+        interactor.SetEventInformation(x, y, 0, 0, chr(0), 0, None)
+        interactor.MouseMoveEvent()
+        slicer.app.processEvents()
+    if beforeRelease:
+        beforeRelease()
+    interactor.LeftButtonReleaseEvent()
+    wait(1.0)
+
+
+def shot_cloudlasso():
+    """The Cloud Lasso: a lasso drawn in the 3D view around the largest
+    galaxy of WEIN069 (the cube seen along the spectral axis: all its
+    channels, the voxels from 3 times the noise) fills a new segment, then a
+    lasso drawn in a channel map around the source to the west (that
+    channel only) fills a second one; the SoFiA segments hidden. Pictures
+    while the lassos are drawn."""
+    wb = fresh()
+    cube, sofia = openDataset(wb, "WEIN069", "WEIN069_MASK")
+    wb.setViewLayout(2)
+    wait(1.0)
+    wb.inspector.tabs["Mask"].click()
+    wait(1.0)
+    masks = wb.inspector.masksWidget
+    find("MasksEdit", masks).click()
+    wait(1.0)
+    mask = slicer.modules.astrovolume.logic().GetMaskSegmentationForVolume(cube, False)
+    segmentation = mask.GetSegmentation()
+    # the largest SoFiA source: where the lasso is drawn
+    import numpy as np
+    largest, largestCount = None, -1
+    for index in range(segmentation.GetNumberOfSegments()):
+        segmentID = segmentation.GetNthSegmentID(index)
+        voxels = slicer.util.arrayFromSegmentBinaryLabelmap(mask, segmentID, cube)
+        if int(voxels.sum()) > largestCount:
+            largest, largestCount, largestVoxels = segmentID, int(voxels.sum()), voxels
+    # its voxels (the segments share one labelmap, whose bounds are the
+    # whole cube)
+    k, j, i = np.nonzero(largestVoxels)
+    ijkToRAS = vtk.vtkMatrix4x4()
+    cube.GetIJKToRASMatrix(ijkToRAS)
+    find("MasksShowAll", masks).click()
+    wait(0.5)
+    find("MasksAddSegment", masks).click()
+    wait(0.5)
+    # the new segment in a colour of its own (the SoFiA ones are hidden)
+    added = segmentation.GetNthSegmentID(segmentation.GetNumberOfSegments() - 1)
+    segmentation.GetSegment(added).SetColor(1.0, 0.42, 0.72)
+    find("AstroCloudLasso", find("MasksEffects", masks)).click()
+    wait(1.0)
+    arrange(wb)
+    # the 3D view along the velocity axis, the sky as in the channel maps
+    # (east on the left): Look from > From z of its bar
+    view = threeDView()
+    bar = wb.views.bars.get(threeDKey())
+    bar.fillAxesMenu()
+    fromZ = [action for action in bar.axesMenu.actions() if action.text == "From z"]
+    fromZ[0].trigger()
+    view.resetCamera()
+    camera = view.cameraNode().GetCamera()
+    camera.Dolly(2.2)
+    view.cameraNode().ResetClippingRange()
+    view.cameraNode().Modified()
+    render(2.0)
+    # the galaxy (the voxels of its SoFiA segment) in the render window: a
+    # free-form lasso drawn around them
+    renderer = view.renderWindow().GetRenderers().GetFirstRenderer()
+    projected = []
+    for ck, cj, ci in zip(k[::7], j[::7], i[::7]):
+        renderer.SetWorldPoint(*ijkToRAS.MultiplyPoint([ci, cj, ck, 1.0])[:3], 1.0)
+        renderer.WorldToDisplay()
+        projected.append(renderer.GetDisplayPoint()[:2])
+    outline = freeformOutline(projected)
+    # the picture of the lasso being drawn around the galaxy (the volume
+    # rendering shows what is circled; no catalogue labels)
+    for markups in slicer.util.getNodesByClass("vtkMRMLMarkupsNode"):
+        markups.GetDisplayNode().SetVisibility(False)
+
+    def drawn3D():
+        view.forceRender()
+        render(1.0)
+        save("workbench_cloudlasso_3d")
+    drawLasso(view, None, None, beforeRelease=drawn3D, path=outline)
+    print("ASTRO-SHOT-LASSO voxels", int(slicer.util.arrayFromSegmentBinaryLabelmap(mask, added, cube).sum()),
+          "SoFiA", largestCount)
+    # the segment alone in 3D: no volume rendering
+    hideRendering(wb)
+    zoom3D(1.8, azimuth=-25, elevation=20)
+    render(3.0)
+    # then a lasso in a channel map (the current channel only) around the
+    # source to the west, in a second segment: the picture is taken while it
+    # is drawn (the lasso and the voxels it selects)
+    find("MasksAddSegment", masks).click()
+    wait(0.5)
+    second = segmentation.GetNthSegmentID(segmentation.GetNumberOfSegments() - 1)
+    segmentation.GetSegment(second).SetColor(0.35, 0.85, 1.0)
+    find("AstroCloudLasso", find("MasksEffects", masks)).click()
+    wait(0.5)
+    channel = wb.scrubberBar.scrubber.currentIndex
+    layoutManager = slicer.app.layoutManager()
+    sliceWidget = None
+    for name in layoutManager.sliceViewNames():
+        widget = layoutManager.sliceWidget(name)
+        if widget.isVisible() and widget.mrmlSliceNode().GetOrientationString() == "XY" and (
+                sliceWidget is None or widget.width > sliceWidget.width):
+            sliceWidget = widget
+    sliceView = sliceWidget.sliceView()
+    xyToRAS = sliceWidget.mrmlSliceNode().GetXYToRAS()
+    rasToXY = vtk.vtkMatrix4x4()
+    vtk.vtkMatrix4x4.Invert(xyToRAS, rasToXY)
+    west = None
+    for index in range(segmentation.GetNumberOfSegments()):
+        segmentID = segmentation.GetNthSegmentID(index)
+        if segmentID in (largest, added, second):
+            continue
+        voxels = slicer.util.arrayFromSegmentBinaryLabelmap(mask, segmentID, cube)
+        j, i = np.nonzero(voxels[channel])
+        if len(i) == 0:
+            continue
+        points = [rasToXY.MultiplyPoint(ijkToRAS.MultiplyPoint([ci, cj, channel, 1.0])) for ci, cj in
+                  ((i.min() - 0.5, j.min() - 0.5), (i.max() + 0.5, j.max() + 0.5))]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        box = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(max(xs) - min(xs), max(ys) - min(ys)))
+        if west is None or box[0] > west[0]:
+            west = box
+
+    def drawn():
+        sliceView.forceRender()
+        render(1.0)
+        save("workbench_cloudlasso")
+    drawLasso(sliceView, west[:2], 0.9 * west[2], beforeRelease=drawn)
+
+
 def shot_sources():
     """The Sources tab: the SoFiA catalogue of WEIN069 in a table and in the views."""
     wb = fresh()
@@ -1103,7 +1296,7 @@ def shot_samp():
         print(f"ASTRO-SHOT samp_screen {screen}")
 
 
-SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_sources, shot_measure, shot_moments, shot_profiles,
+SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_cloudlasso, shot_sources, shot_measure, shot_moments, shot_profiles,
          shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_vr, shot_vrmask,
          shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_reprojectgalactic,
          shot_reprojectmosaic, shot_skysearch, shot_skycutout, shot_skyimages, shot_skypages, shot_samp]
