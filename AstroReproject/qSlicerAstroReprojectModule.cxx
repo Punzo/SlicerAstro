@@ -93,7 +93,13 @@ QString qSlicerAstroReprojectModule::helpText()const
     "<p>Open the <i>Quick guide</i> section of the module for the common tasks; each option has a tooltip "
     "and the text under each choice explains the selected option.</p>"
     "<p>The WCS of the FITS headers must be correct (celestial and spectral frames, rest frequency, "
-    "observation date and position for topocentric data).</p>");
+    "observation date and position for topocentric data).</p>"
+    "<p>The algorithms are those of astropy reproject (https://reproject.readthedocs.io), CASA/casacore, "
+    "Miriad and Montage (http://montage.ipac.caltech.edu), written in C++ for SlicerAstro: astropy "
+    "reproject is Python, CASA is too big to add as a dependency, and Montage works with command-line "
+    "programs on FITS files, for optical and infrared mosaics. The exact overlap uses the code of astropy "
+    "reproject, derived from Montage (BSD-3).</p>"
+    "<p>Documentation: https://slicerastro.readthedocs.io/en/latest/user_guide/modules/astroreproject.html</p>");
 }
 
 //-----------------------------------------------------------------------------
@@ -101,7 +107,11 @@ QString qSlicerAstroReprojectModule::acknowledgementText()const
 {
   return "This module was developed by Davide Punzo. <br>"
          "This work was supported by ERC grant nr. 291531, "
-         "and Slicer community. <br>";
+         "and Slicer community. <br>"
+         " The exact-overlap reprojection uses the spherical-polygon overlap code of astropy reproject"
+         " (T. Robitaille, C. Deil, A. Ginsburg et al., ascl:2011.023), derived from Montage"
+         " (J. Good, Caltech/IPAC; Berriman & Good 2017, PASP 129, 058006); both BSD-3. <br>"
+         " The spectral regridding and the linear mosaics follow CASA/casacore and Miriad. <br>";
 }
 
 //-----------------------------------------------------------------------------

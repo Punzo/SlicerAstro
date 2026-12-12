@@ -361,7 +361,9 @@ class AboutDialog(qt.QDialog):
             "<a href='https://ascl.net/1611.021'>ascl:1611.021</a> (indexed in ADS as 2016ascl.soft11021P)."))
         layout.addWidget(paragraph(
             "Please also cite 3D Slicer (Fedorov et al. 2012), 3DBarolo (Di Teodoro & Fraternali "
-            "2015) for the kinematic models, and the surveys of your data."))
+            "2015) for the kinematic models, astropy reproject (Robitaille, Deil & Ginsburg 2020) and "
+            "Montage (Berriman & Good 2017) for the exact-overlap reprojection, and the surveys of "
+            "your data."))
         layout.addWidget(overline("Built with"))
         layout.addWidget(paragraph(
             "<a href='https://www.slicer.org'>3D Slicer</a>, VTK, CTK and Qt · "
@@ -371,8 +373,9 @@ class AboutDialog(qt.QDialog):
             "<a href='https://www.fftw.org'>FFTW</a> (GPL-2) · "
             "<a href='https://github.com/editeodoro/Bbarolo'>3DBarolo</a> (E. Di Teodoro, GPL-2) · "
             "the exact-overlap reprojection uses the spherical-polygon overlap code of "
-            "<a href='https://github.com/astropy/reproject'>astropy reproject</a>, derived from "
-            "<a href='http://montage.ipac.caltech.edu'>Montage</a> (Caltech/IPAC; both BSD-3). "
+            "<a href='https://github.com/astropy/reproject'>astropy reproject</a> (T. Robitaille et al.), "
+            "derived from <a href='http://montage.ipac.caltech.edu'>Montage</a> (J. Good, Caltech/IPAC; "
+            "both BSD-3), and its algorithms follow reproject, CASA, Miriad and Montage. "
             "Because of FFTW and 3DBarolo the packages as a whole are under the GPL; the SlicerAstro "
             "sources are BSD."))
         layout.addWidget(overline("Design"))

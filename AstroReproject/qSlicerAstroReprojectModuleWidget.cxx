@@ -471,7 +471,8 @@ void qSlicerAstroReprojectModuleWidgetPrivate::init()
   this->Header = new qSlicerAstroPanelHeader(q);
   this->Header->setTitle(Tr("Reproject"));
   this->Header->setIconName("module-reproject");
-  this->Header->setToolTip(Tr("Reprojection, regridding, resampling and mosaics of data cubes and images."));
+  this->Header->setToolTip(Tr("Reprojection, regridding, resampling and mosaics of data cubes and images, "
+                              "with the algorithms of astropy reproject, CASA, Miriad and Montage."));
   rootLayout->addWidget(this->Header);
 
   QWidget* body = new QWidget(q);

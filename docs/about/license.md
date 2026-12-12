@@ -12,5 +12,8 @@ Slicer extension its panel asks once to accept the GPL-2 before the first
 operation (a requirement of the 3D Slicer Extensions Index for the
 non-permissive parts of an extension).
 
-The exact overlap of the reprojection is derived from astropy reproject and
-Montage (BSD-3; notices in `vtkAstroReproject/ThirdParty/overlap`).
+The exact overlap of the reprojection is the code of astropy reproject
+(T. Robitaille et al.), derived from Montage (J. Good, Caltech/IPAC), both
+BSD-3; their notices are in `vtkAstroReproject/ThirdParty/overlap`. The rest
+of the reprojection is written for SlicerAstro (see
+[AstroReproject](../user_guide/modules/astroreproject.md#why-a-new-implementation)).

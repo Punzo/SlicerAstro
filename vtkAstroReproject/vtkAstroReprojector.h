@@ -68,6 +68,39 @@ struct wcsprm;
 /// vtkSMPTools; memory: the output, the spatial maps of the inputs (one plane
 /// each) and a few planes.
 ///
+/// \section reproject_why Why a new implementation
+///
+/// The algorithms are not new: they are those of astropy reproject, CASA
+/// (casacore), Miriad and Montage (see below). The code is written for
+/// SlicerAstro because none of them could be used as a library here:
+/// - astropy reproject (https://reproject.readthedocs.io) is a Python
+///   package. SlicerAstro needed the reprojection in C++: it runs in the C++
+///   logic of AstroReproject, in a background thread with progress and
+///   cancel, with vtkSMPTools on the data in memory, and the C++ modules use
+///   it too (the contours of other data in AstroVolume).
+/// - CASA (https://casa.nrao.edu) and its C++ libraries, casacore
+///   (https://casacore.github.io), have the spectral regridding (imregrid)
+///   and the linear mosaics (linearmosaic) of radio data, but they are too
+///   big to add as a dependency: a large set of libraries with their own
+///   build and data tables (the measures data), for the 3D Slicer extension
+///   and SlicerAstroApp on Linux, macOS and Windows.
+/// - Montage (http://montage.ipac.caltech.edu) was not used for the mosaics:
+///   it is a toolkit of command-line programs working on FITS files on disk,
+///   designed for optical and infrared image mosaics (background matching
+///   and co-addition). The mosaics of SlicerAstro are linear mosaics of
+///   radio data (primary beam and noise weights, Sault weighting, Sault et
+///   al. 1996, as CASA linearmosaic and Miriad linmos), with the spectral
+///   regridding and the frame conversions, on the data loaded in the scene.
+///
+/// Credits. The exact spherical overlap of the pixels
+/// (ThirdParty/overlap/overlapArea.cxx) is the code of astropy reproject
+/// (T. Robitaille, C. Deil, A. Ginsburg et al., ascl:2011.023, BSD-3),
+/// derived from Montage (J. Good, Caltech/IPAC; Berriman & Good 2017, PASP
+/// 129, 058006, BSD-3); their licences are in ThirdParty/overlap. The
+/// spectral regridding, the frame velocities and the linear mosaics follow
+/// CASA/casacore and Miriad; the comparison with astropy reproject, casacore
+/// ImageRegrid and Montage is in Testing/validation.
+///
 /// \section reproject_math Computations and references
 ///
 /// Coordinates. Pixel <-> world with WCSLIB (Calabretta & Greisen 2002,

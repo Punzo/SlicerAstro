@@ -6,6 +6,14 @@ option has a tooltip and the text under each choice explains the selected
 option. The summary below *Spectral axis* shows the grid that will be
 created.
 
+The algorithms are those of [astropy reproject](https://reproject.readthedocs.io)
+(Robitaille, Deil & Ginsburg 2020), CASA/casacore, Miriad and
+[Montage](http://montage.ipac.caltech.edu) (Berriman & Good 2017), written in
+C++ for SlicerAstro (see [Why a new implementation](#why-a-new-implementation)).
+The exact overlap uses the spherical-polygon overlap code of astropy
+reproject, derived from Montage (both BSD-3, see
+[Licence](../../about/license.md)).
+
 **Inputs**: the data to reproject (the active data, followed while the
 panel is open); **+** adds more data for a mosaic, each with a remove
 button. **Reproject** (or *Make the mosaic*) runs in the background: the
@@ -127,6 +135,33 @@ The contours of data on another grid (AstroVolume, *Contours*) use this
 module: the data are reprojected on the grid of the shown data (bilinear),
 then the levels are computed. Both steps run in the background, with the
 progress and *Cancel* in the *Draw contours* button.
+
+## Why a new implementation
+
+The reprojection is not a new algorithm, but its code is written for
+SlicerAstro, because none of the existing codes could be used as a library:
+
+- **astropy reproject** is a Python package. SlicerAstro needed the
+  reprojection in C++: it runs in the C++ logic of the module, in the
+  background with the progress and *Cancel*, in parallel on the data in
+  memory, and the C++ modules use it too (the contours of other data in
+  AstroVolume).
+- **CASA** and its C++ libraries (casacore) have the spectral regridding
+  (`imregrid`) and the linear mosaics (`linearmosaic`) of radio data, but
+  they are too big to add as a dependency: a large set of libraries with
+  their own build and data tables (the measures data), for the 3D Slicer
+  extension and SlicerAstroApp on Linux, macOS and Windows.
+- **Montage** was not used for the mosaics: it is a toolkit of command-line
+  programs working on FITS files on disk, designed for optical and infrared
+  image mosaics (background matching and co-addition). The mosaics of
+  SlicerAstro are linear mosaics of radio data (primary beam and noise
+  weights, Sault weighting [9], as CASA `linearmosaic` and Miriad `linmos`),
+  with the spectral regridding and the frame conversions, on the data loaded
+  in the scene.
+
+The results are compared with astropy reproject, casacore and Montage (see
+below). If you use the exact overlap, please cite astropy reproject and
+Montage too (see [Citing](../../about/citing.md)).
 
 ## Algorithms and references
 
@@ -267,8 +302,14 @@ kernel is on data.
 5. Duchon, C. E. 1979, *Lanczos filtering in one and two dimensions*, J.
    Appl. Meteor. 18, 1016,
    [doi:10.1175/1520-0450(1979)018<1016:LFIOAT>2.0.CO;2](https://doi.org/10.1175/1520-0450(1979)018%3C1016:LFIOAT%3E2.0.CO;2)
-6. Montage image mosaic engine, <http://montage.ipac.caltech.edu>
-7. astropy reproject, <https://reproject.readthedocs.io>
+6. Montage image mosaic engine, <http://montage.ipac.caltech.edu>;
+   Berriman, G. B. & Good, J. C. 2017, *The Application of the Montage Image
+   Mosaic Engine to the Visualization of Astronomical Images*, PASP 129,
+   058006, [doi:10.1088/1538-3873/aa5456](https://doi.org/10.1088/1538-3873/aa5456)
+7. astropy reproject, <https://reproject.readthedocs.io>; Robitaille, T.,
+   Deil, C. & Ginsburg, A. 2020, *reproject: Python-based astronomical image
+   reprojection*, Astrophysics Source Code Library,
+   [ascl:2011.023](https://ascl.net/2011.023)
 8. Carnall, A. C. 2017, *SpectRes: a fast spectral resampling tool in
    Python*, [arXiv:1705.05165](https://arxiv.org/abs/1705.05165)
 9. Sault, R. J., Staveley-Smith, L. & Brouw, W. N. 1996, *An approach to
