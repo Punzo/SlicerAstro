@@ -90,7 +90,8 @@ FITS data, masks, SoFiA catalogues, pictures and scenes, in the right order
 - When one FITS file is chosen, a panel next to the files chooses its
   extension (e.g. DATA or STAT of a MUSE cube) and a part of it (pixel and
   channel ranges, with the memory each takes). Only those voxels are read.
-  Large files offer a part by default (see [Settings](#settings)).
+  Large files offer a part by default (see [Settings](#settings)). Tutorial:
+  [A part of a large cube](../tutorials/large_cubes.md).
 - **Import the folder** loads all the files of the folder that SlicerAstro
   opens.
 - Packages (tar, zip) are unpacked next to them. A page lists their files

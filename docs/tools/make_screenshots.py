@@ -834,6 +834,97 @@ def shot_open():
     save("workbench_open")
 
 
+def clickWidget(widget, point):
+    """A left click at a point of a widget (as the mouse)."""
+    for eventType in (qt.QEvent.MouseButtonPress, qt.QEvent.MouseButtonRelease):
+        event = qt.QMouseEvent(eventType, qt.QPointF(point), qt.QPointF(widget.mapToGlobal(point)),
+                               qt.Qt.LeftButton, qt.Qt.LeftButton if eventType == qt.QEvent.MouseButtonPress
+                               else qt.Qt.NoButton, qt.Qt.NoModifier)
+        qt.QApplication.sendEvent(widget, event)
+    wait(0.3)
+
+
+def typeInto(spinBox, value):
+    """A value typed in a spin box and confirmed (as with Enter)."""
+    spinBox.setFocus()
+    spinBox.lineEdit().selectAll()
+    spinBox.lineEdit().setText(str(value))
+    spinBox.interpretText()
+    spinBox.editingFinished()
+    wait(0.2)
+
+
+def saveRegion(name, widgets, margin=12):
+    """The part of the main window around some widgets."""
+    window = mainWindow()
+    left = top = 10 ** 6
+    right = bottom = 0
+    for widget in widgets:
+        x, y, w, h = rect(widget)
+        left, top = min(left, x), min(top, y)
+        right, bottom = max(right, x + w), max(bottom, y + h)
+    pixmap = window.grab()
+    ratio = pixmap.devicePixelRatio()
+    region = qt.QRect(int((left - margin) * ratio), int((top - margin) * ratio),
+                      int((right - left + 2 * margin) * ratio), int((bottom - top + 2 * margin) * ratio))
+    path = os.path.join(OUT, name + ".png")
+    pixmap.copy(region).save(path)
+    print(f"ASTRO-SHOT {name} {path}")
+    return path
+
+
+def shot_subcube():
+    """Tutorial: a part of a cube (NGC 3198) chosen in the Open page by
+    clicks and typed ranges, then loaded."""
+    wb = fresh()
+    # a folder of downloaded cubes (links to the cached sample data)
+    folder = os.path.join(os.path.dirname(os.path.abspath(OUT)), "Downloads")
+    os.makedirs(folder, exist_ok=True)
+    for name in ("NGC3198", "NGC2403", "WEIN069"):
+        sample(name)
+        target = os.path.join(folder, name + ".fits")
+        if not os.path.exists(target):
+            os.symlink(os.path.join(os.path.expanduser(CACHE or ""), name + ".fits"), target)
+    slicer.mrmlScene.Clear(0)
+    wb.refresh()
+    wait(0.5)
+    find("OpenDataButton").click()
+    wait(1.0)
+    page = slicer.app.property("SlicerAstroPageHost").showOpen(mainWindow())
+    page.setDirectory(folder)
+    wait(1.0)
+    view = find("AstroOpenFiles")
+    model = view.model()
+    root = view.rootIndex()
+    for row in range(model.rowCount(root)):
+        index = model.index(row, 0, root)
+        if index.data() == "NGC3198.fits":
+            clickWidget(view.viewport(), view.visualRect(index).center())
+            break
+    wait(1.0)
+    # the galaxy (the southern half of the field) and its channels
+    for name, value in (("SubCubeFirst0", 30), ("SubCubeLast0", 280), ("SubCubeFirst1", 50),
+                        ("SubCubeLast1", 330), ("SubCubeFirst2", 7), ("SubCubeLast2", 88)):
+        typeInto(find(name), value)
+    view.setFocus()
+    wait(1.0)
+    print("ASTRO-SHOT-SUBCUBE", find("SubCubeWhole").text, "|", find("SubCubePart").text, "|",
+          find("SubCubeVelocities").text, "|", find("AstroOpenButton").text)
+    saveRegion("workbench_subcube", [find("AstroOpenFiles"), find("AstroOpenPart"), find("AstroOpenButton")])
+    find("AstroOpenButton").click()
+    wait(3.0)
+    volume = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroVolumeNode")
+    if volume is not None:
+        print("ASTRO-SHOT-SUBCUBE loaded", volume.GetName(), volume.GetImageData().GetDimensions())
+        wb.refresh()
+        wait(1.0)
+        wb.activate(volume)
+        maximumQuality()
+        wait(3.0)
+        render()
+    save("workbench_subcube_loaded")
+
+
 def vrScene(names, sample, pitch=22.0, yaw=0.0, distance=2.6, viewAngle=90.0, maskOnly=False):
     """The AstroVR scene in a 3D view of the desktop: the same decoration as
     in the headset (the Milky Way, the galactic plane along the horizon and
@@ -1297,7 +1388,7 @@ def shot_samp():
 
 
 SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_cloudlasso, shot_sources, shot_measure, shot_moments, shot_profiles,
-         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_vr, shot_vrmask,
+         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_subcube, shot_vr, shot_vrmask,
          shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_reprojectgalactic,
          shot_reprojectmosaic, shot_skysearch, shot_skycutout, shot_skyimages, shot_skypages, shot_samp]
 

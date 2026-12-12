@@ -75,4 +75,4 @@ The results of the Sky page can be sent too: a product or a retrieved file
 with its share button (*Send via SAMP*), and the results of a search as a
 table with the button next to the list and cards views.
 
-Back to the [tutorials](index.md).
+Next: [A part of a large cube](large_cubes.md).

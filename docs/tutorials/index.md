@@ -9,8 +9,8 @@ samples of SlicerAstro, a click away on the Home page. The contours tutorial
 also uses NGC 2403 (its HI cube and an optical image of the Digitized Sky
 Survey), and the reprojection tutorial the two ALMA CO fields of the
 Antennae galaxies. The Virtual Observatory tutorial finds data of the
-Antennae in the archives, and the SAMP tutorial sends WEIN069 to TOPCAT and
-Aladin.
+Antennae in the archives, the SAMP tutorial sends WEIN069 to TOPCAT and
+Aladin, and the last one loads a part of the HI cube of NGC 3198.
 
 ![WEIN069 in 3D: the volume rendering and the SoFiA mask](../images/hero_3d.webp)
 
@@ -83,6 +83,13 @@ WEIN069 to Aladin, its catalogue plotted in TOPCAT, positions and
 selections both ways.
 :::
 
+:::{grid-item-card} 11. A part of a large cube
+:link: large_cubes
+:link-type: doc
+Only a box on the sky and a range of channels of NGC 3198 read from the
+file.
+:::
+
 :::{grid-item-card} Python scripting
 :link: ../user_guide/scripting
 :link-type: doc
@@ -103,4 +110,5 @@ astrovr
 reproject
 sky_search
 samp
+large_cubes
 ```

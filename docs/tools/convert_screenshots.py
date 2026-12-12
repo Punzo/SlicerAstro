@@ -17,6 +17,7 @@ SCALE = 2  # QT_SCALE_FACTOR of the screenshots
 # (raw name, width of the image in pixels; None: the raw width, sharp crops)
 IMAGES_WIDTH = {
     "workbench_home": 1600, "workbench_overview": 1600, "workbench_mask": 1600, "workbench_cloudlasso": 1600, "workbench_cloudlasso_3d": 1600, "workbench_sources": 1600,
+    "workbench_subcube": 1000, "workbench_subcube_loaded": 1600,
     "workbench_measure": 1600, "workbench_moments": 1600, "workbench_profiles": 1600, "workbench_pvslice": 1600,
     "workbench_contours": 1600, "workbench_contours_cube": 1600, "workbench_contours_dss": 1600, "workbench_scenes": 1600, "workbench_light": 1600, "workbench_model": 1600, "workbench_error_log": 1600,
     "workbench_product_cube": 1600, "workbench_product_map": 1600, "workbench_product_drag": 1600,
