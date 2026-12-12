@@ -242,6 +242,8 @@ class AstroSceneTestTest(ScriptedLoadableModuleTest):
         selectionNode.SetActiveVolumeID(galaxy.GetID())
         self.selectModule("AstroVolume")
         modelingWidget = self.selectModule("AstroModeling")
+        # (3D Slicer extension: the GPL-2 of 3DBarolo and FFTW, accepted once)
+        modelingWidget.acceptLicence()
         modeling = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroModelingParametersNode")
         modeling.SetInputVolumeNodeID(galaxy.GetID())
         modeling.SetMode("Manual")

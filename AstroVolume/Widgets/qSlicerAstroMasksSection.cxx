@@ -42,6 +42,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -768,6 +769,77 @@ void qSlicerAstroMasksSection::adjustEffectOptions()
         }
       }
     }
+  // tooltips of the options of Slicer's effects that have none. The frame of
+  // each effect explains it: Qt shows the tooltip of the parent of a widget
+  // without one (e.g. the Apply button of Islands, whose tooltip the effect
+  // clears for some operations). The choices get their own.
+  const QList<QPair<QString, QString>> effectTips = {
+    {"Threshold", tr("Threshold: fill the selected segment with the voxels in an intensity range "
+                     "(in the units of the data).")},
+    {"Smoothing", tr("Smoothing: smooth the surface of the selected segment (or of all the visible segments).")},
+    {"Margin", tr("Margin: grow or shrink the selected segment by a number of pixels.")},
+    {"Islands", tr("Islands: the separate parts of the selected segment (e.g. noise peaks next to a source): "
+                   "keep the largest, remove the small ones, or split them into segments. Apply runs the "
+                   "chosen operation; the operations on a selected island run with a click in a view.")},
+    {"Hollow", tr("Hollow: replace the selected segment with a shell of a given thickness around its surface.")},
+  };
+  for (const QPair<QString, QString>& entry : effectTips)
+    {
+    qSlicerSegmentEditorAbstractEffect* effect = d->Editor->effectByName(entry.first);
+    QFrame* options = effect ? effect->optionsFrame() : nullptr;
+    if (!options)
+      {
+      continue;
+      }
+    if (options->toolTip().isEmpty())
+      {
+      options->setToolTip(entry.second);
+      }
+    QStringList choiceTips;
+    if (entry.first == "Margin")
+      {
+      // in the order of Slicer's layout
+      choiceTips << tr("Shrink the segment: its surface moves inwards by the margin.")
+                 << tr("Grow the segment: its surface moves outwards by the margin.");
+      }
+    else if (entry.first == "Hollow")
+      {
+      choiceTips << tr("The surface of the segment is the inside of the shell: the shell grows outwards.")
+                 << tr("The surface of the segment is the middle of the shell.")
+                 << tr("The surface of the segment is the outside of the shell: the shell grows inwards.");
+      }
+    const QList<QRadioButton*> radios = options->findChildren<QRadioButton*>(QString(), Qt::FindDirectChildrenOnly);
+    if (!choiceTips.isEmpty() && radios.size() == choiceTips.size())
+      {
+      for (int index = 0; index < radios.size(); index++)
+        {
+        if (radios[index]->toolTip().isEmpty())
+          {
+          radios[index]->setToolTip(choiceTips[index]);
+          }
+        }
+      }
+    for (QWidget* widget : options->findChildren<QWidget*>())
+      {
+      if (!widget->toolTip().isEmpty())
+        {
+        continue;
+        }
+      if (entry.first == "Threshold" && widget->inherits("ctkRangeWidget"))
+        {
+        widget->setToolTip(tr("The intensity range: the voxels between the minimum and the maximum (in the units "
+                              "of the data) are shown in the views, and Apply fills the segment with them."));
+        }
+      else if (entry.first == "Smoothing" && widget->inherits("QComboBox"))
+        {
+        widget->setToolTip(tr("How to smooth: Median removes small details and fills small holes, keeping the "
+                              "shape; Opening removes small extrusions; Closing fills small holes and gaps; "
+                              "Gaussian smooths the surface; Joint smoothing smooths all the visible segments "
+                              "together, without gaps or overlaps between them."));
+        }
+      }
+    }
+
   // Margin, Hollow and Smoothing: sizes in pixels (the voxels of
   // astronomical volumes are 1 x 1 x 1 in the views, so Slicer's lengths
   // are pixels): a spin box in pixels drives Slicer's one (hidden), without

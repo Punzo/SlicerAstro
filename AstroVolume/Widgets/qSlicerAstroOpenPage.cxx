@@ -495,6 +495,8 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
   d->Files->setSortCaseSensitivity(Qt::CaseInsensitive);
   d->View = new QTreeView(this);
   d->View->setObjectName("AstroOpenFiles");
+  d->View->setToolTip(tr("The files of the folder that SlicerAstro opens: click to choose (Ctrl or Shift for "
+                         "several), double-click a folder to enter it, double-click a file to open it."));
   d->View->setModel(d->Files);
   d->View->setRootIsDecorated(false);
   d->View->setItemsExpandable(false);
@@ -576,6 +578,8 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
   folder->setToolTip(tr("Load all the files of the folder that SlicerAstro opens (the whole data of each)"));
   d->OpenButton = new QPushButton(theme->icon("fileData", "on-accent"), tr("Open"), this);
   d->OpenButton->setObjectName("AstroOpenButton");
+  d->OpenButton->setToolTip(tr("Load the chosen files (one FITS file: the extension and the part chosen next to "
+                               "the files)"));
   d->OpenButton->setProperty("astroRole", "primary");
   actions->addWidget(folder);
   actions->addWidget(d->OpenButton);

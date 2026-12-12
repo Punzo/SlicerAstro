@@ -2311,6 +2311,8 @@ void qSlicerAstroVOBrowserPrivate::init()
   StyleItemView(this->ResultsList);
   this->ResultsList->setUniformItemSizes(true);
   this->ResultsList->setItemDelegate(new RowDelegate(this->ResultsList));
+  // (over a result: its own tooltip, from the model)
+  this->ResultsList->setToolTip(Tr("The results of the search: click one for its details and its download"));
   this->ResultsHeaderWidget = new ResultsHeader(this->ResultsList, this->Results, this->ResultsListPage);
   listLayout->addWidget(this->ResultsHeaderWidget);
   listLayout->addWidget(this->ResultsList, 1);
@@ -2326,6 +2328,7 @@ void qSlicerAstroVOBrowserPrivate::init()
   this->ResultsCards->setGridSize(CardDelegate::cardSize());
   this->ResultsCards->setSpacing(0);
   this->ResultsCards->setItemDelegate(new CardDelegate(this->ResultsCards));
+  this->ResultsCards->setToolTip(Tr("The results of the search: click one for its details and its download"));
   this->ResultsCards->setSelectionModel(this->ResultsList->selectionModel());
   this->ResultsStack->addWidget(this->ResultsListPage);
   this->ResultsStack->addWidget(this->ResultsCards);

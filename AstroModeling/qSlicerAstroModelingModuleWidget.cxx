@@ -1326,8 +1326,11 @@ void qSlicerAstroModelingModuleWidgetPrivate::updateLicence()
     "Modelling uses 3DBarolo and FFTW, distributed under the GNU General Public License "
     "version 2 (GPL-2); the rest of SlicerAstro is BSD 3-Clause. To use this module, "
     "accept the terms of the GPL-2 (asked once)."));
-  this->LicenceMessage->addAction("accept", qSlicerAstroModelingModuleWidget::tr("Accept and continue"), true);
-  this->LicenceMessage->addAction("licence", qSlicerAstroModelingModuleWidget::tr("Read the GPL-2"));
+  this->LicenceMessage->addAction("accept", qSlicerAstroModelingModuleWidget::tr("Accept and continue"), true)
+    ->setToolTip(qSlicerAstroModelingModuleWidget::tr(
+      "Accept the GPL-2 of 3DBarolo and FFTW to use the modelling (asked only once)."));
+  this->LicenceMessage->addAction("licence", qSlicerAstroModelingModuleWidget::tr("Read the GPL-2"))
+    ->setToolTip(qSlicerAstroModelingModuleWidget::tr("Open the text of the GPL-2 in the web browser."));
 }
 
 //-----------------------------------------------------------------------------

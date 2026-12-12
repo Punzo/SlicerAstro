@@ -391,6 +391,7 @@ void qSlicerAstroVOSampPanelPrivate::init()
   this->SendButton = new QPushButton(qSlicerAstroTheme::instance()->icon("share", "on-accent"), Tr("Send"),
                                      this->SendColumn);
   this->SendButton->setObjectName("AstroVOSampSendButton");
+  this->SendButton->setToolTip(Tr("Send the data chosen above to the application chosen (connected to the hub)."));
   this->SendButton->setProperty("astroRole", "primary");
   recipientRow->addWidget(this->SendButton);
   sendLayout->addLayout(recipientRow);
@@ -615,6 +616,7 @@ void qSlicerAstroVOSampPanel::updateState()
                                     "disconnects or quits.") :
                                  Tr("Hub: %1").arg(d->Samp->hubLockFile()));
     d->ConnectButton->setText(Tr("Disconnect"));
+    d->ConnectButton->setToolTip(Tr("Leave the SAMP hub: SlicerAstro no longer sends or receives data."));
     d->ConnectButton->setProperty("astroRole", QVariant());
     d->StatusNote->setVisible(false);
     }
@@ -623,6 +625,8 @@ void qSlicerAstroVOSampPanel::updateState()
     d->StatusLabel->setText(state == "connecting" ? Tr("Connecting…") : Tr("Not connected"));
     d->StatusLabel->setToolTip(QString());
     d->ConnectButton->setText(Tr("Connect"));
+    d->ConnectButton->setToolTip(Tr("Connect to the SAMP hub of the other applications (TOPCAT, Aladin, DS9, "
+                                    "CARTA); SlicerAstro starts a hub if none runs."));
     d->ConnectButton->setProperty("astroRole", "primary");
     QString note = Tr("SAMP connects SlicerAstro with TOPCAT, Aladin, DS9, CARTA and the other applications of the "
                       "Virtual Observatory. Connect: SlicerAstro starts a hub if none runs.");

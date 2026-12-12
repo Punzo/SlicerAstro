@@ -195,8 +195,10 @@ class AboutDialog(qt.QDialog):
         tabsRow.setContentsMargins(22, 14, 22, 6)
         self.tabs = slicer.qSlicerAstroSegmentedButton()
         self.tabs.setObjectName("AboutTabs")
-        for name in ("About", "Shortcuts", "Credits"):
-            self.tabs.addButton(name)
+        for name, tip in (("About", "The version of SlicerAstro, its parts, and how to cite it"),
+                          ("Shortcuts", "The keyboard shortcuts of the Workbench, the views and the mask effects"),
+                          ("Credits", "The people, the surveys and the software behind SlicerAstro")):
+            self.tabs.addButton(name, tip)
         tabsRow.addWidget(self.tabs)
         tabsRow.addStretch(1)
         layout.addLayout(tabsRow)
@@ -212,9 +214,13 @@ class AboutDialog(qt.QDialog):
         footer.setProperty("astroRole", "panelFooter")
         footerLayout = qt.QHBoxLayout(footer)
         footerLayout.setContentsMargins(22, 12, 22, 12)
-        for text, url, icon in (("Documentation", DOCUMENTATION_URL, "help"), ("Report an issue", ISSUES_URL, "warning"),
-                                ("Source", SOURCE_URL, "link")):
+        for text, url, icon, tip in (
+                ("Documentation", DOCUMENTATION_URL, "help", "Open the user guide and the tutorials in the web browser"),
+                ("Report an issue", ISSUES_URL, "warning",
+                 "Report a bug or ask for a feature on GitHub (copy the versions above into the report)"),
+                ("Source", SOURCE_URL, "link", "Open the source code of SlicerAstro on GitHub")):
             button = qt.QPushButton(text)
+            button.setToolTip(tip)
             button.setIcon(theme().icon(icon, "text"))
             button.connect("clicked()", lambda u=url: qt.QDesktopServices.openUrl(qt.QUrl(u)))
             footerLayout.addWidget(button)
@@ -223,6 +229,7 @@ class AboutDialog(qt.QDialog):
         close.setObjectName("AboutClose")
         close.setProperty("astroRole", "primary")
         close.setMinimumWidth(96)
+        close.setToolTip("Close this window (Esc)")
         close.connect("clicked()", self.accept)
         footerLayout.addWidget(close)
         layout.addWidget(footer)
@@ -272,6 +279,7 @@ class AboutDialog(qt.QDialog):
         layout.addLayout(grid)
         row = qt.QHBoxLayout()
         copy = qt.QPushButton("Copy the versions")
+        copy.setToolTip("Copy the versions of SlicerAstro and its parts to the clipboard (e.g. for an issue)")
         copy.setObjectName("AboutCopyVersions")
         copy.setProperty("astroRole", "ghost")
         copy.setIcon(theme().icon("copy"))
@@ -349,6 +357,7 @@ class AboutDialog(qt.QDialog):
             layout.addWidget(paragraph(citation, role="note"))
         row = qt.QHBoxLayout()
         copy = qt.QPushButton("Copy the citations")
+        copy.setToolTip("Copy the references of SlicerAstro to the clipboard")
         copy.setObjectName("AboutCopyCitations")
         copy.setProperty("astroRole", "ghost")
         copy.setIcon(theme().icon("copy"))

@@ -62,6 +62,8 @@ void qSlicerAstroVOModuleWidget::setup()
   QPushButton* open = new QPushButton(qSlicerAstroTheme::instance()->icon("search", "on-accent"),
                                       tr("Open the sky browser"), this);
   open->setObjectName("AstroVOOpenBrowserButton");
+  open->setToolTip(tr("Open the sky browser: search the archives of the Virtual Observatory around a target "
+                      "and load images, cubes and catalogues."));
   open->setProperty("astroRole", "primary");
   layout->addWidget(open);
   this->FolderLabel = new QLabel(this);

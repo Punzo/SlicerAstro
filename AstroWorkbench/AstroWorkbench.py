@@ -198,6 +198,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_About()
         self.setUp()
+        self.test_Tooltips()
+        self.setUp()
         self.test_HIContours()
         self.setUp()
         self.test_Sources()
@@ -1726,6 +1728,92 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         workbench().exit()
         self.process()
         self.assertIsNone(mainWindow.findChild("QShortcut", "WorkbenchShortcut_F1"))
+
+    def missingTooltips(self, top):
+        """The controls shown in top without a tooltip, also none on a near
+        parent (Qt shows the tooltip of the parent of a widget without one);
+        the parts of composite widgets (the spin box of a slider, the line
+        edit of a combo box) are not counted."""
+        interactive = ("QAbstractButton", "QComboBox", "QAbstractSpinBox", "QLineEdit", "QAbstractSlider",
+                       "ctkSliderWidget", "ctkRangeWidget", "QListView", "QTableView", "QTreeView",
+                       "QTextEdit", "QPlainTextEdit")
+        composite = ("ctkSliderWidget", "ctkRangeWidget", "ctkDoubleRangeSlider", "ctkRangeSlider", "QComboBox",
+                     "QAbstractSpinBox", "ctkSearchBox", "QTabBar", "ctkCoordinatesWidget", "ctkColorPickerButton")
+        window = slicer.util.mainWindow()
+        missing = []
+        for widget in slicer.util.findChildren(top, className="*"):
+            if not hasattr(widget, "isVisibleTo") or not any(widget.inherits(c) for c in interactive):
+                continue
+            if not widget.isVisibleTo(window) or widget.objectName.startswith("qt_") or widget.inherits("QScrollBar"):
+                continue
+            parent = widget.parentWidget()
+            inside = False
+            while parent is not None and parent is not top:
+                if any(parent.inherits(c) for c in composite):
+                    inside = True
+                    break
+                parent = parent.parentWidget()
+            if inside:
+                continue
+            owner, depth = widget, 0
+            while owner is not None and not owner.toolTip and depth < 3 and owner is not top:
+                owner, depth = owner.parentWidget(), depth + 1
+            if owner is None or not owner.toolTip:
+                text = getattr(widget, "text", "")
+                missing.append(f"{widget.className()} {widget.objectName} {text if isinstance(text, str) else ''}")
+        return missing
+
+    def test_Tooltips(self):
+        """Every control of the Workbench explains itself on hover: the
+        pages, the drawer, the tabs of the inspector, every step of Process
+        and the options of every mask effect."""
+        volume = self.cube()
+        wb = workbench()
+        wb.enter()
+        self.wait(1.0)
+        wb.activate(volume)
+        self.wait(1.0)
+        window = slicer.util.mainWindow()
+        problems = {}
+
+        def check(state, top):
+            missing = self.missingTooltips(top)
+            if missing:
+                problems[state] = missing
+
+        for page in ("home", "sky"):
+            wb.setPage(page)
+            self.wait(0.5)
+            check(page, window)
+        wb.setPage(None)
+        for name in ("scenes", "data"):
+            wb.showDrawerPage(name)
+            self.wait(0.5)
+            check("drawer " + name, window)
+        inspector = wb.inspector
+        dock = window.findChild("QDockWidget", "WorkbenchInspector")
+        for name in list(inspector.tabs.keys()):
+            inspector.tabs[name].click()
+            self.wait(0.5)
+            if name == "Process":
+                for index, button in enumerate(inspector.stepButtons):
+                    button.click()
+                    self.wait(0.5)
+                    check(f"Process step {index}", dock)
+            elif name == "Mask":
+                slicer.util.findChild(dock, "MasksEdit").click()
+                self.wait(0.5)
+                effects = slicer.util.findChild(dock, "MasksEffects")
+                for button in slicer.util.findChildren(effects, className="QToolButton"):
+                    if button.checkable and button.isVisibleTo(window) and \
+                            button.objectName not in ("UndoButton", "RedoButton"):
+                        button.click()
+                        self.wait(0.3)
+                        check(f"Mask effect {button.objectName}", dock)
+            else:
+                check("tab " + name, dock)
+        check("window", window)
+        self.assertEqual(problems, {})
 
     def test_GalacticCoordinates(self):
         """Data in Galactic coordinates (WEIN069 reprojected): the longitude

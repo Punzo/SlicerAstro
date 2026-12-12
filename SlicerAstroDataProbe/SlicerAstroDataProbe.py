@@ -65,6 +65,7 @@ class SlicerAstroDataProbeWidget(ScriptedLoadableModuleWidget):
 
     annotationsCollapsibleButton = ctk.ctkCollapsibleButton()
     annotationsCollapsibleButton.text = "Astro Annotations"
+    annotationsCollapsibleButton.toolTip = "The annotations of the slice views: the world coordinate axes and the beam."
     self.layout.addWidget(annotationsCollapsibleButton)
     # Layout within the dummy collapsible button
     annotationsFormLayout = qt.QVBoxLayout(annotationsCollapsibleButton)
@@ -80,6 +81,7 @@ class SlicerAstroDataProbeWidget(ScriptedLoadableModuleWidget):
 
     self.colorSelector = ctk.ctkColorPickerButton()
     self.colorSelector.setObjectName("ColorPickerButton")
+    self.colorSelector.setToolTip("Colour of the coordinate axes and of the beam in the slice views.")
     sizePolicy = qt.QSizePolicy()
     sizePolicy.setHorizontalPolicy(qt.QSizePolicy.Expanding)
     sizePolicy.setVerticalPolicy(qt.QSizePolicy.Fixed)
@@ -108,6 +110,7 @@ class SlicerAstroDataProbeWidget(ScriptedLoadableModuleWidget):
     self.styleComboBox.addItem("Arial")
     self.styleComboBox.addItem("Courier")
     self.styleComboBox.addItem("Times")
+    self.styleComboBox.setToolTip("Font of the labels of the coordinate axes in the slice views.")
     sizePolicy.setHeightForWidth(self.styleComboBox.sizePolicy.hasHeightForWidth())
     self.styleComboBox.setMinimumSize(qt.QSize(0, 30))
     horizontalLayout_2.addWidget(self.styleComboBox)
@@ -129,7 +132,7 @@ class SlicerAstroDataProbeWidget(ScriptedLoadableModuleWidget):
     self.sizeSpinBox.minimum = 1
     self.sizeSpinBox.maximum = 30
     self.sizeSpinBox.setValue(12)
-    self.sizeSpinBox.setToolTip("This value is multiplied for 1.5 if the ruler is set to thick.")
+    self.sizeSpinBox.setToolTip("Font size of the labels of the coordinate axes (multiplied by 1.5 if the ruler is thick).")
 
     horizontalLayout_3.addWidget(self.sizeSpinBox)
 
