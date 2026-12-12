@@ -61,7 +61,7 @@ and macOS are on the
 page.
 
 **The 3D Slicer extension**: if you already work in 3D Slicer, add
-SlicerAstro from its Extensions Manager (category *Astronomy*). The modules
+SlicerAstro from its Extensions Manager (category *Spectral Imaging*). The modules
 and the AstroWorkbench run in the interface of 3D Slicer, together with the
 other extensions. The extension follows the release cycle of 3D Slicer; for
 the complete experience (the whole application in the SlicerAstro theme,

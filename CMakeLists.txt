@@ -11,7 +11,7 @@ set(SLICERASTRO_VERSION ${SLICERASTRO_VERSION_MAJOR}.${SLICERASTRO_VERSION_MINOR
 #-----------------------------------------------------------------------------
 # Extension meta-information
 set(EXTENSION_HOMEPAGE "https://github.com/Punzo/SlicerAstro")
-set(EXTENSION_CATEGORY "Astronomy")
+set(EXTENSION_CATEGORY "Spectral Imaging")
 set(EXTENSION_CONTRIBUTORS "Davide Punzo (Kapteyn Astronomical Institute), Thijs van der Hulst (Kapteyn Astronomical institute), Jos Roerdink (Johann Bernoulli Institute), Jean-Christophe Fillion-Robin (Kitware)")
 set(EXTENSION_DESCRIPTION "Interactive 3D visualisation and analysis of astronomical data cubes and images (FITS), in particular of neutral hydrogen (HI) and other spectral-line observations: sky coordinates, volume rendering, masks, moment maps, position-velocity diagrams, kinematic models with 3DBarolo, reprojection and Virtual Observatory searches. For the complete experience, use the SlicerAstro application (3D Slicer with SlicerAstro built in): https://github.com/Punzo/SlicerAstroApp")
 set(EXTENSION_ICONURL "https://raw.githubusercontent.com/Punzo/SlicerAstro/main/SlicerAstroIcon.png")
