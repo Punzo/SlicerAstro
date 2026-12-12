@@ -87,6 +87,7 @@ developer_guide/continuous_integration
 :maxdepth: 1
 
 about/whats_new
+about/roadmap
 about/citing
 about/license
 ```
