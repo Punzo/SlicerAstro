@@ -882,6 +882,15 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(effects.isHidden())
         # (the effect buttons are moved from the editor to the bar of the section)
         self.assertTrue(effects.isAncestorOf(slicer.util.findChild(masks, "EffectsGroupBox")))
+        # Undo and Redo of the editor, labelled, in the title row of the effects
+        for name, text in (("UndoButton", "Undo"), ("RedoButton", "Redo")):
+            button = slicer.util.findChild(masks, name)
+            self.assertTrue(effects.isAncestorOf(button))
+            self.assertTrue(button.isVisibleTo(effects))
+            self.assertEqual(button.text, text)
+            self.assertEqual(button.toolButtonStyle, qt.Qt.ToolButtonTextBesideIcon)
+        self.assertLess(slicer.util.findChild(masks, "UndoButton").mapTo(effects, qt.QPoint(0, 0)).y(),
+                        slicer.util.findChild(masks, "EffectsGroupBox").mapTo(effects, qt.QPoint(0, 0)).y())
         self.assertTrue(slicer.util.findChild(editor, "SegmentsTableResizableFrame").isHidden())
         # effects of no use on masks are not offered; Threshold without the
         # local histogram; Margin and Hollow in pixels

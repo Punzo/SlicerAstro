@@ -105,6 +105,8 @@ protected slots:
   void onBeamEdited();
   void onExtensionActivated(int index);
   void onLineChanged(int index);
+  /// The file icon of "As in the file" (theme colours)
+  void updateCoordinateIcons();
 
 protected:
   void fillKeywords();
@@ -118,8 +120,6 @@ protected:
   void updateCoordinateOptions();
   /// The centre of the data with the display options of the coordinates
   void updateCoordinatePreview();
-  /// The file icon of "As in the file" (theme colours)
-  void updateCoordinateIcons();
   /// The loaded dataset of an HDU of a file (whole data), or nullptr
   vtkMRMLNode* loadedData(const QString& file, int hdu) const;
   /// Makes a dataset the active volume

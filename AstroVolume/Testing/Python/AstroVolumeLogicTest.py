@@ -619,6 +619,9 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(beam, [0.0, 0.0, 0.0])
 
         section = slicer.qSlicerAstroInfoSection()
+        # the file icon of "As in the file" follows the theme (a slot
+        # connected to themeChanged)
+        self.assertGreaterEqual(section.metaObject().indexOfSlot("updateCoordinateIcons()"), 0)
         section.setVolumeNode(volume)
         self.assertEqual(section.fact("Object"), volume.GetName())
         self.assertEqual(section.fact("Dimensions"), "160×160×3")

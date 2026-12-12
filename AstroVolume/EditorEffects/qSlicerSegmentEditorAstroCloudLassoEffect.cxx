@@ -43,6 +43,10 @@
 #include <vtkOrientedImageData.h>
 #include <vtkSegment.h>
 #include <vtkSegmentation.h>
+#include <vtkSegmentationConverter.h>
+
+// VTK includes
+#include <vtkImageThreshold.h>
 
 // Qt includes
 #include <QButtonGroup>
@@ -85,6 +89,7 @@
 #include <vtkProperty2D.h>
 #include <vtkRenderer.h>
 #include <vtkRenderWindowInteractor.h>
+#include <vtkMatrix4x4.h>
 #include <vtkNew.h>
 #include <vtkSmartPointer.h>
 #include <vtkWeakPointer.h>
@@ -263,9 +268,16 @@ public:
   bool UpdatingIntensityRange{ false };
   vtkWeakPointer<vtkMRMLSegmentEditorNode> ObservedSegmentEditorNode;
 
-  /// Last lasso (modifier labelmap), its segment, and the segment before it:
-  /// used to apply the lasso again when the intensity range changes.
+  /// Last lasso (modifier labelmap), its segment, and the segmentation before
+  /// it: used to apply the lasso again when the intensity range changes.
+  /// The segments share labelmaps (layers, e.g. the segments of a SoFiA
+  /// mask): the layers before the lasso are kept, with their segments, so
+  /// that the voxels the lasso took from the other segments come back too.
+  /// If the layers changed since (a segment moved to a layer of its own),
+  /// only the segment of the lasso is set back as it was.
   vtkSmartPointer<vtkOrientedImageData> LastLasso;
+  std::vector<vtkSmartPointer<vtkOrientedImageData>> LayersBeforeLastLasso;
+  std::vector<std::vector<std::string>> LayerSegmentsBeforeLastLasso;
   vtkSmartPointer<vtkOrientedImageData> SegmentBeforeLastLasso;
   std::string LastSegmentID;
   qSlicerSegmentEditorAbstractEffect::ModificationMode LastModificationMode{
@@ -275,8 +287,39 @@ public:
   void clearLastLasso()
   {
     this->LastLasso = nullptr;
+    this->LayersBeforeLastLasso.clear();
+    this->LayerSegmentsBeforeLastLasso.clear();
     this->SegmentBeforeLastLasso = nullptr;
     this->LastSegmentID.clear();
+  }
+
+  /// The voxels of a segment (1 inside, 0 outside). In a shared labelmap the
+  /// segment is its label value (Slicer gives the whole shared labelmap for
+  /// an empty segment: the voxels of the other segments).
+  static vtkSmartPointer<vtkOrientedImageData> SegmentVoxels(vtkMRMLSegmentationNode* segmentationNode,
+                                                             const std::string& segmentID)
+  {
+    vtkSegmentation* segmentation = segmentationNode ? segmentationNode->GetSegmentation() : nullptr;
+    vtkSegment* segment = segmentation ? segmentation->GetSegment(segmentID) : nullptr;
+    vtkOrientedImageData* layer = segment ? vtkOrientedImageData::SafeDownCast(
+      segment->GetRepresentation(vtkSegmentationConverter::GetBinaryLabelmapRepresentationName())) : nullptr;
+    if (!layer || !layer->GetPointData() || !layer->GetPointData()->GetScalars())
+      {
+      return nullptr;
+      }
+    vtkNew<vtkImageThreshold> threshold;
+    threshold->SetInputData(layer);
+    threshold->ThresholdBetween(segment->GetLabelValue(), segment->GetLabelValue());
+    threshold->SetInValue(1);
+    threshold->SetOutValue(0);
+    threshold->SetOutputScalarTypeToUnsignedChar();
+    threshold->Update();
+    vtkSmartPointer<vtkOrientedImageData> voxels = vtkSmartPointer<vtkOrientedImageData>::New();
+    voxels->ShallowCopy(threshold->GetOutput());
+    vtkNew<vtkMatrix4x4> imageToWorld;
+    layer->GetImageToWorldMatrix(imageToWorld);
+    voxels->SetImageToWorldMatrix(imageToWorld);
+    return voxels;
   }
 };
 
@@ -1083,11 +1126,24 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::modifySelectedSegmentByLabelmap(
     d->LastLasso->DeepCopy(modifierLabelmap);
     d->LastModificationMode = modificationMode;
     d->LastSegmentID = parameterSetNode->GetSelectedSegmentID();
-    d->SegmentBeforeLastLasso = vtkSmartPointer<vtkOrientedImageData>::New();
-    if (!vtkSlicerSegmentationsModuleLogic::GetSegmentBinaryLabelmapRepresentation(
-          segmentationNode, d->LastSegmentID, d->SegmentBeforeLastLasso, false))
+    d->SegmentBeforeLastLasso = qSlicerSegmentEditorAstroCloudLassoEffectPrivate::SegmentVoxels(
+      segmentationNode, d->LastSegmentID);
+    d->LayersBeforeLastLasso.clear();
+    d->LayerSegmentsBeforeLastLasso.clear();
+    vtkSegmentation* segmentation = segmentationNode->GetSegmentation();
+    for (int layer = 0; layer < segmentation->GetNumberOfLayers(); ++layer)
       {
-      d->SegmentBeforeLastLasso = nullptr;
+      vtkOrientedImageData* layerImage = vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer));
+      if (!layerImage)
+        {
+        d->LayersBeforeLastLasso.clear();
+        d->LayerSegmentsBeforeLastLasso.clear();
+        break;
+        }
+      vtkSmartPointer<vtkOrientedImageData> copy = vtkSmartPointer<vtkOrientedImageData>::New();
+      copy->DeepCopy(layerImage);
+      d->LayersBeforeLastLasso.push_back(copy);
+      d->LayerSegmentsBeforeLastLasso.push_back(segmentation->GetSegmentIDsForLayer(layer));
       }
     }
 
@@ -1121,14 +1177,33 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::reapplyLastLasso()
     parameterSetNode->GetSelectedSegmentID() : "";
   parameterSetNode->SetSelectedSegmentID(d->LastSegmentID.c_str());
 
-  // the segment as it was before the lasso (empty if it was empty), then the
-  // lasso with the current range
-  vtkSlicerSegmentationsModuleLogic::ClearSegment(segmentationNode, d->LastSegmentID);
-  if (d->SegmentBeforeLastLasso && d->SegmentBeforeLastLasso->GetNumberOfPoints() > 0 &&
-      d->SegmentBeforeLastLasso->GetPointData()->GetScalars())
+  // the segmentation as it was before the lasso, then the lasso with the
+  // current range
+  vtkSegmentation* segmentation = segmentationNode->GetSegmentation();
+  bool sameLayers = !d->LayersBeforeLastLasso.empty() &&
+    static_cast<int>(d->LayersBeforeLastLasso.size()) == segmentation->GetNumberOfLayers();
+  for (int layer = 0; sameLayers && layer < segmentation->GetNumberOfLayers(); ++layer)
     {
-    vtkSlicerSegmentationsModuleLogic::SetBinaryLabelmapToSegment(
-      d->SegmentBeforeLastLasso, segmentationNode, d->LastSegmentID, vtkSlicerSegmentationsModuleLogic::MODE_REPLACE);
+    sameLayers = vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer)) != nullptr &&
+                 segmentation->GetSegmentIDsForLayer(layer) == d->LayerSegmentsBeforeLastLasso[layer];
+    }
+  if (sameLayers)
+    {
+    for (int layer = 0; layer < segmentation->GetNumberOfLayers(); ++layer)
+      {
+      // (the segmentation observes its layers: their segments are updated)
+      vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer))
+        ->DeepCopy(d->LayersBeforeLastLasso[layer]);
+      }
+    }
+  else
+    {
+    vtkSlicerSegmentationsModuleLogic::ClearSegment(segmentationNode, d->LastSegmentID);
+    if (d->SegmentBeforeLastLasso && d->SegmentBeforeLastLasso->GetNumberOfPoints() > 0)
+      {
+      vtkSlicerSegmentationsModuleLogic::SetBinaryLabelmapToSegment(
+        d->SegmentBeforeLastLasso, segmentationNode, d->LastSegmentID, vtkSlicerSegmentationsModuleLogic::MODE_REPLACE);
+      }
     }
   d->Reapplying = true;
   this->modifySelectedSegmentByLabelmap(d->LastLasso, d->LastModificationMode);

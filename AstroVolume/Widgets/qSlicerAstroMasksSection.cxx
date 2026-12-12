@@ -30,6 +30,7 @@
 #include <QAction>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QCursor>
 #include <QMap>
@@ -227,6 +228,9 @@ public:
   QToolButton* AddButton{nullptr};
   QToolButton* RemoveButton{nullptr};
   QFrame* EffectsBar{nullptr};
+  /// rows of the effects card: title with Undo and Redo, then the effects
+  QHBoxLayout* EffectsHeaderLayout{nullptr};
+  QHBoxLayout* EffectsRowLayout{nullptr};
   bool SyncingSelection{false};
   QPushButton* MoveButton{nullptr};
   QLabel* Status{nullptr};
@@ -357,9 +361,22 @@ qSlicerAstroMasksSection::qSlicerAstroMasksSection(QWidget* parent)
   d->EffectsBar = new QFrame(this);
   d->EffectsBar->setObjectName("MasksEffects");
   d->EffectsBar->setProperty("astroRole", "card");
-  QHBoxLayout* effectsLayout = new QHBoxLayout(d->EffectsBar);
-  effectsLayout->setContentsMargins(6, 6, 6, 6);
-  effectsLayout->setSpacing(6);
+  QVBoxLayout* effectsLayout = new QVBoxLayout(d->EffectsBar);
+  effectsLayout->setContentsMargins(8, 6, 6, 6);
+  effectsLayout->setSpacing(4);
+  // title of the effects, and Undo / Redo of the Segment Editor (labelled,
+  // at hand above the effects)
+  d->EffectsHeaderLayout = new QHBoxLayout();
+  d->EffectsHeaderLayout->setContentsMargins(0, 0, 0, 0);
+  d->EffectsHeaderLayout->setSpacing(4);
+  QLabel* effectsTitle = new QLabel(tr("EFFECTS"), d->EffectsBar);
+  qSlicerAstroTheme::setLabelRole(effectsTitle, "overline");
+  d->EffectsHeaderLayout->addWidget(effectsTitle, 1, Qt::AlignVCenter);
+  effectsLayout->addLayout(d->EffectsHeaderLayout);
+  d->EffectsRowLayout = new QHBoxLayout();
+  d->EffectsRowLayout->setContentsMargins(0, 0, 0, 0);
+  d->EffectsRowLayout->setSpacing(6);
+  effectsLayout->addLayout(d->EffectsRowLayout);
   d->EffectsBar->hide();
   layout->addWidget(d->EffectsBar);
   d->EditorHolder = new QVBoxLayout();
@@ -623,13 +640,13 @@ void qSlicerAstroMasksSection::restyleEditor()
   this->adjustEffectOptions();
   QFrame* effects = d->Editor->findChild<QFrame*>("EffectsGroupBox");
   QFrame* undoRedo = d->Editor->findChild<QFrame*>("UndoRedoGroupBox");
-  QHBoxLayout* barLayout = qobject_cast<QHBoxLayout*>(d->EffectsBar->layout());
   if (d->Editor->effectColumnCount() != EffectColumns)
     {
     d->Editor->setEffectColumnCount(EffectColumns);
     }
   for (QFrame* frame : {effects, undoRedo})
     {
+    QHBoxLayout* barLayout = frame == undoRedo ? d->EffectsHeaderLayout : d->EffectsRowLayout;
     if (!frame || !barLayout)
       {
       continue;
@@ -643,12 +660,8 @@ void qSlicerAstroMasksSection::restyleEditor()
       }
     if (barLayout->indexOf(frame) < 0)
       {
-      if (frame == undoRedo)
-        {
-        barLayout->addStretch(1);
-        }
       frame->setParent(d->EffectsBar);
-      barLayout->addWidget(frame, 0, Qt::AlignTop);
+      barLayout->addWidget(frame, 0, frame == undoRedo ? Qt::AlignVCenter : Qt::AlignTop);
       frame->show();
       }
     }
@@ -664,17 +677,27 @@ void qSlicerAstroMasksSection::restyleEditor()
     }
   for (QToolButton* button : buttons)
     {
-    QString iconName = EffectIconName(button->objectName());
-    if (button->objectName() == "UndoButton")
-      {
-      iconName = "undo";
-      }
-    else if (button->objectName() == "RedoButton")
-      {
-      iconName = "redo";
-      }
+    const bool undo = button->objectName() == "UndoButton";
+    const bool redo = button->objectName() == "RedoButton";
     button->setProperty("astroRole", "toolbar");
     button->setAutoRaise(true);
+    if (undo || redo)
+      {
+      // labelled: the text tells what they do (Ctrl+Z, z / Redo, y)
+      button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+      button->setIconSize(QSize(16, 16));
+      button->setMinimumSize(0, 0);
+      button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+      button->setFixedHeight(28);
+      button->setText(undo ? tr("Undo") : tr("Redo"));
+      const QString key = QKeySequence(undo ? QKeySequence::Undo : QKeySequence::Redo)
+        .toString(QKeySequence::NativeText);
+      button->setToolTip(undo ? tr("Undo the last change of the mask (%1 or z)").arg(key)
+                              : tr("Redo the change undone (%1 or y)").arg(key));
+      button->setIcon(theme->icon(undo ? "undo" : "redo", "text"));
+      continue;
+      }
+    const QString iconName = EffectIconName(button->objectName());
     button->setToolButtonStyle(Qt::ToolButtonIconOnly);
     button->setIconSize(QSize(18, 18));
     button->setFixedSize(32, 32);

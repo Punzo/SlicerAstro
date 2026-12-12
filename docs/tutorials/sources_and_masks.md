@@ -37,7 +37,8 @@ Open the **Mask** tab of the inspector:
   SoFiA's).
 
 Try it: choose the segment of the largest galaxy, choose **Erase**, and erase
-a few voxels of its edge in the channel map. Undo with `Ctrl+Z`.
+a few voxels of its edge in the channel map. Undo it with **Undo**, above
+the effects (or `Ctrl+Z`).
 
 The mask is used by the other steps: the moment maps and spectra of the
 sources only (next tutorial), the region of 3DBarolo, and the crop or
@@ -76,15 +77,16 @@ Make your own mask of the largest galaxy of WEIN069:
    the segment; only that channel is filled. Move to another channel with the
    scrubber and draw again to add it.
 7. Tune the selection: press `c` (**Update the last lasso with the intensity
-   range**), then `m` to raise the minimum of the range: the last lasso is
-   applied again and keeps only the brighter emission; `n` lowers the
-   minimum again.
+   range**), then `m` to raise the minimum of the range: the last lasso, in
+   the 3D view or in a channel map, is applied again and keeps only the
+   brighter emission; `n` lowers the minimum again.
 
 ![The Cloud Lasso: the largest galaxy selected in the 3D view through all the channels (pink), and a lasso being drawn around the source to the west in a channel map (cyan)](../images/workbench_cloudlasso.webp)
 
 Show the SoFiA segment of the galaxy again (its eye) to compare the two
 masks. `x` switches the lasso between **Fill** and **Erase** (erase the
-voxels inside the lasso), and `Ctrl+Z` undoes the last lasso.
+voxels inside the lasso), and **Undo** (or `Ctrl+Z`) undoes the last lasso;
+**Redo** does it again.
 
 ## The catalogue
 

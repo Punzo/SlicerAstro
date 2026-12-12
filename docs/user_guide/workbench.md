@@ -238,7 +238,9 @@ or hides each of them, and adds or deletes them.
 **Edit** opens the Segment Editor of 3D Slicer in the tab: paint, draw,
 erase, threshold, islands, and the **Cloud Lasso** of SlicerAstro (a lasso
 with a threshold in units of the noise, keys `n` `m` `k` `l` `c` `x`).
-Leaving the tab ends the editing. **Export** saves the mask as a FITS mask.
+**Undo** and **Redo**, above the effects, undo and redo the changes of the
+mask (also `Ctrl+Z` or `z`, and `y`). Leaving the tab ends the editing.
+**Export** saves the mask as a FITS mask.
 
 Masks are attached to their cube by the WCS, also masks of a part of the
 cube. They are copied to smoothed cubes, cutouts and moment maps.

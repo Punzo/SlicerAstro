@@ -46,6 +46,8 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         self.test_CloudLasso()
         self.setUp()
         self.test_KeyboardShortcuts()
+        self.setUp()
+        self.test_UpdateWithOtherSegments()
 
     def drawLasso(self, view, center, radius, steps=24, beforeRelease=None):
         """Left-drag along a circle in a view (display coordinates);
@@ -226,6 +228,71 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         editorWidget.setActiveEffect(None)
         self.assertFalse(editorNode.GetSourceVolumeIntensityMask())
         self.delayDisplay("Test passed")
+
+    def test_UpdateWithOtherSegments(self):
+        """A lasso in the 3D view on a mask with other segments (a SoFiA
+        mask: one shared labelmap), then the automatic threshold updating:
+        the last lasso is applied again on the segmentation as it was before
+        it, so a higher minimum selects fewer voxels, the other segments are
+        as with the lasso drawn with that range, and the first range gives
+        back the first result."""
+        import AstroSampleData
+
+        volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069_MASK")
+        segmentationNode = slicer.modules.astrovolume.logic().GetMaskSegmentationForVolume(volumeNode, False)
+        self.assertIsNotNone(segmentationNode)
+        segmentation = segmentationNode.GetSegmentation()
+        sofiaIDs = [segmentation.GetNthSegmentID(index) for index in range(segmentation.GetNumberOfSegments())]
+        self.assertGreater(len(sofiaIDs), 0)
+        layoutManager = slicer.app.layoutManager()
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        slicer.app.processEvents()
+        segmentID = segmentation.AddEmptySegment("", "Lasso")
+
+        def counts():
+            return {ID: int(np.count_nonzero(self.segmentVoxels(segmentationNode, ID, volumeNode)))
+                    for ID in sofiaIDs + [segmentID]}
+
+        editorWidget = slicer.qMRMLSegmentEditorWidget()
+        editorWidget.setMRMLScene(slicer.mrmlScene)
+        editorNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentEditorNode")
+        editorWidget.setMRMLSegmentEditorNode(editorNode)
+        editorWidget.setSegmentationNode(segmentationNode)
+        editorWidget.setSourceVolumeNode(volumeNode)
+        editorWidget.setCurrentSegmentID(segmentID)
+        editorWidget.setupViewObservations()
+        editorWidget.setActiveEffectByName("AstroCloudLasso")
+        effect = editorWidget.activeEffect()
+
+        threeDWidget = [layoutManager.threeDWidget(index) for index in range(layoutManager.threeDViewCount)
+                        if layoutManager.threeDWidget(index).isVisible()][0]
+        threeDView = threeDWidget.threeDView()
+        threeDWidget.threeDController().resetFocalPoint()
+        slicer.app.processEvents()
+        threeDView.forceRender()
+        slicer.app.processEvents()
+        self.drawLasso(threeDView, (threeDView.width // 2, threeDView.height // 2),
+                       min(threeDView.width, threeDView.height) // 3)
+        first = counts()
+        self.assertGreater(first[segmentID], 0)
+
+        effect.setParameter("AutomaticThresholdUpdating", "1")
+        low, high = editorNode.GetSourceVolumeIntensityMaskRange()
+        editorNode.SetSourceVolumeIntensityMaskRange(2.0 * low, high)
+        slicer.app.processEvents()
+        higher = counts()
+        print(f"Cloud Lasso with a SoFiA mask: first {first}, higher minimum {higher}")
+        self.assertGreater(higher[segmentID], 0)
+        self.assertLess(higher[segmentID], first[segmentID])
+        # the other segments lose only what the lasso takes (overwrite)
+        for ID in sofiaIDs:
+            self.assertGreaterEqual(higher[ID], first[ID])
+        editorNode.SetSourceVolumeIntensityMaskRange(low, high)
+        slicer.app.processEvents()
+        self.assertEqual(counts(), first)
+        effect.setParameter("AutomaticThresholdUpdating", "0")
+        editorWidget.setActiveEffect(None)
 
     def activateMainWindow(self):
         """Window shortcuts need the active window: activation is asynchronous
