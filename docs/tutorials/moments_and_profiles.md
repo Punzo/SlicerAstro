@@ -1,8 +1,7 @@
-# 4. Moment maps, spectra and contours
+# 4. Moment maps and spectra
 
 In this tutorial you compute the moment maps of the largest galaxy of
-WEIN069 with its SoFiA mask, the integrated spectrum of the cube, and draw
-contours.
+WEIN069 with its SoFiA mask, and the integrated spectrum of the cube.
 
 Load **WEIN069** and **WEIN069_MASK** from the Home page (see
 [the previous tutorial](sources_and_masks.md)).
@@ -45,21 +44,6 @@ lines, and below it the integrated flux, the peak, the systemic velocity
 with a plot (the fourth layout button of the header), and **CSV** saves it:
 
 ![The integrated spectrum of WEIN069](../images/workbench_profiles.webp)
-
-## Contours
-
-1. Open **Inspect** and its **Contours** section.
-2. Keep the source **This dataset**, type the levels `3, 6, 12` and keep the
-   unit **σ** (the noise of the cube).
-3. Click **Draw contours**.
-
-The contours are drawn on the channel maps and the moment maps. Their source
-can also be another dataset: the HI contours of a cube over an optical image,
-for example, are drawn from the Contours section of the image (the data are
-reprojected on its grid). A chip on the card of the image then shows or hides
-them.
-
-![Contours of WEIN069 at 3σ, 6σ and 12σ](../images/workbench_contours.webp)
 
 Next: [Contours](contours.md): WEIN069 over its channel maps, and the HI of
 NGC 2403 over an optical image.

@@ -28,11 +28,11 @@ Open the **Mask** tab of the inspector:
 - **Edit** opens the Segment Editor in the tab. Choose a segment, then an
   effect: **Paint** or **Erase** with a brush, **Draw**, **Threshold**, or
   the **Cloud Lasso** of SlicerAstro (see
-  [below](#select-a-galaxy-with-the-cloud-lasso)). The Cloud Lasso draws a lasso around a
-  cloud of emission and keeps the voxels within a range of intensities,
-  from 3 times the noise by default (`n` `m` lower or raise the minimum,
-  `k` `l` the maximum, `c` turns on or off the update of the last lasso
-  when the range changes, `x` switches between fill and erase);
+  [below](#select-a-galaxy-with-the-cloud-lasso)). The Cloud Lasso draws a
+  lasso around a cloud of emission and keeps the voxels within a range of
+  intensities, from 3 times the noise by default (`n` `m` lower or raise
+  the minimum, `k` `l` the maximum, `c` turns on or off the update of the
+  last lasso when the range changes, `x` switches between fill and erase);
 - **Export** saves the mask as a FITS mask (one integer per source, like
   SoFiA's).
 
@@ -96,9 +96,15 @@ Open the **Sources** tab:
 
 The table lists the sources of the catalogue with the columns of SoFiA
 (name, position `x` `y` `z`, integrated flux `f_sum`, line widths `w20`
-`w50`, size and orientation of the ellipse...). **Points**,
-**Labels** and **2D** show them in the views, and a click on a row goes to
-the source. **Import** adds another catalogue.
+`w50`, size and orientation of the ellipse...). A click on a row goes to
+the source; a click on a point in a view selects its row. **3D**, **2D** and
+**Labels** show the sources in the views.
+
+The catalogue can be changed: turn **Move** on and drag a point in a view,
+its row follows; edit a cell, the point follows. The cells changed are
+marked, and **Add source** adds a source with a click in a view.
+**Export** saves the catalogue with its changes; **Import** adds another
+catalogue.
 
 ## Measure on the sky
 
@@ -114,4 +120,4 @@ measurement in the list shows its values below. **Path** measures a length
 along a curve, **Region** a perimeter and an area, **Angle** an angle on the
 sky.
 
-Next: [Moment maps, spectra and contours](moments_and_profiles.md).
+Next: [Moment maps and spectra](moments_and_profiles.md).

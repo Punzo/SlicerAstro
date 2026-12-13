@@ -41,17 +41,19 @@ a tidal tail. The Workbench shows it at once:
   sky plane again;
 - the **channel scrubber** below the views: the integrated spectrum of the
   cube. Click or drag on it, or press `Space`, to move through the channels;
-- the **status bar** at the bottom: right ascension, declination, velocity
-  and value under the cursor.
+- the **status bar** at the bottom: the data under the cursor (the dataset
+  or a product shown in its place), right ascension, declination, frequency
+  or velocity, value and the segment of a mask shown there.
 
 The **Datasets** list on the left shows each dataset with a preview and its
 products (masks, catalogues, moment maps, smoothed cubes). A click on a card
 shows the dataset in all the views, a click on a product shows it in place
 of the dataset, and a card or a product dragged onto a view is shown in that
 view only ([tutorial](../tutorials/datasets_and_views.md)). The **inspector**
-on the right has tabs for the dataset: **Inspect** (facts, colours,
-contours, 3D), **Mask**, **Sources**, **Measure**, **Process** (the
-analysis steps) and **Model** (3DBarolo).
+on the right has tabs for the dataset: **Inspect** (facts and header),
+**2D Display** (colours), **3D Display** (rendering), **Contours**, **Mask**,
+**Sources**, **Measure**, **Process** (the analysis steps) and **Model**
+(3DBarolo).
 
 ## Navigate
 

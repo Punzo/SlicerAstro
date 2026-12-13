@@ -19,9 +19,9 @@ The two Linux jobs match the configurations of the factory
 ([SlicerPreview dashboard](https://slicer.cdash.org/index.php?project=SlicerPreview)):
 the Linux packages are built with Qt 5.15.2 in the
 `slicer/buildenv-qt5-almalinux8-gcc14` image (AlmaLinux 8, GCC 14), the
-macOS and Windows packages with Qt 6.11. The `linux-qt5` job runs the same
-script in that image (`docker run`), so it builds what Linux users of the
-extension get.
+macOS and Windows packages with Qt 6.11 (the `linux` job uses Qt 6.12). The
+`linux-qt5` job runs the same script in that image (`docker run`), so it
+builds what Linux users of the extension get.
 
 ## Extension (Linux)
 
@@ -30,7 +30,8 @@ extension get.
 1. **System packages and Qt** (`.github/ci/install-system-packages.sh`):
    - compilers, CMake, ccache, Mesa (OpenGL), the X11/xcb libraries, OpenSSL
      and Xvfb from apt;
-   - Qt 6.11.3 with [aqtinstall](https://github.com/miurahr/aqtinstall),
+   - Qt 6.12.1 with [aqtinstall](https://github.com/miurahr/aqtinstall)
+     (its development version: 3.3.0 does not find Qt 6.12),
      including the `qt5compat`, `qtscxml` and `qtmultimedia` modules that 3D Slicer
      and CTK (PythonQt) need.
 2. **3D Slicer** (`.github/ci/build-extension.sh`):
@@ -104,7 +105,7 @@ The scripts work on any Ubuntu 24.04 system, for example a container:
 docker run --rm -it -v $PWD:/src:ro -v $HOME/ci-work:/work ubuntu:24.04 bash
 # inside the container
 /src/.github/ci/install-system-packages.sh /work/Qt     # prints Qt6_DIR=...
-export Qt6_DIR=/work/Qt/6.11.3/gcc_64/lib/cmake/Qt6 JOBS=$(nproc)
+export Qt6_DIR=/work/Qt/6.12.1/gcc_64/lib/cmake/Qt6 JOBS=$(nproc)
 /src/.github/ci/build-extension.sh /src /work/build
 ```
 
@@ -141,7 +142,7 @@ Environment variables of `build-extension.sh`:
   Qt widget tests, OpenGL tests) share the CTest resource lock
   `SlicerAstroDisplay`, so another application on the same X display does not
   take the active window, the focus or the input events of a test. Run Slicer
-  tests with `QT_QPA_PLATFORM=xcb`: with Qt 6.11 and a Wayland session, Qt
+  tests with `QT_QPA_PLATFORM=xcb`: with Qt 6 and a Wayland session, Qt
   otherwise opens the windows on the desktop instead of Xvfb.
 - **No window manager:** Xvfb has none, so with Qt 6 calling
   `activateWindow()` does not make a window active. Tests that need keyboard

@@ -223,7 +223,36 @@ def shot_overview():
         "inspector": rect(wb.inspector),
         "status": rect(wb.statusBar),
     }
+    wb.inspector.tabs["Display"].click()
+    wait(0.5)
     save("workbench_inspector_display", wb.inspector)
+    # the picture of the READMEs and of the documentation: the whole window
+    # with the colours of the data (2D Display), the data alone in the views
+    # (the mask and the catalogue hidden, still under the card)
+    mask = slicer.modules.astrovolume.logic().GetMaskSegmentationForVolume(cube, False)
+    hidden = [node for node in slicer.util.getNodesByClass("vtkMRMLMarkupsNode")
+              if node.GetDisplayNode() is not None and node.GetDisplayNode().GetVisibility()]
+    if mask is not None and mask.GetDisplayNode() is not None:
+        hidden.append(mask)
+    for node in hidden:
+        node.GetDisplayNode().SetVisibility(False)
+    render(2.0)
+    save("workbench_overview_display")
+    for node in hidden:
+        node.GetDisplayNode().SetVisibility(True)
+    wait(0.5)
+    wb.inspector.tabs["3D"].click()
+    advanced = wb.inspector.renderingWidget.findChild(qt.QWidget, "RenderingAdvanced")
+    advanced.collapsed = False
+    wait(1.0)
+    # the Advanced part at the top of the tab
+    area = wb.inspector.stack.currentWidget()
+    area.verticalScrollBar().value = advanced.mapTo(area.widget(), qt.QPoint(0, 0)).y() - 12
+    wait(0.5)
+    save("workbench_inspector_rendering", wb.inspector)
+    area.verticalScrollBar().value = 0
+    advanced.collapsed = True
+    wb.inspector.tabs["Inspect"].click()
     save("workbench_header", wb.header)
     save("workbench_scrubber", wb.scrubberBar)
 
@@ -468,9 +497,7 @@ def shot_sources():
     wb = fresh()
     cube, _ = openDataset(wb, "WEIN069", "WEIN069_MASK")
     wb.setViewLayout(2)
-    table = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLTableNode")
-    if table is not None:
-        wb.showProduct(table.GetID())
+    # (the sources are shown in all the views when loaded)
     wait(1.0)
     wb.inspector.tabs["Sources"].click()
     section = wb.inspector.sourcesWidget
@@ -479,6 +506,9 @@ def shot_sources():
         if widget is not None:
             widget.checked = checked
     arrange(wb)
+    # a source selected: its row and its point (the views go to it)
+    section.selectRow(0)
+    wait(0.5)
     zoom3D(1.8, azimuth=10, elevation=20)
     render(3.0)
     save("workbench_sources")
@@ -595,16 +625,38 @@ def shot_profiles():
 
 
 def shot_pvslice():
-    """Process > PV slice on WEIN069 along the galaxy with the tidal tail."""
+    """Process > PV slice on WEIN069: the line across the galaxy with the
+    tidal tail, along its major axis; the moment-0 map with the line, the
+    slice in 3D and the PV slices along the minor and major axes."""
     wb = fresh()
     cube, = openDataset(wb, "WEIN069")
-    wb.inspector.tabs["Process"].click()
-    wb.inspector.showStep(4)
-    wait(2.0)
     wb.setViewLayout(2)
     wait(1.0)
-    arrange(wb)
-    zoom3D(1.8, azimuth=20, elevation=25)
+    wb.inspector.tabs["Process"].click()
+    [button for button in wb.inspector.stepButtons if button.step.name == "PV slice"][0].click()
+    wait(2.0)
+    panel = slicer.modules.astropvslice.widgetRepresentation()
+    for name, value in (("PVSliceRightAscension", 76.15586), ("PVSliceDeclination", 43.30083),
+                        ("PVSlicePositionAngle", 8.2), ("PVSliceLength", 3.22)):
+        field = find(name, panel)
+        field.value = value
+        field.editingFinished()
+        wait(0.3)
+    wait(1.0)
+    # the moment-0 map with the line (top left), the cube along the major
+    # axis (bottom right; the minor axis bottom left)
+    zero = [node for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
+            if node.GetAttribute("SlicerAstro.DATAMODEL") == "ZEROMOMENTMAP"]
+    layoutManager = slicer.app.layoutManager()
+    if zero:
+        wb.dropNode("Red", zero[-1].GetID())
+    layoutManager.sliceWidget("Yellow").mrmlSliceCompositeNode().SetBackgroundVolumeID(cube.GetID())
+    layoutManager.sliceWidget("Green").mrmlSliceCompositeNode().SetBackgroundVolumeID(cube.GetID())
+    wait(1.0)
+    # the PV views keep the slices of the line (a fit would centre them)
+    wb.fitSliceView(layoutManager.sliceWidget("Red").mrmlSliceNode())
+    wb.setActiveView("Yellow")
+    zoom3D(1.3, azimuth=0, elevation=10)
     render(3.0)
     save("workbench_pvslice")
 
@@ -619,7 +671,9 @@ def shot_model():
     cube, = openDataset(wb, "WEIN069")
     wb.inspector.tabs["Model"].click()
     wait(2.0)
-    widget = slicer.modules.astromodeling.widgetRepresentation()
+    # the panel of the Model tab (embedded: it keeps the layout of the
+    # Workbench), not the panel of the module
+    widget = wb.inspector.modelStep.widget()
     widget.acceptLicence()  # (3D Slicer extension: GPL-2 of 3DBarolo, FFTW)
     logic = slicer.modules.astromodeling.logic()
     parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroModelingParametersNode")
@@ -637,11 +691,13 @@ def shot_model():
             time.sleep(0.05)
         wait(1.0)
         print("ASTRO-SHOT-MODEL", operation.__name__, logic.GetLastOperationResult(), logic.GetLastError())
-    # Show in views: the four views with the PV slices along the major and
-    # minor axes and the rotation curve; the results of the tab in view
-    find("ShowResultsButton", widget).click()
-    wait(2.0)
+    # Show in views, in the four views: the channel map, the 3D view, and
+    # the PV slices along the major and minor axes with the rotation curve
+    # (the yellow and green views; the layout set before, as it would reset
+    # them); the results of the tab in view
     wb.setViewLayout(2)
+    wait(2.0)
+    find("ShowResultsButton", widget).click()
     wait(2.0)
     wb.scrubberBar.scrubber.currentIndex = 46
     zoom3D(2.2, azimuth=0, elevation=0)
@@ -660,9 +716,8 @@ def shot_contours():
     cube, = openDataset(wb, "WEIN069")
     moments = computeMoments(wb, cube)
     greyData(cube, *moments.values())
-    wb.inspector.tabs["Inspect"].click()
+    wb.inspector.tabs["Contours"].click()
     section = wb.inspector.contoursWidget
-    wb.inspector.contoursFold.collapsed = False
     section.setSourceNode(None)
     section.setLevels("3, 6, 12", section.Sigma)
     section.drawContours()
@@ -687,9 +742,8 @@ def greyData(*volumes):
 
 
 def contoursSection(wb):
-    """The Contours section of the Inspect tab, open."""
-    wb.inspector.tabs["Inspect"].click()
-    wb.inspector.contoursFold.collapsed = False
+    """The Contours tab of the inspector."""
+    wb.inspector.tabs["Contours"].click()
     wait(0.5)
     return wb.inspector.contoursWidget
 

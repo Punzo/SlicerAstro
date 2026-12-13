@@ -1,5 +1,6 @@
 """The screenshots of make_screenshots.py (PNG) as the WebP images of
-docs/images, and the overview of the Workbench with its parts numbered.
+docs/images, the overview of the Workbench with its parts numbered, and the
+picture of the READMEs and of the documentation (docs/_static).
 Needs ImageMagick (magick):
 
     python3 convert_screenshots.py /tmp/astro-shots/raw
@@ -12,6 +13,7 @@ import sys
 
 RAW = sys.argv[1]
 IMAGES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "images")
+STATIC = os.path.join(os.path.dirname(IMAGES), "_static")
 SCALE = 2  # QT_SCALE_FACTOR of the screenshots
 
 # (raw name, width of the image in pixels; None: the raw width, sharp crops)
@@ -24,7 +26,7 @@ IMAGES_WIDTH = {
     "workbench_reproject_galactic": 1600, "workbench_reproject_mosaic": 1600,
     "hero_3d": 1200, "hero_mask": 1200, "astrovr_scene": 1200, "astrovr_mask": 1200,
     "workbench_header": None, "workbench_scrubber": None, "workbench_datasets": None,
-    "workbench_inspector_display": None, "workbench_model_rings": None, "workbench_about_shortcuts": None, "workbench_vr_button": None,
+    "workbench_inspector_display": None, "workbench_inspector_rendering": None, "workbench_model_rings": None, "workbench_about_shortcuts": None, "workbench_vr_button": None,
     "workbench_cards": None,
     "astrovr_panel_view": 512, "astrovr_panel_paint": 512, "astrovr_panel_measure": 512,
     "astrovr_panel_session": 512,
@@ -39,7 +41,7 @@ IMAGES_WIDTH = {
 
 # crops of full-height panels: cut below their content (the bottom margin as
 # the top one)
-TRIM_BOTTOM = {"workbench_datasets", "workbench_cards", "workbench_inspector_display"}
+TRIM_BOTTOM = {"workbench_datasets", "workbench_cards", "workbench_inspector_display", "workbench_inspector_rendering"}
 
 # the parts of the Workbench, numbered on the overview
 PARTS = ["header", "rail", "datasets", "views", "scrubber", "inspector", "status"]
@@ -109,4 +111,11 @@ for name, size in IMAGES_WIDTH.items():
 if os.path.exists(os.path.join(RAW, "geometry.json")):
     target = os.path.join(IMAGES, "workbench_parts.webp")
     annotate(os.path.join(RAW, "workbench_overview.png"), target)
+    print(target, os.path.getsize(target) // 1024, "KiB")
+# the picture of the READMEs (PNG: also the screenshot of the Extensions
+# Manager): the Workbench with the 2D Display tab
+source = os.path.join(RAW, "workbench_overview_display.png")
+if os.path.exists(source):
+    target = os.path.join(STATIC, "AstroWorkbench.png")
+    magick(source, "-resize", "1600x", "-strip", "-define", "png:compression-level=9", target)
     print(target, os.path.getsize(target) // 1024, "KiB")

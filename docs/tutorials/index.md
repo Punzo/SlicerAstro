@@ -37,10 +37,10 @@ shows where.
 The SoFiA mask and catalogue, editing a mask, measuring on the sky.
 :::
 
-:::{grid-item-card} 4. Moment maps, spectra and contours
+:::{grid-item-card} 4. Moment maps and spectra
 :link: moments_and_profiles
 :link-type: doc
-Moment maps of the largest galaxy, the integrated spectrum, contours.
+Moment maps of the largest galaxy and the integrated spectrum.
 :::
 
 :::{grid-item-card} 5. Contours

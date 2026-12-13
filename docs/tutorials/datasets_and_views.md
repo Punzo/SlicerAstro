@@ -21,25 +21,35 @@ it there. It takes about ten minutes.
 
 Each line under the card is a **product** of WEIN069: data computed from it
 (the smoothed cube, the moment maps) or loaded with it (the mask, the
-catalogue). The products are listed under the active card only.
+catalogue). The active card lists its products; the **number and arrow**
+at the end of the chips of a card show or hide them, also on another card,
+which stays as it is (not active). They are amber while the products are
+hidden.
 
 ## Click a card: the dataset in all the views
 
 The **active** card (amber outline) is the dataset shown in the views:
 the channel map, the position-velocity view, the 3D view and the map view
-follow it, and so do the channel scrubber and the **Inspect** tab.
+follow it, and so do the channel scrubber and the inspector.
 
 - **Click another card** to make that dataset active: it replaces the
-  previous one in all the views. Data on the same sky grid keep the zoom,
-  the pan, the channel and the 3D camera.
+  previous one in all the views. Data on the same sky grid keep the
+  channel.
 - **Click the active card** to get the dataset back in every view: the
   products shown in its place and the data dropped on single views go
-  away (zoom, channel and cameras are kept).
+  away (the channel is kept).
+
+A click on a card also fits the views to the data: the slice views to the
+dataset, the 3D view to what it shows.
+
+A **dot** on the right of the card and of each product says where it is
+shown: **amber** in the active view (the view clicked last), **green** in
+another view, no dot when it is in no view.
 
 ## Click a product: in place of the dataset
 
 A click on a product shows it **in place of** the dataset, while the
-dataset stays the active one (the scrubber and Inspect stay with it).
+dataset stays the active one (the scrubber and the inspector stay with it).
 
 **A cube** (smoothed, blanked or cropped cube, reprojected cube, model)
 replaces the dataset in all its views. Click `WEIN069_Filtered_Gradient_1`:
@@ -57,14 +67,26 @@ replaces the moment-0 map, and the cube stays in the other views.
 ![The velocity field in the map view, WEIN069 in the other views](../images/workbench_product_map.webp)
 
 **Click the product again** (or the card of WEIN069) to get the dataset
-back. The **Show** buttons of the result cards in the Process panels do the
-same as a click on the product.
+back, also after dragging the product onto every view. The **Show**
+buttons of the result cards in the Process panels do the same as a click on
+the product.
 
 **A mask** is shown or hidden with a click: it is drawn in the views
 showing its cube (over the slices, and as surfaces in 3D).
 
-**A catalogue** opens the **Sources** tab with its table: a click on a
+**A profile** is added to the plot of the views with a click, or taken
+out of it; each profile of the plot has its own colour.
+
+**A catalogue** shows or hides its sources in all the views, with their
+names. Its table is in the **Sources** tab: a click on a
 source moves the views to it.
+
+## Rename or delete a product
+
+**Right-click a product** for **Rename** and **Delete**. A renamed
+product is still a product of its data: the panels still find a renamed
+moment-0 map or smoothed cube. **Delete** asks in the card first, and names
+the products made from it, which are deleted with it.
 
 ## Drag a dataset or a product onto one view
 
@@ -79,8 +101,11 @@ only**, and the other views keep what they show.
   the original cube from the same point of view;
 - **the plot view** (layouts with a plot) shows the spectrum of a dropped
   cube;
-- **a mask** dropped on a view is shown there too, e.g. over a view that
-  shows another cube.
+- **a mask** is shown in that view too, over its cube or a copy of it on
+  the same grid (e.g. the smoothed cube): a hidden mask dragged onto a view
+  is shown there only, and each view it is dragged onto is added; a click
+  on it shows it in all the views again (or hides it);
+- **a catalogue** shows its sources in that view too, in the same way.
 
 Drag `WEIN069_Filtered_Gradient_1` onto the 3D view and `WEIN069_mom2`
 onto the position-velocity view (bottom left). The channel map still shows
@@ -89,25 +114,14 @@ the velocity dispersion and the moment-0 map.
 
 ![Dropped on single views: the smoothed cube rendered in 3D, the velocity dispersion bottom left](../images/workbench_product_drag.webp)
 
-A product dropped on a view keeps its dataset active. A cube of **another
-dataset** dropped on a view makes that dataset the active one. An image of
-another dataset leaves the cube active: drag an optical image onto the map
-view to see it next to the channel maps of an HI cube.
+A card or a product dropped on a view keeps the active dataset: drag an
+optical image onto the map view to see it next to the channel maps of an
+HI cube, or a second cube onto the 3D view to compare them.
 
 Click the card of WEIN069 to get the four views back.
 
-## In short
-
-| Action | Result |
-|---|---|
-| click a card | the dataset in all the views (zoom, channel and cameras kept) |
-| click the active card | the dataset back in every view |
-| click a cube product | in place of the dataset in all its views; click again: back |
-| click a map product | in one map view; click again: back |
-| click a mask | shown or hidden |
-| click a catalogue | its sources in the Sources tab |
-| drag a card or product onto a view | shown in that view only (3D: rendered; plot: spectrum) |
-
-The same list is in **About › Shortcuts** (`F1`).
+All the actions in one table:
+[Show data in the views](../user_guide/workbench.md#show-data-in-the-views)
+of the AstroWorkbench page (and **About › Shortcuts**, `F1`).
 
 Next: [Sources, masks and measurements](sources_and_masks.md).

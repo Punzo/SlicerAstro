@@ -6,8 +6,13 @@ Loads astronomical data (FITS) and sets how they are shown.
 
 - FITS images and data cubes with their world coordinates (WCS, read with
   WCSLIB): celestial frames (ICRS, FK5, FK4, Galactic, ...), projections and
-  spectral axes. Frequency axes are shown as radio velocities, wavelength
-  axes as optical velocities; the file keeps its spectral axis when saved.
+  spectral axes. Each dataset is shown as in its file by default (e.g. a
+  cube in frequencies in MHz); *Dataset Information* (**Coordinates**) shows
+  it in another sky frame, or with frequencies, radio or optical velocities
+  in another spectral frame, and the file keeps its axes when saved. The
+  rest frequency of a cube in frequencies (e.g. a CO cube without `RESTFRQ`)
+  and the line of an optical cube in wavelengths are set there too
+  (**Line**): the velocities follow it, and it is saved in the file.
 - Brightness units (`BUNIT`) and beam (`BMAJ`, `BMIN`, `BPA`); the noise of
   the data is estimated when they are loaded (*Display threshold*).
 - *Dataset Information*: the FITS header and the properties of the volume.
@@ -42,6 +47,13 @@ noise σ of the data.
 
 The names are shown in the selector; scenes store a stable identifier of
 each function (e.g. `ThreeSurfaces`).
+
+*Advanced* (in the 3D Display tab of the [AstroWorkbench](../workbench.md#3d-display)):
+the projection (Composite, Maximum or Minimum intensity), the opacity and
+colour curves of the function along the data values (with an axis in units
+of σ), the light (shading, smooth surfaces, ambient, diffuse, specular,
+shininess) and the interpolation of the voxels. The changes are kept when
+the noise σ changes; choosing the function again undoes them.
 
 ## Contours
 

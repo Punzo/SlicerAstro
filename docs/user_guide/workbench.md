@@ -16,8 +16,8 @@ go back.
    and plots, each with its view bar.
 5. [Channel scrubber](#channel-scrubber): the spectral axis over the
    integrated spectrum.
-6. [Inspector](#inspector): Inspect, Mask, Sources, Measure, Process and
-   Model.
+6. [Inspector](#inspector): Inspect, 2D Display, 3D Display, Contours, Mask,
+   Sources, Measure, Process and Model.
 7. [Status bar](#status-bar): the coordinates and the value under the
    cursor.
 
@@ -102,41 +102,35 @@ FITS data, masks, SoFiA catalogues, pictures and scenes, in the right order
 
 ![The Datasets list](../images/workbench_datasets.webp)
 
-Each dataset (cube, image or spectrum) has a card:
-
-- a **preview** computed from the data (the moment-0 map of a cube) and its
-  **integrated spectrum**;
-- the size, and chips with the channel width, the line (e.g. HI 21 cm) and
-  the beam;
-- **active** on the dataset shown in the views;
-- its **products** below it (on the active card): masks (with their number
-  of segments), catalogues (with their number of sources), moment maps,
-  smoothed or blanked cubes, PV diagrams, reprojected data, models;
-- **HI contours** chips: the contours of another dataset drawn over this one
-  (e.g. an HI cube over an optical image), shown or hidden with a click;
-- the **bin**, which removes the dataset, and its products too if you
-  choose.
-
-The filter at the top shows the datasets whose name, object or line contains
-the text.
+Each dataset (cube, image or spectrum) has a card: a preview computed from
+the data (the moment-0 map of a cube) and its integrated spectrum, the size,
+chips with the channel width, the line and the beam, and the bin, which
+removes the dataset (and its products if you choose). The **active**
+dataset, the one shown in the views, has an amber outline. Under the card
+are its **products**: masks, catalogues, moment maps, smoothed or blanked
+cubes, PV diagrams, reprojected data, models. A **dot** says where each is
+shown (amber: the active view, green: another view), and **HI contours**
+chips show or hide the contours of another dataset drawn over this one. The
+filter at the top finds datasets by name, object or line.
 
 ### Show data in the views
 
 | Action | Result |
 |---|---|
-| click a card | the dataset becomes active and is shown in all the views; data on the same sky grid keep the zoom, the pan, the channel and the 3D camera |
+| click a card | the dataset active, in all the views, fitted (data on the same sky grid keep the channel) |
 | click the active card | the dataset back in every view: the products shown in its place and the data dropped on single views go away |
-| click a cube product (smoothed, blanked, reprojected cube, model) | shown in place of the dataset in all its views (channel map, position-velocity, 3D); the dataset stays active; click again: the dataset back |
-| click a map product (moment map, PV diagram) | shown in one map view (the one already showing a map, otherwise the yellow view, otherwise the red one); click again: the dataset back |
-| click a mask | shown or hidden in the views of its cube |
-| click a catalogue | its sources in the **Sources** tab |
-| drag a card or a product onto a view | shown in that view only: a slice view shows it, the 3D view renders a cube (the camera is kept on the same sky grid), the plot view shows the spectrum of a cube, a mask is shown there too |
+| click a cube product | in place of the dataset in all its views, the dataset still active; click again: the dataset back |
+| click a map product | in one map view (the one showing a map, otherwise the yellow view, otherwise the red one); click again: the dataset back |
+| click a mask, a catalogue | shown in all the views, or hidden |
+| click a profile | in the plot, or out of it |
+| right-click a product | rename or delete it (with the products made from it) |
+| the arrow of a card | its products shown or hidden, the dataset not opened |
+| drag a card or a product onto a view | shown in that view only (3D view: a cube rendered; plot view: the spectrum of a cube) |
 
-A product dropped on a view keeps its dataset active; a cube of another
-dataset makes that dataset active. The **Show** buttons of the result cards
-in the Process panels do the same as a click on the product. The tutorial
-[Datasets, products and views](../tutorials/datasets_and_views.md) goes
-through each case on WEIN069.
+The **Show** buttons of the result cards in the Process panels do the same
+as a click on the product. Tutorial:
+[Datasets, products and views](../tutorials/datasets_and_views.md), each
+case on WEIN069.
 
 ## Views
 
@@ -192,7 +186,7 @@ integrated spectrum, with the velocity (or frequency) and the channel number.
 
 | | |
 |---|---|
-| click or drag on the spectrum | go to that channel |
+| click or drag on the spectrum | go to that channel (the scrubber then takes the keys below) |
 | `←` `→`, `↓` `↑` | previous or next channel |
 | `Page Up`, `Page Down` | ten channels forward or back |
 | `Home`, `End` | first or last channel |
@@ -200,33 +194,76 @@ integrated spectrum, with the velocity (or frequency) and the channel number.
 
 ## Inspector
 
-The inspector on the right has six tabs. All of them work on the dataset
-shown in **Inspect**: the active dataset, or one of its products chosen at
-the top of the tab.
+The inspector on the right has nine tabs, each with an icon and its name.
+In a narrow inspector, 2D Display and 3D Display are named 2D and 3D, and
+then only the open tab shows its name (the others their icon, the name in
+the tooltip). All of them work on the active dataset. **Inspect**, **2D
+Display**, **3D Display** and **Contours** can also work on one of its
+products (e.g. a moment map), chosen at the top of these four tabs when the
+dataset has products.
 
 ### Inspect
 
-![Inspect: Display](../images/workbench_inspector_display.webp)
+The facts of the data (size, axes, units, noise), then:
 
-Inspect has three sections, one open at a time:
+- **Coordinates**: how the coordinates of the dataset are shown (sky frame
+  and format, spectral axis and frame; by default as in the file), with the
+  coordinates of the centre of the data. **Line**: the rest frequency of a
+  cube in frequencies (a line of the list, or *Other frequency…* and its
+  value), or the line of an optical cube in wavelengths; **Apply** computes
+  the velocities with it, and it is saved in the file (`RESTFRQ`).
+- **Beam**: the beam of the data, also to enter or estimate one when the
+  header has none.
+- **Header**: the FITS keywords, with a filter.
 
-- **Info**: the facts of the data (size, axes, units, noise), the beam (also
-  to enter one when the header has none), and the FITS header.
-- **Display**: the 2D colours.
-  - The colour table (Observatory, magma, viridis, grey...), reversed,
-    inverted, logarithmic or smooth.
-  - The histogram of the data, with the noise σ and the window of the
-    colours: drag its edges, type the minimum and maximum, or choose a
-    percentage of the values (95% to 100%).
-  - **3D rendering**: the 3D colour function (named e.g. "Surfaces at 3σ,
-    7σ, 15σ"), the box that crops the rendering, and the quality (Adaptive,
-    Normal, Maximum).
-- **Contours**: contour levels over the data, in units of the noise (σ) or
-  in data values, with their colours. The source can be the dataset itself or
-  another dataset, e.g. HI contours over an optical image (the data are
-  reprojected on the grid shown).
+### 2D Display
+
+![2D Display: the colours of WEIN069](../images/workbench_inspector_display.webp)
+
+The 2D colours: the colour table (Observatory, magma, viridis, grey...),
+reversed, inverted, logarithmic or smooth, and the histogram of the data
+with the noise σ and the window of the colours (drag its edges, type the
+minimum and maximum, or choose a percentage of the values). Tutorial:
+[A first look at a data cube](../tutorials/first_cube.md#change-the-colours).
+
+### 3D Display
+
+The volume rendering of a cube (images and spectra are not rendered in
+3D):
+
+- the **colour function** (named e.g. "Surfaces at 3σ, 7σ, 15σ"), its
+  shift, stretch and opacity, and **Shown in 3D**;
+- the **box** that crops the rendering: show it, crop, fit it to the cube,
+  or measure the noise σ inside it;
+- the **quality**: Adaptive (lower while the view moves), Normal, Maximum.
+
+![3D Display: the Advanced part](../images/workbench_inspector_rendering.webp)
+
+**Advanced** (closed at the start) changes the rendering by hand:
+
+- **Projection**: Composite (the surfaces and the emission, the default),
+  Maximum or Minimum (the maximum or minimum value along each line of
+  sight).
+- **Opacity and colour**: the curves of the colour function, along the data
+  values with an axis in units of σ. Click to add a point, drag it to move
+  it, double-click a colour point to change its colour; `Delete` removes the
+  selected point (the first and last points stay). The selected point can
+  also be typed: its value (and in σ), its opacity and its colour.
+- **Light**: shading, smooth surfaces (on by default), and the ambient,
+  diffuse and specular light and the shininess of the surfaces.
+- **Voxels**: interpolated (smooth) or nearest (the voxels as blocks).
+
+The changes are kept when the noise σ changes. Choosing the colour function
+again in the list undoes them.
+
+### Contours
 
 ![Contours of WEIN069 at 3σ, 6σ and 12σ](../images/workbench_contours.webp)
+
+Contour levels over the data, in units of the noise (σ), in data values or
+in HI column densities, with their colours. The source can be the dataset
+itself or another dataset, e.g. HI contours over an optical image (the data
+are reprojected on the grid shown). Tutorial: [Contours](../tutorials/contours.md).
 
 ### Mask
 
@@ -234,47 +271,50 @@ Inspect has three sections, one open at a time:
 
 The **mask** of the dataset is a segmentation: one segment per source or
 region, e.g. the segments of a SoFiA mask. The tab lists the segments, shows
-or hides each of them, and adds or deletes them.
-
-**Edit** opens the Segment Editor of 3D Slicer in the tab: paint, draw,
-erase, threshold, islands, and the **Cloud Lasso** of SlicerAstro (a lasso
-with a threshold in units of the noise, keys `n` `m` `k` `l` `c` `x`).
-**Undo** and **Redo**, above the effects, undo and redo the changes of the
-mask (also `Ctrl+Z` or `z`, and `y`). Leaving the tab ends the editing.
-**Export** saves the mask as a FITS mask.
+or hides each of them, and adds or deletes them. **Edit** opens the Segment
+Editor of 3D Slicer in the tab (with the **Cloud Lasso** of SlicerAstro, and
+**Undo** and **Redo** above the effects); leaving the tab ends the editing.
+**Export** saves the mask as a FITS mask. Tutorial:
+[Sources, masks and measurements](../tutorials/sources_and_masks.md).
 
 Masks are attached to their cube by the WCS, also masks of a part of the
 cube. They are copied to smoothed cubes, cutouts and moment maps.
+
+A dataset has one mask. A mask loaded before its cube is attached when the
+cube is loaded. When the dataset has a mask with segments already, loading
+another mask of it asks whether to **Replace** it (the catalogues of the
+old mask move to the new one), **Merge** the two masks (the segments of
+the file are added), or **Cancel**. Deleting a mask keeps its catalogues:
+they stay on the cube.
 
 ### Sources
 
 ![The Sources tab: the SoFiA catalogue of WEIN069](../images/workbench_sources.webp)
 
 The catalogues of sources of the dataset (SoFiA or other catalogues), in a
-table. **Import** adds a catalogue. Points, Labels and 2D show the sources in
-the views, and a click on a row goes to the source.
+table, and their points in the views. **Import** adds a catalogue,
+**Export** saves it with the changes, and the bin removes it (after a
+confirmation in the tab). A click on a row goes to the source; a click on a
+point selects its row. The table is editable (the cells changed are marked,
+their tooltip gives the value they had); with **Move** the points are
+dragged in the views; **Add source** and **Delete** add and remove sources.
+**Show** sets where the points are shown (3D views, slice views, names),
+their colours and size. Tutorial:
+[Sources, masks and measurements](../tutorials/sources_and_masks.md#the-catalogue);
+module: [AstroSoFiACatalog](modules/astrosofiacatalog.md).
 
 ### Measure
 
 ![The Measure tab: the separation of the two galaxies](../images/workbench_measure.webp)
 
-The **Measure** tab measures on the sky. Its tools (the same as the header's)
-place:
-
-- a **Distance**: the angular separation and the velocity difference;
-- an **Angle**;
-- **Points**;
-- a **Path**: its length, the separation of its two points farthest apart
-  and the range of their velocities, with arrows along it for its direction;
-- a **Region**: its perimeter and area;
-- a **Box**.
-
-The list shows each markup with its values. A click shows them below, with
-what is measured (the measurements panel of the Markups module of 3D Slicer).
-A double click moves the views to the markup, and the eye and the bin hide
-or delete it. Two points in one channel have a velocity difference of zero:
-it is shown in the panel, not written in the views. The points of the
-catalogues are in Sources. See also [Measurements](measurements.md).
+The **Measure** tab measures on the sky with the tools of the header: a
+**Distance** (angular separation and velocity difference), an **Angle**,
+**Points**, a **Path** (its length and the range of its velocities), a
+**Region** (perimeter and area) and a **Box**. The list shows each markup
+with its values; a click shows them below, a double click moves the views
+to it, the eye and the bin hide or delete it. The points of the catalogues
+are in Sources. See [Measurements](measurements.md) for what is measured,
+and the [tutorial](../tutorials/sources_and_masks.md#measure-on-the-sky).
 
 ### Process
 
@@ -293,40 +333,31 @@ the dataset has its product, and a click opens its panel:
 | PV diagram | position-velocity diagram along a curve on the sky (e.g. a tidal tail) | [AstroPVDiagram](modules/astropvdiagram.md) |
 | Reproject | another grid, mosaics, spectral regridding, matched beams | [AstroReproject](modules/astroreproject.md) |
 
-![Process: Profiles, in the layout with a plot](../images/workbench_profiles.webp)
-
-![Process: PV slice along the galaxies of WEIN069](../images/workbench_pvslice.webp)
-
 The computations run in the background, with their progress and *Cancel* in
-the panel. Their products appear under the dataset in Datasets.
+the panel. Their products appear under the dataset in Datasets. Tutorials:
+[Moment maps and spectra](../tutorials/moments_and_profiles.md),
+[Kinematics](../tutorials/kinematics.md) (PV slices) and
+[Reprojection and mosaics](../tutorials/reproject.md).
 
 ### Model
 
 ![Model: a tilted-ring model of the largest galaxy of WEIN069](../images/workbench_model.webp)
 
-**Model** fits tilted-ring models of disk galaxies with 3DBarolo (see
-[AstroModeling](modules/astromodeling.md)):
-
-1. **Estimate**: 3DBarolo finds the galaxy and estimates its centre,
-   systemic velocity, inclination and position angle.
-2. Check the rings and the parameters, and choose which are free in the fit.
-3. **Fit** (or **Create model** for a model of the parameters as they are).
-4. The **rings** (e.g. the rotation curve) are plotted and listed. They can
-   be edited in the table, and **Calculate model** makes the model of the
-   table.
-
-![The rotation curve of the fit](../images/workbench_model_rings.webp)
-
-**Display** shows the contours of the data and of the model in the 2D
-views, the model in 3D, the region of the model (off by default), and the
-rotation curve on the PV slices along the major and minor axes. **Show in
-views** arranges the views for the results.
+**Model** fits tilted-ring models of disk galaxies with 3DBarolo:
+**Estimate** the galaxy and its geometry, check the rings and the free
+parameters, then **Fit** (or **Create model** without a fit). The rings
+(e.g. the rotation curve) are plotted and listed, and can be edited for
+**Calculate model**. **Display** shows the contours of the data and of the
+model, the model in 3D and the rotation curve on the PV slices along the
+major and minor axes, which **Show in views** puts in the yellow and green
+views. Tutorial: [Kinematics: PV slices and 3DBarolo](../tutorials/kinematics.md);
+module: [AstroModeling](modules/astromodeling.md).
 
 ## Status bar
 
-The status bar shows the right ascension, declination, velocity and value
-of the voxel under the cursor, and the beam. It also shows short messages of
-the Workbench for a few seconds.
+The status bar shows the right ascension, declination, frequency or velocity
+and value of the voxel under the cursor, and the beam. It also shows short
+messages of the Workbench for a few seconds.
 
 ## Scenes
 
@@ -389,7 +420,7 @@ of the views. Changes apply at once and are kept for the next sessions.
   hand gestures, the hints, the music, and a check of the headset (see
   [Virtual reality](virtual_reality.md)).
 
-## About and shortcuts
+## About
 
 **About SlicerAstro** (`F1`, the help button of the header) shows the
 versions of SlicerAstro and of its libraries (with a button to copy them),
@@ -400,7 +431,9 @@ the folders, the shortcuts and the credits.
 ## Shortcuts
 
 The keys act on the active view: click in a view first. On macOS, `Ctrl` is
-`Cmd`. The same list is in **About › Shortcuts**.
+`Cmd`. **About › Shortcuts** has the same list, with the clicks on the
+datasets (see [Show data in the views](#show-data-in-the-views)) and the keys
+of the [channel scrubber](#channel-scrubber).
 
 | Workbench | |
 |---|---|
@@ -411,21 +444,6 @@ The keys act on the active view: click in a view first. On macOS, `Ctrl` is
 | `Ctrl+3` | Python console (developer button) |
 | `Ctrl+0` | error log (error log button) |
 | click in a view | make it the active view (the scrubber moves it) |
-
-| Datasets | |
-|---|---|
-| click a card | show the dataset in all the views (zoom, channel and cameras kept) |
-| click the active card | the dataset back in every view |
-| click a product | show it in place of the dataset (a cube: all its views; a map: one map view); click again: the dataset back |
-| click a mask, a catalogue | show or hide the mask; the sources in the Sources tab |
-| drag a card or a product | show it in that view only (3D view: rendered; plot view: its spectrum) |
-
-| Channel scrubber | |
-|---|---|
-| click or drag on the spectrum | go to that channel (the scrubber takes the keys below) |
-| `←` `→`, `↓` `↑` | previous or next channel |
-| `Page Up`, `Page Down` | ten channels forward or back |
-| `Home`, `End` | first or last channel |
 
 | Slice views | |
 |---|---|
@@ -444,7 +462,7 @@ The keys act on the active view: click in a view first. On macOS, `Ctrl` is
 | 2D view: left-drag `↑` `↓` | brightness: the window moves along the data values |
 | 3D view: left-drag `←` `→` | move the 3D colour function along the data values |
 | 3D view: left-drag `↑` `↓` | more or less opaque |
-| pointer button | back to navigation (Inspect shows the new values) |
+| pointer button | back to navigation (2D Display and 3D Display show the new values) |
 
 | 3D views | |
 |---|---|

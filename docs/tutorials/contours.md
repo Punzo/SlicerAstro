@@ -4,17 +4,17 @@ In this tutorial you draw contours of a data cube over its own channel maps
 (WEIN069), then the HI of a galaxy over an optical image: the column density
 of NGC 2403 over the Digitized Sky Survey.
 
-Contours are drawn from the **Contours** section of the **Inspect** tab, on
-the dataset shown in the views. Their **source** is the dataset itself, or
+Contours are drawn from the **Contours** tab of the inspector, on the
+dataset shown in the views. Their **source** is the dataset itself, or
 another dataset: then its data are reprojected on the grid of the dataset
 shown, so the two need not have the same pixels, only overlapping sky.
 
 ## WEIN069: contours of the data cube
 
 1. Load **WEIN069** from the Home page.
-2. For contours that read well, show the data in grey: **Inspect ›
-   Display › Colours › Grey**.
-3. Open **Inspect › Contours**. Keep the source **This dataset**.
+2. For contours that read well, show the data in grey: **2D Display ›
+   Colours › Grey**.
+3. Open the **Contours** tab. Keep the source **This dataset**.
 4. Type the levels `3, 6, 12` and keep the unit **σ**: the levels are 3, 6
    and 12 times the noise of the cube (σ = 0.338 mJy/beam, shown below the
    levels).
@@ -53,9 +53,9 @@ Digitized Sky Survey of the same field.
    maps**). `NGC2403_mom0` is added under NGC2403.
 3. Click the card of **NGC2403_DSS**: the image becomes the active dataset.
    Choose the layout with one view (the first layout button of the header)
-   and drag the card onto the view. Show it in grey (**Inspect › Display ›
+   and drag the card onto the view. Show it in grey (**2D Display ›
    Colours › Grey**).
-4. In **Inspect › Contours** of the image, choose the source
+4. In the **Contours** tab of the image, choose the source
    **NGC2403_mom0 · HI map**.
 5. Choose the unit **N_HI**: the levels are HI column densities, in units
    of 10¹⁹ cm⁻² (for a moment-0 map of HI with a beam; the conversion is
