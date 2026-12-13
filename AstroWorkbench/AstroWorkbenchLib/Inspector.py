@@ -643,7 +643,9 @@ class Inspector(qt.QFrame):
         if not self.tabs:
             return
         layout = self.tabBar.layout()
+        # a property of the layout with Qt 6, a method with Qt 5
         margins = layout.contentsMargins
+        margins = margins() if callable(margins) else margins
         available = self.tabBar.width - margins.left() - margins.right()
 
         def fits(long, iconsOnly):

@@ -856,7 +856,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # (the tooltips are wrapped in a paragraph, to break their lines)
         self.assertIn("3D Display: ", inspector.tabs["3D"].toolTip)
         tabsLayout = inspector.tabBar.layout()
-        margins = tabsLayout.contentsMargins
+        margins = tabsLayout.contentsMargins  # a method with Qt 5
+        margins = margins() if callable(margins) else margins
         needed = (sum(button.sizeHint.width() for button in inspector.tabs.values())
                   + tabsLayout.spacing * (len(inspector.tabs) - 1))
         self.assertLessEqual(needed, inspector.tabBar.width - margins.left() - margins.right())
