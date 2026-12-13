@@ -17,6 +17,7 @@
 ==============================================================================*/
 
 // Qt includes
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QPainterPath>
@@ -54,6 +55,13 @@ public:
   QString Text;
   QString Detail;
 
+  /// The whole text and time left (the button may show them shortened)
+  void updateToolTip()
+    {
+    this->setToolTip(this->Detail.isEmpty() ? this->Text : this->Text + QString::fromUtf8(" · ") + this->Detail);
+    this->update();
+    }
+
 protected:
   void paintEvent(QPaintEvent* event) override
     {
@@ -79,12 +87,51 @@ protected:
     font.setWeight(QFont::DemiBold);
     painter.setFont(font);
     painter.setPen(theme->color("text"));
+    const QFont detailFont = theme->font("monoSmall");
+    const QFontMetrics textMetrics(font);
+    const QFontMetrics detailMetrics(detailFont);
     const QRect textRect = this->rect().adjusted(12, 0, -12, 0);
-    painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, this->Text);
-    painter.setFont(theme->font("monoSmall"));
+    const int gap = 12;
+    // the time left at the right, the text in the rest of the width: when
+    // both do not fit, the time left becomes the percent only (or nothing),
+    // then the text is elided (the whole of both in the tooltip)
+    QStringList details;
+    details << this->Detail;
+    if (this->Percent >= 0)
+      {
+      details << QString("%1 %").arg(this->Percent);
+      }
+    details << QString();
+    QString detail;
+    int textWidth = textRect.width();
+    for (const QString& candidate : details)
+      {
+      detail = candidate;
+      textWidth = textRect.width() - (detail.isEmpty() ? 0 : detailMetrics.horizontalAdvance(detail) + gap);
+      if (textMetrics.horizontalAdvance(this->Text) <= textWidth)
+        {
+        break;
+        }
+      }
+    if (textMetrics.horizontalAdvance(this->Text) > textWidth && details.size() > 2)
+      {
+      // the text elided anyway: keep the percent if the text keeps some room
+      const QString percent = details.at(1);
+      const int withPercent = textRect.width() - detailMetrics.horizontalAdvance(percent) - gap;
+      if (withPercent >= textMetrics.horizontalAdvance(QString("M") + QChar(0x2026)) * 3)
+        {
+        detail = percent;
+        textWidth = withPercent;
+        }
+      }
+    painter.drawText(QRect(textRect.left(), textRect.top(), qMax(textWidth, 0), textRect.height()),
+                     Qt::AlignLeft | Qt::AlignVCenter,
+                     textMetrics.elidedText(this->Text, Qt::ElideRight, qMax(textWidth, 0)));
+    painter.setFont(detailFont);
     painter.setPen(theme->color("muted"));
-    painter.drawText(textRect, Qt::AlignRight | Qt::AlignVCenter, this->Detail);
+    painter.drawText(textRect, Qt::AlignRight | Qt::AlignVCenter, detail);
     }
+
 };
 
 //-----------------------------------------------------------------------------
@@ -199,7 +246,7 @@ void qSlicerAstroRunButton::setActive(bool active)
 void qSlicerAstroRunButton::onCancel()
 {
   this->Progress->Text = tr("Cancelling...");
-  this->Progress->update();
+  this->Progress->updateToolTip();
   this->CancelButton->setEnabled(false);
   emit this->cancelRequested();
 }
@@ -226,6 +273,7 @@ void qSlicerAstroRunButton::setRunning(bool running)
     {
     this->Progress->Text.clear();
     }
+  this->Progress->updateToolTip();
   this->Stack->setCurrentIndex(running ? 1 : 0);
 }
 
@@ -245,12 +293,12 @@ void qSlicerAstroRunButton::setProgress(int percent)
     {
     this->Progress->Detail = percent >= 0 ? QString("%1 %").arg(percent) : QString();
     }
-  this->Progress->update();
+  this->Progress->updateToolTip();
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroRunButton::setProgressText(const QString& text)
 {
   this->Progress->Text = text;
-  this->Progress->update();
+  this->Progress->updateToolTip();
 }

@@ -80,13 +80,13 @@ const char* OperationLabel(int operation)
   switch (operation)
     {
     case vtkMRMLAstroModelingParametersNode::ESTIMATE:
-      return "3DBarolo: estimating the parameters...";
+      return "Estimating the parameters...";
     case vtkMRMLAstroModelingParametersNode::CREATE:
-      return "3DBarolo: creating the model...";
+      return "Creating the model...";
     case vtkMRMLAstroModelingParametersNode::FIT:
-      return "3DBarolo: fitting the model...";
+      return "Fitting the model...";
     default:
-      return "3DBarolo: calculating the model...";
+      return "Calculating the model...";
     }
 }
 
