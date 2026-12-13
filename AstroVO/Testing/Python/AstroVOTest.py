@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -527,12 +529,26 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             self.setUp()
             try:
                 test()
+            except unittest.SkipTest as skipped:
+                print(f"{test.__name__} skipped: {skipped}")
             finally:
                 self.tearDown()
 
     #
     # helpers
     #
+
+    # the Python packages of the sky search (Resources/requirements.txt)
+    PACKAGES = ("pyvo", "astropy")
+
+    def requirePackages(self):
+        """Skip the test without pyvo or astropy: 3D Slicer does not have
+        them (the sky browser of the extension installs them on request, e.g.
+        not on the Slicer factory); SlicerAstroApp bundles them and the CI
+        installs them."""
+        missing = [name for name in self.PACKAGES if importlib.util.find_spec(name) is None]
+        if missing:
+            self.skipTest(f"needs {' and '.join(missing)} (installed on request in 3D Slicer)")
 
     @staticmethod
     def wait(jobs, timeout=60., job=None):
@@ -579,6 +595,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         """The protocol work of the workers, in this process: coordinates,
         ObsCore query (INTERSECTS refused: CONTAINS), DataLink products with
         the SODA descriptor, picture, cutout URL."""
+        self.requirePackages()
         self.delayDisplay("Worker functions")
         from AstroVOLib import worker
         self.assertEqual(worker.parseCoordinates("190.7077 2.6878"), (190.7077, 2.6878))
@@ -792,6 +809,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
     def test_Jobs(self):
         """Jobs in the worker processes: done, failed, cancelled (the worker
         is killed and the next jobs run in a new one); downloads."""
+        self.requirePackages()
         self.delayDisplay("Jobs")
         browser = self.openBrowser()
         jobs = browser.jobManager()
@@ -838,6 +856,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         products need the account, a wrong password is refused, the password
         stays out of the database, the files are prepared then downloaded
         (whole and cutout), sign out."""
+        self.requirePackages()
         self.delayDisplay("Accounts")
         browser = self.openBrowser()
         browser.show()
@@ -921,6 +940,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         axis in increasing order, read as wavelengths (not as HI velocities,
         as a frequency axis without a rest frequency would be); radio
         surveys keep their frequency axis."""
+        self.requirePackages()
         self.delayDisplay("Survey cubes: wavelength axis of the optical cutouts")
         from astropy.io import fits
         from AstroVOLib import surveys
@@ -968,6 +988,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         """Survey cubes of the CDS (HiPS3D): the surveys that have data in a
         search (coverage kept), a cutout made of their tiles (channels,
         frequencies), the picture; then in the browser to the scene."""
+        self.requirePackages()
         self.delayDisplay("Survey cubes")
         from astropy.io import fits
         from AstroVOLib import surveys, worker
@@ -1110,6 +1131,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         """An archive that delivers packages (ALMA): the files of a package
         listed one by one (its DataLink), the cube of the result first, the
         cutout service of each file; in the browser, the cutout of the cube."""
+        self.requirePackages()
         self.delayDisplay("Packages")
         from AstroVOLib import worker
         path = os.path.join(self.directory, "worker", "VO.sqlite")
@@ -1226,6 +1248,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         file here: never the settings of the user) for every VO folder,
         reset, validation; the page of the browser: edit, save, test, remove
         (asked inline)."""
+        self.requirePackages()
         self.delayDisplay("Archives")
         from AstroVOLib import worker
         # the worker: check
@@ -1422,6 +1445,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         """The sky browser from a search to the data in the scene: search on
         the local archive, products of a result, download (imported with its
         provenance), cutout."""
+        self.requirePackages()
         self.delayDisplay("Sky browser")
         browser = self.openBrowser()
         browser.show()
@@ -1701,6 +1725,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         application: a cube, a table of sources (one without a position, one
         on the other side of the sky), a position and a selection received; the cube, a point list, a selection and a position sent;
         the hub stopped at the end."""
+        self.requirePackages()
         import subprocess
 
         from AstroVOLib import samp as sampLib
@@ -1912,6 +1937,7 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         the editor): the radio ones first, by keywords, one entry per archive
         (its HTTPS address), the archives of the list marked, an archive
         added to the list."""
+        self.requirePackages()
         os.environ["SLICERASTRO_VO_REGISTRY_URL"] = self.archive.url + "/registry"
         try:
             browser = self.openBrowser()
