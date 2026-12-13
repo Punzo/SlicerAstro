@@ -20,6 +20,8 @@
 
 // STD includes
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 #include <functional>
 #include <array>
 #include <regex>
@@ -63,6 +65,7 @@
 #include <vtkMRMLLayoutNode.h>
 #include <vtkMRMLNode.h>
 #include <vtkMRMLPlotChartNode.h>
+#include <vtkMRMLPlotSeriesNode.h>
 #include <vtkMRMLScene.h>
 #include <vtkMRMLSelectionNode.h>
 #include <vtkMRMLSegmentationDisplayNode.h>
@@ -77,6 +80,7 @@
 #include <vtkMRMLThreeDViewDisplayableManagerFactory.h>
 #include <vtkMRMLTransformNode.h>
 #include <vtkMRMLUnitNode.h>
+#include <vtkMRMLAbstractViewNode.h>
 #include <vtkMRMLViewNode.h>
 #include <vtkMRMLTableNode.h>
 #include <vtkMRMLMarkupsFiducialNode.h>
@@ -163,7 +167,7 @@ template <typename T> T StringToNumber(const char* num)
 //----------------------------------------------------------------------------
 double StringToDouble(const char* str)
 {
-  return StringToNumber<double>(str);
+  return str ? StringToNumber<double>(str) : 0.;
 }
 
 //----------------------------------------------------------------------------
@@ -348,8 +352,14 @@ void vtkSlicerAstroVolumeLogic::ApplySceneSettings()
     {
     return;
     }
-  // the quality of the 3D views (and of new ones)
+  // the quality of the 3D views (and of new ones); the other defaults of new
+  // views (e.g. the surface smoothing of Slicer's Volume rendering settings)
+  // are kept
   vtkNew<vtkMRMLViewNode> viewDefaults;
+  if (vtkMRMLNode* previous = scene->GetDefaultNodeByClass("vtkMRMLViewNode"))
+    {
+    viewDefaults->Copy(previous);
+    }
   viewDefaults->SetVolumeRenderingQuality(this->DefaultVolumeRenderingQuality);
   scene->AddDefaultNode(viewDefaults);
   std::vector<vtkMRMLNode*> viewNodes;
@@ -1431,7 +1441,9 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
           }
         }
 
-      temp += node->GetAttribute("SlicerAstro.BUNIT");
+      // a volume made in Python may have no unit
+      const char* unit = node->GetAttribute("SlicerAstro.BUNIT");
+      temp += unit ? unit : "";
       unitNodeIntensity->SetPrecision(6);
       unitNodeIntensity->SetPrefix("");
       unitNodeIntensity->SetSuffix(temp.c_str());
@@ -1522,6 +1534,25 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeRemoved(vtkMRMLNode *node)
   if (node->IsA("vtkMRMLSegmentationNode"))
     {
     vtkUnObserveMRMLNodeMacro(node);
+    // the catalogues placed on the removed mask stay on its data (and come
+    // back to a mask of the data loaded again)
+    vtkMRMLScene* scene = this->GetMRMLScene();
+    const char* volumeID =
+      node->GetNodeReferenceID(vtkMRMLSegmentationNode::GetReferenceImageGeometryReferenceRole().c_str());
+    if (scene && !scene->IsClosing() && node->GetID() && volumeID && scene->GetNodeByID(volumeID))
+      {
+      std::vector<vtkMRMLNode*> tables;
+      scene->GetNodesByClass("vtkMRMLTableNode", tables);
+      for (vtkMRMLNode* table : tables)
+        {
+        const char* referenceID = table->GetAttribute("SlicerAstro.SoFiAReference");
+        if (table->GetAttribute("SlicerAstro.SoFiASources") && referenceID && !strcmp(referenceID, node->GetID()))
+          {
+          table->SetAttribute("SlicerAstro.SoFiAReference", volumeID);
+          table->SetAttribute("SlicerAstro.SoFiAMaskRemoved", "1");
+          }
+        }
+      }
     }
 
   if (node->IsA("vtkMRMLSegmentEditorNode"))
@@ -3548,6 +3579,8 @@ bool vtkSlicerAstroVolumeLogic::CopyPresetToVolume(vtkMRMLAstroVolumeNode* volum
   propertyNode->SetName(name.c_str());
   propertyNode->SetAttribute(vtkMRMLAstroVolumeNode::GetPresetIdentifierAttributeName(),
                              vtkMRMLAstroVolumeNode::GetPresetIdentifier(presetNode).c_str());
+  // the preset as it is: no longer edited by hand
+  propertyNode->RemoveAttribute(vtkSlicerAstroVolumeLogic::GetColorFunctionEditedAttributeName());
   propertyNode->EndModify(wasModifying);
   volumeNode->SetVolumePropertyNode(propertyNode);
   return true;
@@ -3643,6 +3676,12 @@ const char* ShownDatasetRenderingAttribute = "SlicerAstro.ShownDatasetRendering"
 std::string RenderingState(vtkMRMLVolumeRenderingDisplayNode* rendering)
 {
   if (!rendering || !rendering->GetVisibility())
+    {
+    return "hidden";
+    }
+  // visible in no view (no views and not shown in all the views by default,
+  // e.g. another cube dropped on its 3D view): hidden ("" means all the views)
+  if (rendering->GetViewNodeIDs().empty() && !rendering->GetShowInAllViewsByDefault())
     {
     return "hidden";
     }
@@ -4066,6 +4105,70 @@ bool vtkSlicerAstroVolumeLogic::HideProductInViews(vtkMRMLAstroVolumeNode* produ
 }
 
 //----------------------------------------------------------------------------
+int vtkSlicerAstroVolumeLogic::ReleaseProductsNotInViews()
+{
+  vtkMRMLScene* scene = this->GetMRMLScene();
+  if (!scene)
+    {
+    return 0;
+    }
+  std::vector<vtkMRMLNode*> composites;
+  scene->GetNodesByClass("vtkMRMLSliceCompositeNode", composites);
+  std::vector<vtkMRMLNode*> volumes;
+  scene->GetNodesByClass("vtkMRMLAstroVolumeNode", volumes);
+  int released = 0;
+  for (vtkMRMLNode* node : volumes)
+    {
+    vtkMRMLAstroVolumeNode* product = vtkMRMLAstroVolumeNode::SafeDownCast(node);
+    if (!product || !product->GetID() || !vtkSlicerAstroVolumeLogic::IsProductShownInViews(product))
+      {
+      continue;
+      }
+    bool shown = false;
+    for (vtkMRMLNode* compositeNode : composites)
+      {
+      vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(compositeNode);
+      vtkMRMLSliceNode* sliceNode = composite ? SliceNodeOf(scene, composite) : nullptr;
+      if (!sliceNode || !sliceNode->IsMappedInLayout())
+        {
+        continue;
+        }
+      for (const char* volumeID : {composite->GetBackgroundVolumeID(), composite->GetForegroundVolumeID()})
+        {
+        shown = shown || (volumeID && !strcmp(volumeID, product->GetID()));
+        }
+      }
+    // rendered in a 3D view of the layout (a rendering without views is
+    // rendered nowhere: e.g. the dataset dropped on its 3D view)
+    vtkMRMLVolumeRenderingDisplayNode* rendering = this->GetVolumeRenderingDisplayNode(product, false);
+    if (!shown && rendering && rendering->GetVisibility())
+      {
+      std::vector<vtkMRMLNode*> viewNodes;
+      scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
+      for (vtkMRMLNode* viewNode : viewNodes)
+        {
+        vtkMRMLAbstractViewNode* view = vtkMRMLAbstractViewNode::SafeDownCast(viewNode);
+        shown = shown || (view && view->IsMappedInLayout() && rendering->IsDisplayableInView(view->GetID()));
+        }
+      }
+    if (shown)
+      {
+      continue;
+      }
+    const int wasModifying = product->StartModify();
+    product->RemoveAttribute(ShownProductRenderingAttribute);
+    product->RemoveAttribute(ShownDatasetRenderingAttribute);
+    product->RemoveAttribute(ShownReplacedAttribute);
+    product->RemoveAttribute(ShownReplacedOffsetAttribute);
+    product->RemoveAttribute(ShownInPlaceOfAttribute);
+    product->Modified();
+    product->EndModify(wasModifying);
+    released++;
+    }
+  return released;
+}
+
+//----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::ToggleProductInViews(vtkMRMLAstroVolumeNode* product, vtkMRMLAstroVolumeNode* dataset)
 {
   return vtkSlicerAstroVolumeLogic::IsProductShownInViews(product) ? this->HideProductInViews(product) :
@@ -4299,6 +4402,117 @@ int vtkSlicerAstroVolumeLogic::GetVolumeRenderingQuality(vtkMRMLAstroVolumeNode*
 }
 
 //----------------------------------------------------------------------------
+namespace
+{
+// the 3D views showing the volume rendering of a volume
+std::vector<vtkMRMLViewNode*> RenderingViews(vtkMRMLVolumeRenderingDisplayNode* displayNode)
+{
+  std::vector<vtkMRMLViewNode*> views;
+  if (!displayNode || !displayNode->GetScene())
+    {
+    return views;
+    }
+  std::vector<vtkMRMLNode*> viewNodes;
+  displayNode->GetScene()->GetNodesByClass("vtkMRMLViewNode", viewNodes);
+  for (vtkMRMLNode* node : viewNodes)
+    {
+    vtkMRMLViewNode* viewNode = vtkMRMLViewNode::SafeDownCast(node);
+    if (viewNode && displayNode->IsDisplayableInView(viewNode->GetID()))
+      {
+      views.push_back(viewNode);
+      }
+    }
+  return views;
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::SetVolumeRenderingTechnique(vtkMRMLAstroVolumeNode* volumeNode, int technique)
+{
+  vtkMRMLVolumeRenderingDisplayNode* displayNode = this->GetVolumeRenderingDisplayNode(volumeNode, false);
+  if (!displayNode || (technique != vtkMRMLViewNode::Composite &&
+                       technique != vtkMRMLViewNode::MaximumIntensityProjection &&
+                       technique != vtkMRMLViewNode::MinimumIntensityProjection))
+    {
+    return false;
+    }
+  for (vtkMRMLViewNode* viewNode : RenderingViews(displayNode))
+    {
+    viewNode->SetRaycastTechnique(technique);
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+int vtkSlicerAstroVolumeLogic::GetVolumeRenderingTechnique(vtkMRMLAstroVolumeNode* volumeNode)
+{
+  const std::vector<vtkMRMLViewNode*> views = RenderingViews(this->GetVolumeRenderingDisplayNode(volumeNode, false));
+  return views.empty() ? -1 : views.front()->GetRaycastTechnique();
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::SetVolumeRenderingSurfaceSmoothing(vtkMRMLAstroVolumeNode* volumeNode,
+                                                                   bool smoothing)
+{
+  vtkMRMLVolumeRenderingDisplayNode* displayNode = this->GetVolumeRenderingDisplayNode(volumeNode, false);
+  if (!displayNode)
+    {
+    return false;
+    }
+  for (vtkMRMLViewNode* viewNode : RenderingViews(displayNode))
+    {
+    viewNode->SetVolumeRenderingSurfaceSmoothing(smoothing);
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::GetVolumeRenderingSurfaceSmoothing(vtkMRMLAstroVolumeNode* volumeNode)
+{
+  const std::vector<vtkMRMLViewNode*> views = RenderingViews(this->GetVolumeRenderingDisplayNode(volumeNode, false));
+  return !views.empty() && views.front()->GetVolumeRenderingSurfaceSmoothing();
+}
+
+//----------------------------------------------------------------------------
+const char* vtkSlicerAstroVolumeLogic::GetColorFunctionEditedAttributeName()
+{
+  return "SlicerAstro.ColorFunctionEdited";
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::SetColorFunctionEdited(vtkMRMLAstroVolumeNode* volumeNode, bool edited)
+{
+  vtkMRMLVolumePropertyNode* propertyNode =
+    vtkMRMLVolumePropertyNode::SafeDownCast(volumeNode ? volumeNode->GetVolumePropertyNode() : nullptr);
+  if (!propertyNode)
+    {
+    return false;
+    }
+  if (edited == this->IsColorFunctionEdited(volumeNode))
+    {
+    return true;
+    }
+  if (edited)
+    {
+    propertyNode->SetAttribute(GetColorFunctionEditedAttributeName(), "1");
+    }
+  else
+    {
+    propertyNode->RemoveAttribute(GetColorFunctionEditedAttributeName());
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsColorFunctionEdited(vtkMRMLAstroVolumeNode* volumeNode)
+{
+  vtkMRMLVolumePropertyNode* propertyNode =
+    vtkMRMLVolumePropertyNode::SafeDownCast(volumeNode ? volumeNode->GetVolumePropertyNode() : nullptr);
+  const char* edited = propertyNode ? propertyNode->GetAttribute(GetColorFunctionEditedAttributeName()) : nullptr;
+  return edited && std::string(edited) == "1";
+}
+
+//----------------------------------------------------------------------------
 vtkMRMLMarkupsROINode* vtkSlicerAstroVolumeLogic::GetVolumeRenderingROINode(vtkMRMLAstroVolumeNode* volumeNode,
                                                                            bool create)
 {
@@ -4473,12 +4687,23 @@ bool vtkSlicerAstroVolumeLogic::EnsureFITSMaskStorageNode(vtkMRMLSegmentationNod
     {
     return false;
     }
+  if (this->AddingFITSMaskStorageNode)
+    {
+    // called again by an observer of the NodeAddedEvent of the storage node
+    // being added (not linked yet)
+    return true;
+    }
+  this->AddingFITSMaskStorageNode = true;
   vtkMRMLNode* newStorageNode = scene->AddNewNodeByClass("vtkMRMLAstroSegmentationStorageNode");
+  if (newStorageNode)
+    {
+    segmentationNode->SetAndObserveStorageNodeID(newStorageNode->GetID());
+    }
+  this->AddingFITSMaskStorageNode = false;
   if (!newStorageNode)
     {
     return false;
     }
-  segmentationNode->SetAndObserveStorageNodeID(newStorageNode->GetID());
   vtkSlicerAstroVolumeLogic::SetBinaryLabelmapDisplay(segmentationNode);
   return true;
 }
@@ -4815,6 +5040,245 @@ void UpdateSliceViews(vtkMRMLScene* scene)
 }
 }
 
+namespace
+{
+const char* SourcesModifiedAttribute = "SlicerAstro.SourcesModified";
+const double SpeedOfLight = 299792458.0;
+
+struct SourceCell
+{
+  int Row;
+  std::string Column; // "*": an added source
+  std::string Original;
+};
+
+std::string CleanCellText(const std::string& text)
+{
+  std::string clean = text;
+  std::replace(clean.begin(), clean.end(), '\t', ' ');
+  std::replace(clean.begin(), clean.end(), '\n', ' ');
+  return clean;
+}
+
+std::vector<SourceCell> ReadSourceCells(vtkMRMLTableNode* table)
+{
+  std::vector<SourceCell> cells;
+  const char* attribute = table ? table->GetAttribute(SourcesModifiedAttribute) : nullptr;
+  std::istringstream lines(attribute ? attribute : "");
+  std::string line;
+  while (std::getline(lines, line))
+    {
+    const size_t first = line.find('\t');
+    const size_t second = first == std::string::npos ? std::string::npos : line.find('\t', first + 1);
+    if (second == std::string::npos)
+      {
+      continue;
+      }
+    SourceCell cell;
+    cell.Row = std::atoi(line.substr(0, first).c_str());
+    cell.Column = line.substr(first + 1, second - first - 1);
+    cell.Original = line.substr(second + 1);
+    cells.push_back(cell);
+    }
+  return cells;
+}
+
+void WriteSourceCells(vtkMRMLTableNode* table, const std::vector<SourceCell>& cells)
+{
+  if (!table)
+    {
+    return;
+    }
+  std::ostringstream text;
+  for (const SourceCell& cell : cells)
+    {
+    text << cell.Row << '\t' << cell.Column << '\t' << cell.Original << '\n';
+    }
+  if (cells.empty())
+    {
+    table->RemoveAttribute(SourcesModifiedAttribute);
+    }
+  else
+    {
+    table->SetAttribute(SourcesModifiedAttribute, text.str().c_str());
+    }
+}
+
+std::string LowerText(std::string text)
+{
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+  return text;
+}
+
+/// Column of a table (case insensitive) among names, or -1
+int FindColumn(vtkTable* data, std::initializer_list<const char*> names)
+{
+  for (const char* name : names)
+    {
+    for (vtkIdType column = 0; data && column < data->GetNumberOfColumns(); column++)
+      {
+      const char* columnName = data->GetColumnName(column);
+      if (columnName && LowerText(columnName) == name)
+        {
+        return static_cast<int>(column);
+        }
+      }
+    }
+  return -1;
+}
+
+/// The position columns of a catalogue (as the catalogue reader reads them)
+struct SourceColumns
+{
+  int X{-1}, Y{-1}, Z{-1}, RA{-1}, Dec{-1}, Spectral{-1};
+  std::string SpectralType;
+};
+
+SourceColumns FindSourceColumns(vtkTable* data)
+{
+  SourceColumns columns;
+  columns.X = FindColumn(data, {"x"});
+  columns.Y = FindColumn(data, {"y"});
+  columns.Z = FindColumn(data, {"z"});
+  columns.RA = FindColumn(data, {"ra", "raj2000", "_raj2000", "ra_deg", "ra2000"});
+  columns.Dec = FindColumn(data, {"dec", "dej2000", "_dej2000", "decj2000", "dec_deg", "de2000", "dec2000"});
+  const std::pair<const char*, const char*> spectral[] = {
+    {"v_opt", "VOPT"}, {"vopt", "VOPT"}, {"cz", "VOPT"}, {"v_rad", "VRAD"}, {"vrad", "VRAD"},
+    {"v_app", "VELO"}, {"vapp", "VELO"}, {"velo", "VELO"}, {"freq", "FREQ"}, {"frequency", "FREQ"}};
+  for (const auto& entry : spectral)
+    {
+    const int column = FindColumn(data, {entry.first});
+    if (column >= 0)
+      {
+      columns.Spectral = column;
+      columns.SpectralType = entry.second;
+      break;
+      }
+    }
+  return columns;
+}
+
+/// Scale of a velocity (to m/s; km/s without unit) or frequency (to Hz)
+/// unit of a column; 0 if unknown
+double SpectralUnitScale(const std::string& unit, bool frequency)
+{
+  std::string clean = LowerText(unit);
+  clean.erase(std::remove(clean.begin(), clean.end(), ' '), clean.end());
+  if (frequency)
+    {
+    if (clean.empty() || clean == "hz") { return 1.; }
+    if (clean == "khz") { return 1.e3; }
+    if (clean == "mhz") { return 1.e6; }
+    if (clean == "ghz") { return 1.e9; }
+    return 0.;
+    }
+  if (clean == "m/s" || clean == "ms-1" || clean == "m.s-1" || clean == "m.s**-1") { return 1.; }
+  if (clean.empty() || clean == "km/s" || clean == "kms-1" || clean == "km.s-1" || clean == "km.s**-1") { return 1.e3; }
+  return 0.;
+}
+
+/// Ratio of the frequency to the rest frequency of a velocity (m/s) in a
+/// definition (VRAD, VOPT, VELO), and back
+double RatioOfVelocity(double velocity, const std::string& definition)
+{
+  const double beta = velocity / SpeedOfLight;
+  if (definition == "VRAD") { return 1. - beta; }
+  if (definition == "VOPT") { return 1. / (1. + beta); }
+  return std::sqrt((1. - beta) / (1. + beta));
+}
+
+double VelocityOfRatio(double ratio, const std::string& definition)
+{
+  if (definition == "VRAD") { return SpeedOfLight * (1. - ratio); }
+  if (definition == "VOPT") { return SpeedOfLight * (1. / ratio - 1.); }
+  return SpeedOfLight * (1. - ratio * ratio) / (1. + ratio * ratio);
+}
+
+std::string CellText(vtkTable* data, int row, int column)
+{
+  return data->GetValue(row, column).ToString();
+}
+
+/// A numeric cell set (marked modified when its value changes)
+void SetSourceCell(vtkMRMLTableNode* table, int row, int column, double value)
+{
+  vtkTable* data = table->GetTable();
+  if (column < 0 || !std::isfinite(value))
+    {
+    return;
+    }
+  const vtkVariant old = data->GetValue(row, column);
+  bool valid = false;
+  const double oldValue = old.ToDouble(&valid);
+  if (valid && std::isfinite(oldValue) && std::abs(oldValue - value) <= 1.e-9 * std::max(1., std::abs(oldValue)))
+    {
+    return;
+    }
+  vtkSlicerAstroVolumeLogic::SetSourceCellModified(table, row, data->GetColumnName(column), old.ToString().c_str());
+  data->SetValue(row, column, vtkVariant(value));
+}
+
+double CellNumber(vtkTable* data, int row, int column)
+{
+  if (column < 0)
+    {
+    return std::numeric_limits<double>::quiet_NaN();
+    }
+  bool valid = false;
+  const double value = data->GetValue(row, column).ToDouble(&valid);
+  return valid ? value : std::numeric_limits<double>::quiet_NaN();
+}
+
+std::string XMLEscape(const std::string& text)
+{
+  std::string escaped;
+  for (char c : text)
+    {
+    switch (c)
+      {
+      case '&': escaped += "&amp;"; break;
+      case '<': escaped += "&lt;"; break;
+      case '>': escaped += "&gt;"; break;
+      case '"': escaped += "&quot;"; break;
+      default: escaped += c;
+      }
+    }
+  return escaped;
+}
+
+std::string CSVField(const std::string& text)
+{
+  if (text.find_first_of(",\"\n") == std::string::npos)
+    {
+    return text;
+    }
+  std::string quoted = "\"";
+  for (char c : text)
+    {
+    quoted += c == '"' ? std::string("\"\"") : std::string(1, c);
+    }
+  return quoted + "\"";
+}
+
+std::string FormatCell(vtkTable* data, int row, int column)
+{
+  const vtkVariant value = data->GetValue(row, column);
+  if (value.IsNumeric())
+    {
+    const double number = value.ToDouble();
+    if (!std::isfinite(number))
+      {
+      return "nan";
+      }
+    std::ostringstream text;
+    text.precision(12);
+    text << number;
+    return text.str();
+    }
+  return value.ToString();
+}
+} // end of anonymous namespace
+
 //----------------------------------------------------------------------------
 vtkMRMLAstroVolumeNode* vtkSlicerAstroVolumeLogic::GetSourceCatalogueVolume(vtkMRMLTableNode* table)
 {
@@ -4942,6 +5406,22 @@ bool vtkSlicerAstroVolumeLogic::DeleteSources(vtkMRMLTableNode* table, vtkIntArr
       points->RemoveNthControlPoint(*it);
       }
     }
+  // the changed cells of the rows after the deleted ones move up
+  std::vector<SourceCell> cells = ReadSourceCells(table);
+  if (!cells.empty())
+    {
+    std::vector<SourceCell> kept;
+    for (SourceCell cell : cells)
+      {
+      if (std::binary_search(sorted.begin(), sorted.end(), cell.Row))
+        {
+        continue;
+        }
+      cell.Row -= static_cast<int>(std::lower_bound(sorted.begin(), sorted.end(), cell.Row) - sorted.begin());
+      kept.push_back(cell);
+      }
+    WriteSourceCells(table, kept);
+    }
   data->Modified();
   table->Modified();
   if (points)
@@ -4977,9 +5457,11 @@ bool vtkSlicerAstroVolumeLogic::SetSourcePointsLocked(vtkMRMLTableNode* table, b
     {
     return false;
     }
-  // the points are locked one by one by the catalogue reader
+  // the points are locked one by one (as by the catalogue reader), not the
+  // markup: locked points are still highlighted under the mouse and picked
+  // by a click (the source selected)
   const int wasModifying = points->StartModify();
-  points->SetLocked(locked);
+  points->SetLocked(false);
   for (int index = 0; index < points->GetNumberOfControlPoints(); index++)
     {
     points->SetNthControlPointLocked(index, locked);
@@ -5008,6 +5490,379 @@ bool vtkSlicerAstroVolumeLogic::GetSourcePointsLocked(vtkMRMLTableNode* table)
       }
     }
   return points->GetNumberOfControlPoints() > 0;
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetSourceCellModified(vtkMRMLTableNode* table, int row, const char* column,
+                                                      const char* original)
+{
+  if (!table || row < 0 || !column)
+    {
+    return;
+    }
+  std::vector<SourceCell> cells = ReadSourceCells(table);
+  for (const SourceCell& cell : cells)
+    {
+    // the value before the first change is kept
+    if (cell.Row == row && cell.Column == column)
+      {
+      return;
+      }
+    }
+  cells.push_back({row, CleanCellText(column), CleanCellText(original ? original : "")});
+  WriteSourceCells(table, cells);
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsSourceCellModified(vtkMRMLTableNode* table, int row, const char* column)
+{
+  for (const SourceCell& cell : ReadSourceCells(table))
+    {
+    if (cell.Row == row && (cell.Column == "*" || (column && cell.Column == column)))
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetSourceCellOriginal(vtkMRMLTableNode* table, int row, const char* column)
+{
+  for (const SourceCell& cell : ReadSourceCells(table))
+    {
+    if (cell.Row == row && column && cell.Column == column)
+      {
+      return cell.Original;
+      }
+    }
+  return std::string();
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsSourceRowAdded(vtkMRMLTableNode* table, int row)
+{
+  for (const SourceCell& cell : ReadSourceCells(table))
+    {
+    if (cell.Row == row && cell.Column == "*")
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
+int vtkSlicerAstroVolumeLogic::GetNumberOfModifiedSources(vtkMRMLTableNode* table)
+{
+  std::vector<int> rows;
+  for (const SourceCell& cell : ReadSourceCells(table))
+    {
+    if (std::find(rows.begin(), rows.end(), cell.Row) == rows.end())
+      {
+      rows.push_back(cell.Row);
+      }
+    }
+  return static_cast<int>(rows.size());
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::ClearSourceModifications(vtkMRMLTableNode* table)
+{
+  if (table && table->GetAttribute(SourcesModifiedAttribute))
+    {
+    table->RemoveAttribute(SourcesModifiedAttribute);
+    table->Modified();
+    }
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::UpdateSourceRowFromPoint(vtkMRMLTableNode* table, int row)
+{
+  vtkTable* data = table ? table->GetTable() : nullptr;
+  vtkMRMLMarkupsFiducialNode* points = vtkSlicerAstroVolumeLogic::GetSourceCataloguePoints(table);
+  vtkMRMLAstroVolumeNode* volume = vtkSlicerAstroVolumeLogic::GetSourceCatalogueVolume(table);
+  vtkMRMLAstroVolumeDisplayNode* display = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+  if (!data || !points || !volume || row < 0 || row >= data->GetNumberOfRows() ||
+      row >= points->GetNumberOfControlPoints())
+    {
+    return false;
+    }
+  double ras[3] = {0., 0., 0.};
+  points->GetNthControlPointPosition(row, ras);
+  vtkNew<vtkMatrix4x4> rasToIJK;
+  volume->GetRASToIJKMatrix(rasToIJK);
+  double ijk4[4] = {0., 0., 0., 1.};
+  const double ras4[4] = {ras[0], ras[1], ras[2], 1.};
+  rasToIJK->MultiplyPoint(ras4, ijk4);
+  const bool cube = volume->GetImageData() && volume->GetImageData()->GetDimensions()[2] > 1;
+  double ijk[3] = {ijk4[0], ijk4[1], cube ? ijk4[2] : 0.};
+  const SourceColumns columns = FindSourceColumns(data);
+  const int wasModifying = table->StartModify();
+  // SoFiA pixel positions are zero-based, as the IJK coordinates
+  SetSourceCell(table, row, columns.X, ijk[0]);
+  SetSourceCell(table, row, columns.Y, ijk[1]);
+  if (cube)
+    {
+    SetSourceCell(table, row, columns.Z, ijk[2]);
+    }
+  double world[3] = {0., 0., 0.};
+  if (display && display->GetReferenceSpace(ijk, world))
+    {
+    SetSourceCell(table, row, columns.RA, world[0]);
+    SetSourceCell(table, row, columns.Dec, world[1]);
+    if (cube && columns.Spectral >= 0)
+      {
+      const bool frequency = columns.SpectralType == "FREQ";
+      const double scale = SpectralUnitScale(table->GetColumnUnitLabel(data->GetColumnName(columns.Spectral)),
+                                             frequency);
+      const double ratio = RatioOfVelocity(world[2], display->GetVelocityDefinition().substr(0, 4));
+      const char* restAttribute = volume->GetAttribute("SlicerAstro.RESTFREQ");
+      const double restFrequency = restAttribute ? std::atof(restAttribute) : 0.;
+      if (scale > 0. && (!frequency || restFrequency > 0.))
+        {
+        const double value = frequency ? ratio * restFrequency : VelocityOfRatio(ratio, columns.SpectralType);
+        SetSourceCell(table, row, columns.Spectral, value / scale);
+        }
+      }
+    }
+  data->Modified();
+  table->Modified();
+  table->EndModify(wasModifying);
+  return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsSourcePositionColumn(vtkMRMLTableNode* table, const char* column)
+{
+  vtkTable* data = table ? table->GetTable() : nullptr;
+  if (!data || !column)
+    {
+    return false;
+    }
+  const SourceColumns columns = FindSourceColumns(data);
+  for (int index : {columns.X, columns.Y, columns.Z, columns.RA, columns.Dec, columns.Spectral})
+    {
+    const char* name = index >= 0 ? data->GetColumnName(index) : nullptr;
+    if (name && !strcmp(name, column))
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::UpdateSourcePointFromRow(vtkMRMLTableNode* table, int row, const char* column)
+{
+  vtkTable* data = table ? table->GetTable() : nullptr;
+  vtkMRMLMarkupsFiducialNode* points = vtkSlicerAstroVolumeLogic::GetSourceCataloguePoints(table);
+  vtkMRMLAstroVolumeNode* volume = vtkSlicerAstroVolumeLogic::GetSourceCatalogueVolume(table);
+  vtkMRMLAstroVolumeDisplayNode* display = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+  if (!data || !points || !volume || row < 0 || row >= data->GetNumberOfRows() ||
+      row >= points->GetNumberOfControlPoints())
+    {
+    return false;
+    }
+  const SourceColumns columns = FindSourceColumns(data);
+  const bool cube = volume->GetImageData() && volume->GetImageData()->GetDimensions()[2] > 1;
+  const std::string edited = column ? LowerText(column) : std::string();
+  const bool pixels = columns.X >= 0 &&
+    (edited == "x" || edited == "y" || edited == "z" || columns.RA < 0 || columns.Dec < 0);
+  double ijk[3] = {0., 0., 0.};
+  if (pixels)
+    {
+    ijk[0] = CellNumber(data, row, columns.X);
+    ijk[1] = CellNumber(data, row, columns.Y);
+    ijk[2] = cube && columns.Z >= 0 ? CellNumber(data, row, columns.Z) : 0.;
+    }
+  else
+    {
+    if (!display || columns.RA < 0 || columns.Dec < 0)
+      {
+      return false;
+      }
+    // the spectral position: of the spectral column, else of the point
+    double current[3] = {0., 0., 0.};
+    points->GetNthControlPointPosition(row, current);
+    vtkNew<vtkMatrix4x4> rasToIJK;
+    volume->GetRASToIJKMatrix(rasToIJK);
+    double currentIJK[4] = {0., 0., 0., 1.};
+    const double current4[4] = {current[0], current[1], current[2], 1.};
+    rasToIJK->MultiplyPoint(current4, currentIJK);
+    double world[3] = {0., 0., 0.};
+    display->GetReferenceSpace(currentIJK, world);
+    world[0] = CellNumber(data, row, columns.RA);
+    world[1] = CellNumber(data, row, columns.Dec);
+    if (cube && columns.Spectral >= 0)
+      {
+      const bool frequency = columns.SpectralType == "FREQ";
+      const double scale = SpectralUnitScale(table->GetColumnUnitLabel(data->GetColumnName(columns.Spectral)),
+                                             frequency);
+      const double value = CellNumber(data, row, columns.Spectral) * scale;
+      const char* restAttribute = volume->GetAttribute("SlicerAstro.RESTFREQ");
+      const double restFrequency = restAttribute ? std::atof(restAttribute) : 0.;
+      if (scale > 0. && std::isfinite(value) && (!frequency || restFrequency > 0.))
+        {
+        const double ratio = frequency ? value / restFrequency : RatioOfVelocity(value, columns.SpectralType);
+        world[2] = VelocityOfRatio(ratio, display->GetVelocityDefinition().substr(0, 4));
+        }
+      }
+    if (!std::isfinite(world[0]) || !std::isfinite(world[1]) || !display->GetIJKSpace(world, ijk))
+      {
+      return false;
+      }
+    if (!cube)
+      {
+      ijk[2] = 0.;
+      }
+    }
+  if (!std::isfinite(ijk[0]) || !std::isfinite(ijk[1]) || !std::isfinite(ijk[2]))
+    {
+    return false;
+    }
+  vtkNew<vtkMatrix4x4> ijkToRAS;
+  volume->GetIJKToRASMatrix(ijkToRAS);
+  const double ijk4[4] = {ijk[0], ijk[1], ijk[2], 1.};
+  double ras[4] = {0., 0., 0., 1.};
+  ijkToRAS->MultiplyPoint(ijk4, ras);
+  points->SetNthControlPointPosition(row, ras[0], ras[1], ras[2]);
+  // the other position columns of the row
+  return vtkSlicerAstroVolumeLogic::UpdateSourceRowFromPoint(table, row);
+}
+
+//----------------------------------------------------------------------------
+int vtkSlicerAstroVolumeLogic::AddSourceRowForNewPoint(vtkMRMLTableNode* table)
+{
+  vtkTable* data = table ? table->GetTable() : nullptr;
+  vtkMRMLMarkupsFiducialNode* points = vtkSlicerAstroVolumeLogic::GetSourceCataloguePoints(table);
+  // (a point being placed, under the mouse, has no position yet)
+  if (!data || !points || points->GetNumberOfControlPoints() != data->GetNumberOfRows() + 1 ||
+      points->GetNthControlPointPositionStatus(points->GetNumberOfControlPoints() - 1) !=
+        vtkMRMLMarkupsNode::PositionDefined)
+    {
+    return -1;
+    }
+  const int row = static_cast<int>(data->GetNumberOfRows());
+  const int wasModifying = table->StartModify();
+  data->InsertNextBlankRow();
+  // empty cells: no value for the numbers
+  for (vtkIdType column = 0; column < data->GetNumberOfColumns(); column++)
+    {
+    if (vtkDataArray::SafeDownCast(data->GetColumn(column)))
+      {
+      data->SetValue(row, column, vtkVariant(std::numeric_limits<double>::quiet_NaN()));
+      }
+    }
+  // the next id, a name
+  const int idColumn = FindColumn(data, {"id"});
+  int id = row + 1;
+  if (idColumn >= 0 && vtkDataArray::SafeDownCast(data->GetColumn(idColumn)))
+    {
+    double maximum = 0.;
+    for (int other = 0; other < row; other++)
+      {
+      const double value = CellNumber(data, other, idColumn);
+      maximum = std::isfinite(value) ? std::max(maximum, value) : maximum;
+      }
+    id = static_cast<int>(maximum) + 1;
+    data->SetValue(row, idColumn, vtkVariant(static_cast<double>(id)));
+    }
+  const std::string name = "Source " + std::to_string(id);
+  const int nameColumn = FindColumn(data, {"name", "source", "object", "main_id"});
+  if (nameColumn >= 0 && vtkStringArray::SafeDownCast(data->GetColumn(nameColumn)))
+    {
+    data->SetValue(row, nameColumn, vtkVariant(name));
+    }
+  const int point = points->GetNumberOfControlPoints() - 1;
+  const int wasModifyingPoints = points->StartModify();
+  points->SetNthControlPointLabel(point, name);
+  if (idColumn >= 0)
+    {
+    points->SetNthControlPointDescription(point, "id " + std::to_string(id));
+    }
+  // locked as the others (Move)
+  points->SetNthControlPointLocked(point, point > 0 ? points->GetNthControlPointLocked(0) : true);
+  points->SetNthControlPointSelected(point, false);
+  points->EndModify(wasModifyingPoints);
+  vtkSlicerAstroVolumeLogic::SetSourceCellModified(table, row, "*", "");
+  vtkSlicerAstroVolumeLogic::UpdateSourceRowFromPoint(table, row);
+  data->Modified();
+  table->Modified();
+  table->EndModify(wasModifying);
+  return row;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::WriteSourceCatalogue(vtkMRMLTableNode* table, const char* fileName)
+{
+  vtkTable* data = table ? table->GetTable() : nullptr;
+  if (!data || !fileName || !*fileName)
+    {
+    return false;
+    }
+  const std::string lower = LowerText(fileName);
+  auto endsWith = [&lower](const std::string& suffix)
+    {
+    return lower.size() >= suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+  std::ofstream file(fileName);
+  if (!file)
+    {
+    return false;
+    }
+  const vtkIdType columns = data->GetNumberOfColumns();
+  const vtkIdType rows = data->GetNumberOfRows();
+  if (endsWith(".xml") || endsWith(".vot") || endsWith(".votable"))
+    {
+    file << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         << "<VOTABLE version=\"1.3\" xmlns=\"http://www.ivoa.net/xml/VOTable/v1.3\">\n"
+         << "  <RESOURCE>\n"
+         << "    <TABLE name=\"" << XMLEscape(table->GetName() ? table->GetName() : "catalogue") << "\">\n";
+    for (vtkIdType column = 0; column < columns; column++)
+      {
+      const char* name = data->GetColumnName(column);
+      const std::string unit = table->GetColumnUnitLabel(name ? name : "");
+      const bool numeric = vtkDataArray::SafeDownCast(data->GetColumn(column)) != nullptr;
+      file << "      <FIELD name=\"" << XMLEscape(name ? name : "") << "\""
+           << (numeric ? " datatype=\"double\"" : " datatype=\"char\" arraysize=\"*\"");
+      if (!unit.empty())
+        {
+        file << " unit=\"" << XMLEscape(unit) << "\"";
+        }
+      file << "/>\n";
+      }
+    file << "      <DATA>\n        <TABLEDATA>\n";
+    for (vtkIdType row = 0; row < rows; row++)
+      {
+      file << "          <TR>";
+      for (vtkIdType column = 0; column < columns; column++)
+        {
+        file << "<TD>" << XMLEscape(FormatCell(data, row, column)) << "</TD>";
+        }
+      file << "</TR>\n";
+      }
+    file << "        </TABLEDATA>\n      </DATA>\n    </TABLE>\n  </RESOURCE>\n</VOTABLE>\n";
+    }
+  else
+    {
+    for (vtkIdType column = 0; column < columns; column++)
+      {
+      const char* name = data->GetColumnName(column);
+      const std::string unit = table->GetColumnUnitLabel(name ? name : "");
+      file << (column ? "," : "") << CSVField(std::string(name ? name : "") + (unit.empty() ? "" : " [" + unit + "]"));
+      }
+    file << "\n";
+    for (vtkIdType row = 0; row < rows; row++)
+      {
+      for (vtkIdType column = 0; column < columns; column++)
+        {
+        file << (column ? "," : "") << CSVField(FormatCell(data, row, column));
+        }
+      file << "\n";
+      }
+    }
+  return static_cast<bool>(file);
 }
 
 //----------------------------------------------------------------------------
@@ -6344,6 +7199,117 @@ std::string vtkSlicerAstroVolumeLogic::GetMomentMapName(vtkMRMLNode* cube, int o
 }
 
 //----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetFreeProfileColor(vtkMRMLPlotChartNode* chart, vtkMRMLPlotSeriesNode* series)
+{
+  if (!chart || !series)
+    {
+    return;
+    }
+  const double colors[7][3] = {{230., 159., 0.}, {86., 180., 233.}, {0., 158., 115.}, {204., 121., 167.},
+                               {213., 94., 0.}, {0., 114., 178.}, {240., 228., 66.}};
+  auto same = [](const double* a, const double* b)
+    {
+    return std::abs(a[0] - b[0]) < 0.01 && std::abs(a[1] - b[1]) < 0.01 && std::abs(a[2] - b[2]) < 0.01;
+    };
+  std::vector<std::array<double, 3> > used;
+  for (int i = 0; i < chart->GetNumberOfPlotSeriesNodes(); i++)
+    {
+    vtkMRMLPlotSeriesNode* other = chart->GetNthPlotSeriesNode(i);
+    if (other && other != series)
+      {
+      const double* color = other->GetColor();
+      used.push_back({color[0], color[1], color[2]});
+      }
+    }
+  auto isUsed = [&](const double* color)
+    {
+    return std::any_of(used.begin(), used.end(), [&](const std::array<double, 3>& other)
+      {
+      return same(color, other.data());
+      });
+    };
+  if (!isUsed(series->GetColor()))
+    {
+    return;
+    }
+  int index = static_cast<int>(used.size()) % 7;
+  for (int i = 0; i < 7; i++)
+    {
+    const double color[3] = {colors[i][0] / 255., colors[i][1] / 255., colors[i][2] / 255.};
+    if (!isUsed(color))
+      {
+      index = i;
+      break;
+      }
+    }
+  series->SetColor(colors[index][0] / 255., colors[index][1] / 255., colors[index][2] / 255.);
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsRenamedProduct(vtkMRMLNode* node)
+{
+  const char* renamed = node ? node->GetAttribute(vtkSlicerAstroVolumeLogic::GetProductRenamedAttribute()) : nullptr;
+  return renamed && node->GetName() && !strcmp(renamed, node->GetName());
+}
+
+//----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetProductName(vtkMRMLNode* node)
+{
+  if (!node)
+    {
+    return std::string();
+    }
+  const char* original = node->GetAttribute(vtkSlicerAstroVolumeLogic::GetProductNameAttribute());
+  if (original && *original && vtkSlicerAstroVolumeLogic::IsRenamedProduct(node))
+    {
+    return original;
+    }
+  return node->GetName() ? node->GetName() : "";
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::HasProductToken(vtkMRMLNode* node, const char* token)
+{
+  if (!node || !token)
+    {
+    return false;
+    }
+  const std::string name = node->GetName() ? node->GetName() : "";
+  return name.find(token) != std::string::npos ||
+         vtkSlicerAstroVolumeLogic::GetProductName(node).find(token) != std::string::npos;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsProductOf(vtkMRMLNode* product, vtkMRMLNode* input, const char* token)
+{
+  if (!product || !input || product == input || !token)
+    {
+    return false;
+    }
+  vtkMRMLNode* parent = vtkSlicerAstroVolumeLogic::IsRenamedProduct(product) ?
+    product->GetNodeReference(vtkSlicerAstroVolumeLogic::GetProductOfReferenceRole()) : nullptr;
+  if (parent)
+    {
+    return parent == input;
+    }
+  const std::string productNames[2] = {product->GetName() ? product->GetName() : "",
+                                       vtkSlicerAstroVolumeLogic::GetProductName(product)};
+  const std::string inputNames[2] = {input->GetName() ? input->GetName() : "",
+                                     vtkSlicerAstroVolumeLogic::GetProductName(input)};
+  for (const std::string& productName : productNames)
+    {
+    for (const std::string& inputName : inputNames)
+      {
+      if (!inputName.empty() && productName.rfind(inputName + token, 0) == 0)
+        {
+        return true;
+        }
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
 vtkMRMLAstroVolumeNode* vtkSlicerAstroVolumeLogic::GetMomentMap(vtkMRMLAstroVolumeNode* cube, int order)
 {
   const char* role = vtkSlicerAstroVolumeLogic::GetMomentMapReferenceRole(order);
@@ -7086,6 +8052,12 @@ vtkSmartPointer<vtkFITSReader> ReadMaskHeader(vtkMRMLSegmentationNode* segmentat
   vtkMRMLAstroSegmentationStorageNode* storageNode = segmentationNode ?
     vtkMRMLAstroSegmentationStorageNode::SafeDownCast(segmentationNode->GetStorageNode()) : nullptr;
   const char* fileName = storageNode ? storageNode->GetFileName() : nullptr;
+  if ((!fileName || !*fileName) && segmentationNode)
+    {
+    // the file the mask was read from (its storage node removed, e.g. by
+    // Sample Data, or replaced by an empty one)
+    fileName = segmentationNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetMaskFileNameAttributeName());
+    }
   if (!fileName || !*fileName || !vtksys::SystemTools::FileExists(fileName, true))
     {
     return nullptr;
@@ -7125,6 +8097,12 @@ void MoveLabelmapToGrid(vtkOrientedImageData* labelmap, vtkMatrix4x4* ijkToRAS, 
   labelmap->SetGeometryFromImageToWorldMatrix(ijkToRAS);
   labelmap->Modified();
 }
+}
+
+//----------------------------------------------------------------------------
+const char* vtkSlicerAstroVolumeLogic::GetMaskFileNameAttributeName()
+{
+  return "SlicerAstro.MaskFileName";
 }
 
 //----------------------------------------------------------------------------
@@ -7223,6 +8201,25 @@ bool vtkSlicerAstroVolumeLogic::AttachMaskToVolume(vtkMRMLSegmentationNode* segm
   segmentationNode->SetNodeReferenceID(vtkMRMLSegmentationNode::GetReferenceImageGeometryReferenceRole().c_str(),
                                        volumeNode->GetID());
   segmentationNode->Modified();
+
+  // the catalogues of the volume whose mask was removed: placed on this mask
+  // again (their sources and its segments)
+  vtkMRMLScene* scene = segmentationNode->GetScene();
+  if (scene && segmentationNode->GetID() && volumeNode->GetID())
+    {
+    std::vector<vtkMRMLNode*> tables;
+    scene->GetNodesByClass("vtkMRMLTableNode", tables);
+    for (vtkMRMLNode* table : tables)
+      {
+      const char* referenceID = table->GetAttribute("SlicerAstro.SoFiAReference");
+      const char* removed = table->GetAttribute("SlicerAstro.SoFiAMaskRemoved");
+      if (referenceID && removed && !strcmp(referenceID, volumeNode->GetID()))
+        {
+        table->SetAttribute("SlicerAstro.SoFiAReference", segmentationNode->GetID());
+        table->RemoveAttribute("SlicerAstro.SoFiAMaskRemoved");
+        }
+      }
+    }
   return true;
 }
 
@@ -7872,6 +8869,17 @@ vtkMRMLSegmentationNode* vtkSlicerAstroVolumeLogic::ResolveMaskConflict(vtkMRMLS
     {
     const std::string name = currentMask->GetName() ? currentMask->GetName() : "";
     volumeNode->SetNodeReferenceID(vtkSlicerAstroVolumeLogic::GetMaskReferenceRole(), loadedMask->GetID());
+    // the catalogues on the replaced mask: on the loaded one
+    std::vector<vtkMRMLNode*> tables;
+    scene->GetNodesByClass("vtkMRMLTableNode", tables);
+    for (vtkMRMLNode* table : tables)
+      {
+      const char* referenceID = table->GetAttribute("SlicerAstro.SoFiAReference");
+      if (referenceID && currentMask->GetID() && !strcmp(referenceID, currentMask->GetID()))
+        {
+        table->SetAttribute("SlicerAstro.SoFiAReference", loadedMask->GetID());
+        }
+      }
     scene->RemoveNode(currentMask);
     if (!name.empty())
       {

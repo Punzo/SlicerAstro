@@ -1133,6 +1133,7 @@ QWidget* qSlicerAstroModelingModuleWidgetPrivate::buildResults(QWidget* parent)
   layout->addLayout(tableRow);
 
   // display of the results
+  layout->addSpacing(qSlicerAstroTheme::SectionGap);
   layout->addWidget(Overline(qSlicerAstroModelingModuleWidget::tr("Display"), results));
   QHBoxLayout* contoursRow = new QHBoxLayout();
   contoursRow->setSpacing(4);

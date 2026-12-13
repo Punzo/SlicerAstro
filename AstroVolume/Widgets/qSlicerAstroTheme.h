@@ -153,6 +153,10 @@ public:
   /// A label with a text role: "overline", "label", "unit", "mono",
   /// "section", "title" (font and colour of the role)
   Q_INVOKABLE static void setLabelRole(QLabel* label, const QString& role);
+  /// Space above the title (overline) of a subsection of a panel, after the
+  /// subsection before it (in Python: theme().sectionGap())
+  static constexpr int SectionGap = 12;
+  Q_INVOKABLE static int sectionGap() { return SectionGap; }
 
   /// A unit of a FITS header as it is written in text (e.g. JY/BEAM ->
   /// Jy/beam, KM/S -> km/s)

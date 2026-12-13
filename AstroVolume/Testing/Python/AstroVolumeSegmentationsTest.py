@@ -739,15 +739,21 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         self.assertIs(self.logic.GetMaskSegmentationForVolume(cube, False), mask)
         self.assertEqual(mask.GetSegmentation().GetNumberOfSegments(), 3)
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLSegmentationNode"), segmentations)
-        # cancel: nothing changes
-        self.assertFalse(load(second, "cancel"))
+        # cancel: nothing changes (not a failure: Sample Data would load the
+        # file again, asking again)
+        self.assertTrue(load(second, "cancel"))
         self.assertIs(self.logic.GetMaskSegmentationForVolume(cube, False), mask)
         self.assertEqual(mask.GetSegmentation().GetNumberOfSegments(), 3)
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLSegmentationNode"), segmentations)
-        # replace: the loaded mask is the mask, with the name of the mask
+        # replace: the loaded mask is the mask, with the name of the mask; a
+        # catalogue on the replaced mask is on it
+        catalogue = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLTableNode", "conflict_catalogue")
+        catalogue.SetAttribute("SlicerAstro.SoFiAReference", mask.GetID())
         load(second, "replace")
         replaced = self.logic.GetMaskSegmentationForVolume(cube, False)
         self.assertIsNot(replaced, mask)
+        self.assertEqual(catalogue.GetAttribute("SlicerAstro.SoFiAReference"), replaced.GetID())
+        slicer.mrmlScene.RemoveNode(catalogue)
         self.assertEqual(replaced.GetSegmentation().GetNumberOfSegments(), 2)
         self.assertEqual(replaced.GetName(), maskName)
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLSegmentationNode"), segmentations)

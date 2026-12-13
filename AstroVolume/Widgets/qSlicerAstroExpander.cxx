@@ -17,7 +17,10 @@
 ==============================================================================*/
 
 // Qt includes
+#include <QAbstractScrollArea>
+#include <QCoreApplication>
 #include <QEasingCurve>
+#include <QLayout>
 #include <QEvent>
 #include <QResizeEvent>
 #include <QVariantAnimation>
@@ -50,6 +53,7 @@ qSlicerAstroExpander::qSlicerAstroExpander(QWidget* parent)
     if (!this->Expanded)
       {
       this->hide();
+      this->syncAncestors();
       }
     });
   this->hide();
@@ -120,9 +124,11 @@ void qSlicerAstroExpander::setExpanded(bool expanded, bool animate)
     {
     this->setOpening(expanded ? 1. : 0.);
     this->setVisible(expanded);
+    this->syncAncestors();
     return;
     }
   this->show();
+  this->syncAncestors();
   this->Animation->setDuration(duration);
   this->Animation->setEasingCurve(expanded ? QEasingCurve::OutCubic : QEasingCurve::InOutCubic);
   this->Animation->setStartValue(this->Opening);
@@ -181,6 +187,57 @@ void qSlicerAstroExpander::setOpening(double opening)
   this->Opening = opening;
   this->placeWidget();
   this->updateGeometry();
+  this->syncAncestors();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroExpander::syncAncestors()
+{
+  // the widgets from the expander up to the page of the scroll area (the
+  // page first)
+  QList<QWidget*> chain;
+  QAbstractScrollArea* area = nullptr;
+  for (QWidget* widget = this; widget && !widget->isWindow(); widget = widget->parentWidget())
+    {
+    chain.prepend(widget);
+    QWidget* viewport = widget->parentWidget();
+    QAbstractScrollArea* parentArea = viewport ? qobject_cast<QAbstractScrollArea*>(viewport->parentWidget()) : nullptr;
+    if (parentArea && parentArea->viewport() == viewport)
+      {
+      area = parentArea;
+      break;
+      }
+    }
+  if (!area || !area->isVisible())
+    {
+    return;
+    }
+  // the size hints of the widgets above are computed again (each one
+  // invalidates the layout of its parent)
+  for (int index = chain.size() - 1; index > 0; --index)
+    {
+    chain[index]->updateGeometry();
+    }
+  // the page: its minimum size, then the size the scroll area gives it
+  QWidget* page = chain.first();
+  if (page->layout())
+    {
+    page->layout()->activate();
+    }
+  QEvent request(QEvent::LayoutRequest);
+  QCoreApplication::sendEvent(area, &request);
+  // the layouts from the page down to the expander
+  for (QWidget* widget : chain)
+    {
+    if (widget->layout())
+      {
+      widget->layout()->activate();
+      }
+    if (qSlicerAstroExpander* expander = qobject_cast<qSlicerAstroExpander*>(widget))
+      {
+      expander->placeWidget();
+      }
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -208,6 +265,10 @@ bool qSlicerAstroExpander::eventFilter(QObject* object, QEvent* event)
     // the widget changed (e.g. rows added): its new height
     this->placeWidget();
     this->updateGeometry();
+    if (this->isVisible())
+      {
+      this->syncAncestors();
+      }
     }
   return QWidget::eventFilter(object, event);
 }

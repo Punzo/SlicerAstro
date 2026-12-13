@@ -29,6 +29,7 @@
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
+class qSlicerAstroColorFunctionEditor;
 class qSlicerAstroRenderingSectionPrivate;
 class vtkMRMLNode;
 class vtkObject;
@@ -55,6 +56,10 @@ public:
   Q_INVOKABLE int currentPreset() const;
   /// Text of the noise (and of the last result)
   Q_INVOKABLE QString status() const;
+  /// The color function of the volume edited by hand (Advanced)
+  Q_INVOKABLE bool isColorFunctionEdited() const;
+  /// The editor of the curves (Advanced)
+  Q_INVOKABLE qSlicerAstroColorFunctionEditor* colorFunctionEditor() const;
 
 public slots:
   /// The cube shown (nullptr or not a cube: the section is disabled)
@@ -79,12 +84,25 @@ public slots:
   double computeNoiseInBox();
   /// Rendering quality: 0 adaptive, 1 normal, 2 maximum
   void setQuality(int quality);
+  /// Projection (the buttons): 0 composite, 1 maximum, 2 minimum intensity
+  /// (the 3D views showing the cube)
+  void setTechnique(int index);
+  /// No wood-grain pattern (the 3D views showing the cube)
+  void setSurfaceSmoothing(bool smoothing);
+  /// Light and voxels of the color function (an edit by hand)
+  void setShading(bool shading);
+  void setLight();
+  /// 0 interpolated, 1 nearest voxel
+  void setInterpolation(int index);
+  /// The preset of the volume again (no longer edited by hand)
+  void backToPreset();
   /// Updates the widgets from the volume and its display nodes
   void updateFromVolume();
 
 protected slots:
   void onNoiseModified();
   void onPresetActivated(int index);
+  void onColorFunctionEdited();
 
 protected:
   QScopedPointer<qSlicerAstroRenderingSectionPrivate> d_ptr;

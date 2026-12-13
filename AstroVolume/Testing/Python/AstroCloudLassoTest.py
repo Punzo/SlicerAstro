@@ -389,6 +389,27 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         self.pressKey(focusWidget, qt.Qt.Key_C, "c")
         self.assertNotEqual(effect.integerParameter("AutomaticThresholdUpdating"), automatic)
 
+        # a second editor on the same editor node (e.g. the Mask tab of the
+        # Workbench and the Segment Editor): one set of shortcuts (a set per
+        # effect made every key ambiguous: none worked)
+        second = slicer.qMRMLSegmentEditorWidget()
+        second.setMRMLScene(slicer.mrmlScene)
+        second.setMRMLSegmentEditorNode(editorNode)
+        second.setActiveEffectByName("AstroCloudLasso")
+        slicer.app.processEvents()
+        self.assertIsNotNone(second.activeEffect())
+        enabled = [shortcut for shortcut in mainWindow.findChildren(qt.QShortcut)
+                   if shortcut.objectName.startswith("AstroCloudLassoShortcut") and shortcut.enabled]
+        self.assertEqual(len(enabled), 6)
+        operation = effect.parameter("Operation")
+        self.pressKey(focusWidget, qt.Qt.Key_X, "x")
+        self.assertNotEqual(effect.parameter("Operation"), operation)
+        self.pressKey(focusWidget, qt.Qt.Key_X, "x")
+        self.assertEqual(effect.parameter("Operation"), operation)
+        second.setActiveEffect(None)
+        second.setMRMLSegmentEditorNode(None)
+        slicer.app.processEvents()
+
         # no shortcuts once the effect is deactivated
         editor.setActiveEffect(None)
         slicer.app.processEvents()

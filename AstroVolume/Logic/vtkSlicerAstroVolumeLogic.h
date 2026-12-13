@@ -42,6 +42,8 @@
 #include "vtkSlicerAstroVolumeModuleLogicExport.h"
 
 class vtkMRMLCameraNode;
+class vtkMRMLPlotChartNode;
+class vtkMRMLPlotSeriesNode;
 class vtkMRMLColorNode;
 class vtkMRMLColorTableNode;
 class vtkMRMLMarkupsNode;
@@ -266,6 +268,10 @@ public:
   void HideProductsInViews(vtkMRMLAstroVolumeNode* dataset);
   /// True if a product is shown in place of its dataset (ShowProductInViews)
   static bool IsProductShownInViews(vtkMRMLAstroVolumeNode* product);
+  /// Products shown in place of their dataset but in no view any more (e.g.
+  /// the dataset dragged back onto each view): no more shown in place (the
+  /// views are not changed). Returns the number of products released.
+  int ReleaseProductsNotInViews();
 
   /// True if two volumes share their pixels on the sky (the same columns and
   /// rows; they may differ along the spectral axis, e.g. a cube and its
@@ -349,6 +355,27 @@ public:
   /// the 3D views showing the volume
   bool SetVolumeRenderingQuality(vtkMRMLAstroVolumeNode* volumeNode, int quality);
   int GetVolumeRenderingQuality(vtkMRMLAstroVolumeNode* volumeNode);
+
+  /// Projection of the volume rendering (vtkMRMLViewNode::RaycastTechnique:
+  /// Composite, MaximumIntensityProjection, MinimumIntensityProjection) of
+  /// the 3D views showing the volume, the headset view among them. A
+  /// property of the views: the other volumes of these views follow.
+  bool SetVolumeRenderingTechnique(vtkMRMLAstroVolumeNode* volumeNode, int technique);
+  int GetVolumeRenderingTechnique(vtkMRMLAstroVolumeNode* volumeNode);
+  /// Surface smoothing (vtkMRMLViewNode::VolumeRenderingSurfaceSmoothing:
+  /// random jitter of the rays against the wood-grain artifacts) of the 3D
+  /// views showing the volume
+  bool SetVolumeRenderingSurfaceSmoothing(vtkMRMLAstroVolumeNode* volumeNode, bool smoothing);
+  bool GetVolumeRenderingSurfaceSmoothing(vtkMRMLAstroVolumeNode* volumeNode);
+
+  /// The 3D color function of the volume edited by hand (curves, colours,
+  /// light, interpolation): it no longer follows the noise of the data (the
+  /// preset is not applied again when the noise changes). Attribute of the
+  /// volume property of the volume (saved with the scene), cleared when a
+  /// preset is copied to the volume (ApplyPreset, CopyPresetToVolume).
+  static const char* GetColorFunctionEditedAttributeName();
+  bool SetColorFunctionEdited(vtkMRMLAstroVolumeNode* volumeNode, bool edited);
+  bool IsColorFunctionEdited(vtkMRMLAstroVolumeNode* volumeNode);
 
   /// Cropping box (Markups ROI) of the volume rendering, created (fitted to
   /// the volume) if create is true
@@ -472,6 +499,34 @@ public:
   /// mouse; the default of loaded catalogues) or not
   static bool SetSourcePointsLocked(vtkMRMLTableNode* table, bool locked);
   static bool GetSourcePointsLocked(vtkMRMLTableNode* table);
+  /// The position of a source written to its row from its point (moved or
+  /// placed): the pixel (x, y, z), celestial (ra, dec) and spectral
+  /// (velocity or frequency) columns of the catalogue. The cells changed are
+  /// marked modified. False without point, data or world coordinates.
+  static bool UpdateSourceRowFromPoint(vtkMRMLTableNode* table, int row);
+  /// The point of a source moved to the position in its row (e.g. a cell
+  /// edited): from the pixel columns if column is one of them (or there are
+  /// no celestial columns), else from the celestial and spectral columns;
+  /// the other position columns of the row follow.
+  static bool UpdateSourcePointFromRow(vtkMRMLTableNode* table, int row, const char* column);
+  /// A column of the position of the sources (pixel, celestial or spectral)
+  static bool IsSourcePositionColumn(vtkMRMLTableNode* table, const char* column);
+  /// A row for the last point of the points of a catalogue when it has none
+  /// (a source placed in the views): its id, name and position. Returns the
+  /// row, or -1.
+  static int AddSourceRowForNewPoint(vtkMRMLTableNode* table);
+  /// Cells of a catalogue changed since it was loaded (moved points, edited
+  /// cells, added sources), with their values before
+  static void SetSourceCellModified(vtkMRMLTableNode* table, int row, const char* column, const char* original);
+  static bool IsSourceCellModified(vtkMRMLTableNode* table, int row, const char* column);
+  static std::string GetSourceCellOriginal(vtkMRMLTableNode* table, int row, const char* column);
+  static bool IsSourceRowAdded(vtkMRMLTableNode* table, int row);
+  static int GetNumberOfModifiedSources(vtkMRMLTableNode* table);
+  static void ClearSourceModifications(vtkMRMLTableNode* table);
+  /// Write a catalogue: CSV (.csv, .txt: the units in brackets after the
+  /// column names, as read back by the catalogue reader) or VOTable (.xml,
+  /// .vot, .votable)
+  static bool WriteSourceCatalogue(vtkMRMLTableNode* table, const char* fileName);
   /// Segment of a source (SoFiA id, segment tag SlicerAstro.SourceID) in a
   /// mask; "" if none
   static std::string GetSourceSegmentID(vtkMRMLSegmentationNode* mask, const char* sourceID);
@@ -625,6 +680,11 @@ public:
   static bool GetGridOffset(struct wcsprm* wcsA, const int dimensionsA[3], struct wcsprm* wcsB, int offset[3]);
 #endif
 
+  /// Attribute of a FITS mask segmentation: the file it was read from (its
+  /// header places the mask on a data cube loaded later, also when the
+  /// storage node of the mask was removed, e.g. by Sample Data).
+  static const char* GetMaskFileNameAttributeName();
+
   /// The astronomical volume of the scene whose voxel lattice is the one of
   /// a FITS mask without reference volume (e.g. a FITS mask loaded after its
   /// data cube; the active volume first, then the most recent one), nullptr
@@ -673,6 +733,34 @@ public:
   /// cube (role GetMomentMapReferenceRole(order)).
   static const char* GetMomentMapReferenceRole(int order);
   static std::string GetMomentMapName(vtkMRMLNode* cube, int order);
+
+  /// Products renamed (e.g. in the Datasets drawer) stay products of their
+  /// data: they keep the name they were made with (attribute
+  /// GetProductNameAttribute, set at the first rename) and reference the
+  /// data they were made from (role GetProductOfReferenceRole), while they
+  /// have the name given (IsRenamedProduct).
+  static const char* GetProductNameAttribute() { return "SlicerAstro.ProductName"; }
+  static const char* GetProductOfReferenceRole() { return "SlicerAstro.ProductOf"; }
+  /// The name given at the rename: the attribute and the reference above
+  /// hold while the node has it (data cloned from the node, which copy
+  /// them, have other names)
+  static const char* GetProductRenamedAttribute() { return "SlicerAstro.ProductRenamed"; }
+  static bool IsRenamedProduct(vtkMRMLNode* node);
+  /// The name the node was made with (its name if never renamed)
+  static std::string GetProductName(vtkMRMLNode* node);
+  /// The name of the node, or the one it was made with, contains token
+  /// (e.g. "_Filtered_")
+  static bool HasProductToken(vtkMRMLNode* node, const char* token);
+  /// The product was made from input, with token after its name (e.g.
+  /// "_Profile_"): it references input as its data, or one of its names
+  /// starts with one of the names of input followed by token.
+  static bool IsProductOf(vtkMRMLNode* product, vtkMRMLNode* input, const char* token);
+
+  /// Colour of a profile (plot series) in a chart: its own colour if no
+  /// other series of the chart has it, otherwise the first colour of the
+  /// profiles (colour-blind safe: Okabe-Ito without black) no other series
+  /// has (each profile of the chart in its colour).
+  static void SetFreeProfileColor(vtkMRMLPlotChartNode* chart, vtkMRMLPlotSeriesNode* series);
   /// The moment map of the cube (nullptr if none, or without data)
   static vtkMRMLAstroVolumeNode* GetMomentMap(vtkMRMLAstroVolumeNode* cube, int order);
   /// The new moment map of the cube: the previous one (if another node) is
@@ -1068,6 +1156,9 @@ protected:
   std::string LastReprojectError;
   std::string LastContoursMessage;
   bool PresetsLoaded{false};
+  /// EnsureFITSMaskStorageNode is adding a storage node (its NodeAddedEvent
+  /// comes before the node is linked to the segmentation: no second one)
+  bool AddingFITSMaskStorageNode{false};
 
   /// Measurements of the markups computed again when the active volume
   /// changes (its WCS is used)

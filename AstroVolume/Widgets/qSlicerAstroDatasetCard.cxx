@@ -22,12 +22,17 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
 #include <QMimeData>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -48,7 +53,7 @@
 #include "qSlicerAstroViewFrame.h"
 
 //-----------------------------------------------------------------------------
-/// Preview, name, "active" chip, dimensions and the integrated spectrum
+/// Preview, name, dimensions and the integrated spectrum
 class qSlicerAstroDatasetCardHeader : public QWidget
 {
 public:
@@ -88,7 +93,7 @@ protected:
     const QFontMetrics titleMetrics(titleFont);
     painter.setFont(titleFont);
     painter.setPen(theme->color("text"));
-    // the name on the whole width (the "active" chip is on the line below)
+    // the name on the whole width
     QString name = this->Volume ? QString::fromUtf8(this->Volume->GetName()) : QString();
     name = titleMetrics.elidedText(name, Qt::ElideMiddle, width);
     painter.drawText(QRect(x, 0, width, titleMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter, name);
@@ -113,24 +118,9 @@ protected:
         }
       }
     const int metaY = titleMetrics.height() + 2;
-    // "active" chip at the right end of the dimensions line
-    int chipWidth = 0;
-    const QString chipText = qSlicerAstroDatasetCard::tr("active");
-    if (this->Active)
-      {
-      chipWidth = metaMetrics.horizontalAdvance(chipText) + 14;
-      const QRectF chip(x + width - chipWidth + 0.5, metaY + (metaMetrics.height() - 16) / 2. + 0.5,
-                        chipWidth - 1, 16);
-      QPainterPath path;
-      path.addRoundedRect(chip, 8., 8.);
-      painter.fillPath(path, theme->color("accent-soft"));
-      painter.setPen(QPen(theme->color("accent"), 1.));
-      painter.drawPath(path);
-      painter.setPen(theme->color("accent-ink"));
-      painter.drawText(chip, Qt::AlignCenter, chipText);
-      painter.setPen(theme->color("muted"));
-      }
-    const int metaWidth = width - (chipWidth > 0 ? chipWidth + 6 : 0);
+    // the active dataset: its card highlighted (no chip: the dot says where
+    // it is shown)
+    const int metaWidth = width;
     painter.drawText(QRect(x, metaY, metaWidth, metaMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter,
                      metaMetrics.elidedText(meta, Qt::ElideRight, metaWidth));
     // integrated spectrum (cubes)
@@ -212,16 +202,48 @@ qSlicerAstroDatasetCard::qSlicerAstroDatasetCard(QWidget* parent)
   this->DeleteButton->setProperty("astroRole", "toolbar");
   this->DeleteButton->setAutoRaise(true);
   this->DeleteButton->setIconSize(QSize(15, 15));
+  this->DeleteButton->setFixedSize(22, 22);
   this->DeleteButton->setIcon(qSlicerAstroTheme::instance()->icon("trash", "muted"));
   this->DeleteButton->setToolTip(tr("Delete this dataset (and, if chosen, its products) from the scene."));
   this->DeleteButton->setCursor(Qt::ArrowCursor);
   QObject::connect(this->DeleteButton, &QToolButton::clicked, this, &qSlicerAstroDatasetCard::deleteRequested);
-  headerRow->addWidget(this->DeleteButton, 0, Qt::AlignTop);
+  // the delete button and, below it, the dot of the dataset shown in a view
+  // (setShown), in the column of the dots of the products
+  QVBoxLayout* headerEnd = new QVBoxLayout();
+  headerEnd->setContentsMargins(0, 0, 0, 0);
+  headerEnd->setSpacing(6);
+  headerEnd->addWidget(this->DeleteButton, 0, Qt::AlignHCenter);
+  this->ShownDot = new QLabel(this);
+  this->ShownDot->setObjectName("DatasetShownDot");
+  this->ShownDot->setProperty("astroRole", "shownDot");
+  this->ShownDot->setFixedSize(8, 8);
+  // its place kept while hidden: the card keeps its height
+  QSizePolicy dotPolicy = this->ShownDot->sizePolicy();
+  dotPolicy.setRetainSizeWhenHidden(true);
+  this->ShownDot->setSizePolicy(dotPolicy);
+  this->ShownDot->hide();
+  headerEnd->addWidget(this->ShownDot, 0, Qt::AlignHCenter);
+  headerEnd->addStretch(1);
+  headerRow->addLayout(headerEnd);
   layout->addLayout(headerRow);
   QHBoxLayout* chipsLayout = new QHBoxLayout(this->ChipsRow);
   chipsLayout->setContentsMargins(0, 0, 0, 0);
   chipsLayout->setSpacing(5);
   chipsLayout->addStretch(1);
+  // at the end of the chips: the number of products and the arrow, which
+  // shows or hides them (the dataset not made active)
+  this->ProductsButton = new QToolButton(this->ChipsRow);
+  this->ProductsButton->setObjectName("DatasetProducts");
+  this->ProductsButton->setProperty("astroRole", "productsToggle");
+  this->ProductsButton->setAutoRaise(true);
+  this->ProductsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  // (the arrow after the number)
+  this->ProductsButton->setLayoutDirection(Qt::RightToLeft);
+  this->ProductsButton->setIconSize(QSize(14, 14));
+  this->ProductsButton->setCursor(Qt::ArrowCursor);
+  this->ProductsButton->hide();
+  QObject::connect(this->ProductsButton, &QToolButton::clicked, this, &qSlicerAstroDatasetCard::toggleProducts);
+  chipsLayout->addWidget(this->ProductsButton);
   this->ChipsRow->hide();
   layout->addWidget(this->ChipsRow);
   QHBoxLayout* actionChipsLayout = new QHBoxLayout(this->ActionChipsRow);
@@ -236,6 +258,8 @@ qSlicerAstroDatasetCard::qSlicerAstroDatasetCard(QWidget* parent)
   this->ProductsLayout->setSpacing(2);
   this->Products->hide();
   layout->addWidget(this->Products);
+  // (a card taller than its contents for a moment: the room at the bottom)
+  layout->addStretch(1);
   QObject::connect(qSlicerAstroTheme::instance(), SIGNAL(themeChanged()), this->Header, SLOT(update()));
 }
 
@@ -282,8 +306,116 @@ void qSlicerAstroDatasetCard::setActive(bool active)
   this->setProperty("activeCard", active);
   this->style()->unpolish(this);
   this->style()->polish(this);
-  this->Products->setVisible(active && this->productCount() > 0);
+  this->updateProducts();
   this->Header->update();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroDatasetCard::productsExpanded() const
+{
+  return this->ProductsExpanded >= 0 ? this->ProductsExpanded == 1 : this->isActive();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::setProductsExpanded(bool expanded)
+{
+  this->ProductsExpanded = expanded ? 1 : 0;
+  this->updateProducts();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::resetProductsExpanded()
+{
+  this->ProductsExpanded = -1;
+  this->updateProducts();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroDatasetCard::isProductsExpandedChosen() const
+{
+  return this->ProductsExpanded >= 0;
+}
+
+//-----------------------------------------------------------------------------
+QToolButton* qSlicerAstroDatasetCard::productsButton() const
+{
+  return this->ProductsButton;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::toggleProducts()
+{
+  // the list of the cards painted once its layout is done (no flashing
+  // while the products are laid out and their names elided; not the whole
+  // window: its 3D views would be painted again)
+  QWidget* list = this->parentWidget() ? this->parentWidget() : this;
+  const bool updates = list->updatesEnabled();
+  list->setUpdatesEnabled(false);
+  this->setProductsExpanded(!this->productsExpanded());
+  // the cards below moved now (not when the list is laid out later)
+  if (list != this && list->layout())
+    {
+    list->layout()->invalidate();
+    list->layout()->activate();
+    }
+  emit this->productsToggled(this->productsExpanded());
+  if (updates)
+    {
+    QTimer::singleShot(0, list, [list]() { list->setUpdatesEnabled(true); });
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::updateProducts()
+{
+  const int count = this->productCount();
+  const bool expanded = this->productsExpanded();
+  if (expanded && count > 0 && this->Products->isHidden())
+    {
+    // the names elided to the width of the card before they are shown
+    const int width = this->contentsRect().width() - this->ProductsLayout->contentsMargins().left();
+    for (QToolButton* button : this->Products->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+      {
+      if (button->property("productName").isValid() && width > 0)
+        {
+        button->resize(width, button->height());
+        qSlicerAstroDatasetCard::elideProductText(button);
+        }
+      }
+    }
+  const bool show = expanded && count > 0;
+  if (show == this->Products->isHidden())
+    {
+    // the card at its new height when the products are shown or hidden: Qt
+    // lays the card out at once, and at its old height its header would be
+    // squeezed or moved until the list of the cards resizes it (a flash)
+    const int spacing = this->layout() ? std::max(0, this->layout()->spacing()) : 0;
+    if (show)
+      {
+      this->resize(this->width(), this->height() + this->Products->sizeHint().height() + spacing);
+      }
+    this->Products->setVisible(show);
+    if (!show)
+      {
+      this->resize(this->width(), this->sizeHint().height());
+      }
+    this->updateGeometry();
+    }
+  this->ProductsButton->setVisible(count > 0);
+  this->ProductsButton->setText(QString::number(count));
+  if (this->ProductsButton->property("expanded").toBool() != expanded ||
+      !this->ProductsButton->property("expanded").isValid())
+    {
+    this->ProductsButton->setProperty("expanded", expanded);
+    this->ProductsButton->style()->unpolish(this->ProductsButton);
+    this->ProductsButton->style()->polish(this->ProductsButton);
+    }
+  this->ChipsRow->setVisible(!this->Chips.isEmpty() || count > 0);
+  this->ProductsButton->setIcon(qSlicerAstroTheme::instance()->icon(expanded ? "chevronDown" : "chevronRight",
+                                                                    expanded ? "muted" : "accent"));
+  this->ProductsButton->setToolTip(expanded ?
+    tr("Hide the products of this dataset (%n product(s)).", nullptr, count) :
+    tr("Show the products of this dataset (%n product(s)), without opening it.", nullptr, count));
 }
 
 //-----------------------------------------------------------------------------
@@ -324,9 +456,15 @@ void qSlicerAstroDatasetCard::setChips(const QStringList& chips)
     QLabel* chip = new QLabel(text, this->ChipsRow);
     chip->setProperty("astroRole", "chip");
     chip->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // narrower than its text if the card is narrow (elided): the chips never
+    // widen the card
+    chip->setProperty("chipText", text);
+    chip->setToolTip(text);
+    chip->setMinimumWidth(28);
+    chip->installEventFilter(this);
     layout->insertWidget(layout->count() - 1, chip);
     }
-  this->ChipsRow->setVisible(!chips.isEmpty());
+  this->ChipsRow->setVisible(!chips.isEmpty() || !this->ProductsButton->isHidden());
 }
 
 //-----------------------------------------------------------------------------
@@ -399,11 +537,20 @@ void qSlicerAstroDatasetCard::clearProducts()
     delete item;
     }
   this->Products->hide();
+  this->ProductsButton->hide();
+  this->ChipsRow->setVisible(!this->Chips.isEmpty());
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name, const QString& detail,
                                         const QString& iconName)
+{
+  this->addProduct(id, name, detail, iconName, QString(), 0);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name, const QString& detail,
+                                        const QString& iconName, const QString& parentName, int depth)
 {
   QToolButton* button = new QToolButton(this->Products);
   button->setProperty("astroRole", "product");
@@ -415,21 +562,45 @@ void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name,
   // has the full name
   button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   button->setMinimumWidth(40);
-  button->setProperty("productName", name);
+  // a product of a product: indented under its parent, its name without
+  // the name of the parent (e.g. "ZeroMomentMap" under "Gaussian_1")
+  QString label = name;
+  if (depth > 0)
+    {
+    button->setStyleSheet(QString("QToolButton { padding-left: %1px; }").arg(6 + 16 * depth));
+    button->setProperty("productIndent", 16 * depth);
+    if (!parentName.isEmpty() && name.startsWith(parentName + "_") && name.size() > parentName.size() + 1)
+      {
+      label = name.mid(parentName.size() + 1);
+      }
+    }
+  button->setProperty("productName", label);
+  button->setProperty("productFullName", name);
+  button->setProperty("productDepth", depth);
   button->setProperty("productDetail", detail);
-  button->setText(detail.isEmpty() ? name : QString("%1   %2").arg(name, detail));
-  const QString title = detail.isEmpty() ? name : QString("%1 (%2)").arg(name, detail);
+  button->setText(detail.isEmpty() ? label : QString("%1   %2").arg(label, detail));
+  QString title = detail.isEmpty() ? name : QString("%1 (%2)").arg(name, detail);
+  if (depth > 0 && !parentName.isEmpty())
+    {
+    title += "\n" + tr("Made from %1").arg(parentName);
+    }
   vtkMRMLVolumeNode* datasetVolume = this->volume();
   const QString dataset = datasetVolume && datasetVolume->GetName() ? QString::fromUtf8(datasetVolume->GetName())
                                                                    : tr("the dataset");
   QString usage;
   if (iconName == "lasso")
     {
-    usage = tr("Click: show or hide the mask in the views. Drag onto a view: show it there.");
+    usage = tr("Click: show or hide the mask in the views. Drag onto a view showing its cube: show it there "
+               "too.");
     }
   else if (iconName == "table")
     {
-    usage = tr("Click: its sources in the Sources tab (a click on a source moves the views to it).");
+    usage = tr("Click: show or hide its sources in the views, with their names. Drag onto a view: show them "
+               "there too.");
+    }
+  else if (iconName == "module-profiles")
+    {
+    usage = tr("Click: shown in the plot of the views (the views with the plot), or hidden from it.");
     }
   else
     {
@@ -439,18 +610,259 @@ void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name,
                "Drag onto a view: shown in that view only.\n"
                "The Show buttons of the panels do the same.").arg(dataset);
     }
+  usage += tr("\nRight-click: rename or delete.");
   button->setToolTip(QString("%1\n%2").arg(title, usage));
+  button->setContextMenuPolicy(Qt::CustomContextMenu);
+  QObject::connect(button, &QWidget::customContextMenuRequested, this, [this, id, button](const QPoint& position)
+    {
+    this->showProductMenu(id, button->mapToGlobal(position));
+    });
   button->setProperty("nodeID", id);
+  // the dot of a product shown in a view (setProductShown)
+  QHBoxLayout* dotLayout = new QHBoxLayout(button);
+  dotLayout->setContentsMargins(0, 0, 8, 0);
+  dotLayout->addStretch(1);
+  QLabel* dot = new QLabel(button);
+  dot->setObjectName("ProductShownDot");
+  dot->setProperty("astroRole", "shownDot");
+  dot->setFixedSize(8, 8);
+  dot->setAttribute(Qt::WA_TransparentForMouseEvents);
+  dot->hide();
+  dotLayout->addWidget(dot, 0, Qt::AlignVCenter);
   button->installEventFilter(this);
   QObject::connect(button, &QToolButton::clicked, this, [this, id]() { emit this->productClicked(id); });
   this->ProductsLayout->addWidget(button);
-  this->Products->setVisible(this->isActive());
+  this->updateProducts();
 }
 
 //-----------------------------------------------------------------------------
 int qSlicerAstroDatasetCard::productCount() const
 {
-  return this->ProductsLayout->count();
+  int count = 0;
+  for (int i = 0; i < this->ProductsLayout->count(); i++)
+    {
+    QWidget* widget = this->ProductsLayout->itemAt(i)->widget();
+    count += (widget && widget->property("productDepth").isValid()) ? 1 : 0;
+    }
+  return count;
+}
+
+//-----------------------------------------------------------------------------
+QToolButton* qSlicerAstroDatasetCard::productButton(const QString& id) const
+{
+  return this->findChild<QToolButton*>(QString("Product_%1").arg(id));
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::showProductMenu(const QString& id, const QPoint& globalPosition)
+{
+  QMenu menu(this);
+  qSlicerAstroTheme::instance()->applyTo(&menu);
+  QAction* rename = menu.addAction(qSlicerAstroTheme::instance()->icon("rename", "muted"), tr("Rename"));
+  QAction* remove = menu.addAction(qSlicerAstroTheme::instance()->icon("trash", "muted"), tr("Delete"));
+  QAction* chosen = menu.exec(globalPosition);
+  if (chosen == rename)
+    {
+    this->startProductRename(id);
+    }
+  else if (chosen == remove)
+    {
+    this->requestProductDelete(id);
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::cancelProductEdits()
+{
+  for (QWidget* widget : this->Products->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+    {
+    if (widget->objectName() == "ProductRenameEdit" || widget->objectName() == "ProductDeleteConfirm")
+      {
+      this->ProductsLayout->removeWidget(widget);
+      widget->hide();
+      widget->deleteLater();
+      }
+    else if (widget->property("productDepth").isValid() && !widget->isVisibleTo(this->Products))
+      {
+      // the row renamed
+      widget->show();
+      }
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::startProductRename(const QString& id)
+{
+  this->cancelProductEdits();
+  QToolButton* button = this->productButton(id);
+  if (!button)
+    {
+    return;
+    }
+  // the field in place of the row
+  QLineEdit* edit = new QLineEdit(this->Products);
+  edit->setObjectName("ProductRenameEdit");
+  edit->setProperty("astroRole", "inlineEdit");
+  edit->setProperty("nodeID", id);
+  edit->setText(button->property("productFullName").toString());
+  edit->setToolTip(tr("Enter: rename. Escape: cancel."));
+  this->ProductsLayout->insertWidget(this->ProductsLayout->indexOf(button), edit);
+  button->hide();
+  edit->installEventFilter(this);
+  QObject::connect(edit, &QLineEdit::returnPressed, this, [this, edit, id]()
+    {
+    const QString name = edit->text().trimmed();
+    QToolButton* button = this->productButton(id);
+    const bool changed = !name.isEmpty() && button && name != button->property("productFullName").toString();
+    this->cancelProductEdits();
+    if (changed)
+      {
+      emit this->productRenameRequested(id, name);
+      }
+    });
+  edit->setFocus(Qt::OtherFocusReason);
+  edit->selectAll();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::requestProductDelete(const QString& id)
+{
+  this->cancelProductEdits();
+  QToolButton* button = this->productButton(id);
+  if (!button)
+    {
+    return;
+    }
+  // the products made from it: the rows below it, indented more
+  const int index = this->ProductsLayout->indexOf(button);
+  const int depth = button->property("productDepth").toInt();
+  int made = 0;
+  for (int i = index + 1; i < this->ProductsLayout->count(); i++)
+    {
+    QWidget* widget = this->ProductsLayout->itemAt(i)->widget();
+    if (!widget || !widget->property("productDepth").isValid())
+      {
+      continue;
+      }
+    if (widget->property("productDepth").toInt() <= depth)
+      {
+      break;
+      }
+    made++;
+    }
+  const QString name = button->property("productFullName").toString();
+  // a red message under the row: the name (short, elided) on one line, the
+  // products made from it below, the buttons at the right
+  QFrame* confirm = new QFrame(this->Products);
+  confirm->setObjectName("ProductDeleteConfirm");
+  confirm->setProperty("astroRole", "message");
+  confirm->setProperty("kind", "error");
+  confirm->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  confirm->setToolTip(name);
+  QHBoxLayout* layout = new QHBoxLayout(confirm);
+  layout->setContentsMargins(10, 6, 6, 6);
+  layout->setSpacing(6);
+  QVBoxLayout* texts = new QVBoxLayout();
+  texts->setContentsMargins(0, 0, 0, 0);
+  texts->setSpacing(1);
+  QLabel* text = new QLabel(confirm);
+  text->setObjectName("ProductDeleteText");
+  text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  text->setMinimumWidth(0);
+  const QString label = button->property("productName").toString();
+  const int room = std::max(40, this->Products->width() - 150);
+  text->setText(tr("Delete %1?").arg(text->fontMetrics().elidedText(label, Qt::ElideMiddle, room)));
+  texts->addWidget(text);
+  if (made > 0)
+    {
+    QLabel* more = new QLabel(made == 1 ? tr("and the product made from it") :
+                                          tr("and the %1 products made from it").arg(made), confirm);
+    more->setObjectName("ProductDeleteMore");
+    more->setProperty("astroRole", "label");
+    more->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    more->setMinimumWidth(0);
+    texts->addWidget(more);
+    }
+  layout->addLayout(texts, 1);
+  QPushButton* cancel = new QPushButton(tr("Cancel"), confirm);
+  cancel->setObjectName("ProductDeleteCancel");
+  cancel->setProperty("astroRole", "ghost");
+  QPushButton* remove = new QPushButton(tr("Delete"), confirm);
+  remove->setObjectName("ProductDeleteAccept");
+  remove->setProperty("astroRole", "danger");
+  remove->setToolTip(made > 0 ? tr("Delete %1 and what is made from it.").arg(name) : tr("Delete %1.").arg(name));
+  for (QPushButton* action : {cancel, remove})
+    {
+    action->setCursor(Qt::PointingHandCursor);
+    action->setFixedHeight(24);
+    action->setStyleSheet("QPushButton { padding: 0px 8px; min-height: 0px; }");
+    layout->addWidget(action, 0, Qt::AlignVCenter);
+    }
+  this->ProductsLayout->insertWidget(index + 1, confirm);
+  QObject::connect(cancel, &QPushButton::clicked, this, &qSlicerAstroDatasetCard::cancelProductEdits);
+  QObject::connect(remove, &QPushButton::clicked, this, [this, id]()
+    {
+    this->cancelProductEdits();
+    emit this->productDeleteRequested(id);
+    });
+  remove->setFocus(Qt::OtherFocusReason);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::setDotState(QLabel* dot, int state)
+{
+  if (!dot || dotState(dot) == state)
+    {
+    return;
+    }
+  const bool active = state == ShownInActiveView;
+  dot->setProperty("shownIn", active ? "activeView" : "view");
+  dot->setToolTip(active ? tr("Shown in the active view") : tr("Shown in a view"));
+  dot->style()->unpolish(dot);
+  dot->style()->polish(dot);
+  dot->setVisible(state != ShownNowhere);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroDatasetCard::dotState(const QLabel* dot)
+{
+  if (!dot || !dot->isVisibleTo(dot->parentWidget()))
+    {
+    return ShownNowhere;
+    }
+  return dot->property("shownIn").toString() == "activeView" ? ShownInActiveView : ShownInAView;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::setShown(int state)
+{
+  setDotState(this->ShownDot, state);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroDatasetCard::shownState() const
+{
+  return dotState(this->ShownDot);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroDatasetCard::setProductShown(const QString& id, int state)
+{
+  QToolButton* button = this->findChild<QToolButton*>(QString("Product_%1").arg(id));
+  setDotState(button ? button->findChild<QLabel*>("ProductShownDot") : nullptr, state);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroDatasetCard::productShownState(const QString& id) const
+{
+  QToolButton* button = this->findChild<QToolButton*>(QString("Product_%1").arg(id));
+  return dotState(button ? button->findChild<QLabel*>("ProductShownDot") : nullptr);
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroDatasetCard::isProductShown(const QString& id) const
+{
+  return this->productShownState(id) != ShownNowhere;
 }
 
 //-----------------------------------------------------------------------------
@@ -492,6 +904,29 @@ void qSlicerAstroDatasetCard::mouseReleaseEvent(QMouseEvent* event)
 //-----------------------------------------------------------------------------
 bool qSlicerAstroDatasetCard::eventFilter(QObject* watched, QEvent* event)
 {
+  // the rename field: Escape cancels, leaving it too
+  if (watched->objectName() == "ProductRenameEdit")
+    {
+    if ((event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) ||
+        event->type() == QEvent::FocusOut)
+      {
+      QMetaObject::invokeMethod(this, "cancelProductEdits", Qt::QueuedConnection);
+      return event->type() == QEvent::KeyPress;
+      }
+    return QFrame::eventFilter(watched, event);
+    }
+  // chips: their text elided to their width
+  QLabel* chip = qobject_cast<QLabel*>(watched);
+  if (chip && event->type() == QEvent::Resize && chip->property("chipText").isValid())
+    {
+    const QString text = chip->property("chipText").toString();
+    const int room = chip->contentsRect().width();
+    const QString elided = chip->fontMetrics().elidedText(text, Qt::ElideRight, std::max(8, room));
+    if (chip->text() != elided)
+      {
+      chip->setText(elided);
+      }
+    }
   // products: dragged to a view
   QToolButton* button = qobject_cast<QToolButton*>(watched);
   if (button && event->type() == QEvent::Resize && button->property("productName").isValid())
@@ -550,7 +985,8 @@ void qSlicerAstroDatasetCard::elideProductText(QToolButton* button)
   const QFontMetrics metrics(button->font());
   const QString separator("   ");
   // text room: width minus the icon and the padding of the style
-  const int room = button->width() - button->iconSize().width() - 22;
+  // (and the room of the dot of a product shown in a view)
+  const int room = button->width() - button->iconSize().width() - 22 - 14 - button->property("productIndent").toInt();
   const int detailWidth = detail.isEmpty() ? 0 : metrics.horizontalAdvance(separator + detail);
   QString elidedName = metrics.elidedText(name, Qt::ElideMiddle, std::max(24, room - detailWidth));
   const QString text = detail.isEmpty() ? elidedName : elidedName + separator + detail;

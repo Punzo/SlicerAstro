@@ -443,6 +443,15 @@ void qSlicerAstroMomentMapsModuleWidgetPrivate::init()
     selector->setToolTip(qSlicerAstroMomentMapsModuleWidget::tr(
       "Map replaced by the next computation (a new map if None)."));
     *outputs[i] = selector;
+    // the map removed from the scene: a new map next time (the combo box
+    // would select the next node in its list, another map or a cube)
+    QObject::connect(selector, &qMRMLNodeComboBox::nodeAboutToBeRemoved, selector, [selector](vtkMRMLNode* node)
+      {
+      if (node && node == selector->currentNode())
+        {
+        selector->setCurrentNode(nullptr);
+        }
+      });
     addRow(outputLabels[i], selector);
     }
   this->ParametersNodeComboBox = new qMRMLNodeComboBox(advancedParent);
@@ -1081,6 +1090,16 @@ void qSlicerAstroMomentMapsModuleWidget::onInputVolumeChanged(vtkMRMLNode *mrmlN
     {
     d->selectionNode->SetActiveVolumeID(mrmlNode->GetID());
     d->parametersNode->SetInputVolumeNodeID(mrmlNode->GetID());
+    // the results: the maps of these data (e.g. of the dataset or of its
+    // smoothed copy), none if they have none
+    vtkMRMLAstroVolumeNode* cube = vtkMRMLAstroVolumeNode::SafeDownCast(mrmlNode);
+    vtkMRMLAstroVolumeNode* maps[3] = {vtkSlicerAstroVolumeLogic::GetMomentMap(cube, 0),
+                                       vtkSlicerAstroVolumeLogic::GetMomentMap(cube, 1),
+                                       vtkSlicerAstroVolumeLogic::GetMomentMap(cube, 2)};
+    d->parametersNode->SetZeroMomentVolumeNodeID(maps[0] ? maps[0]->GetID() : nullptr);
+    d->parametersNode->SetFirstMomentVolumeNodeID(maps[1] ? maps[1]->GetID() : nullptr);
+    d->parametersNode->SetSecondMomentVolumeNodeID(maps[2] ? maps[2]->GetID() : nullptr);
+    d->updateResults();
 
     // only the current input data are observed
     this->qvtkReconnect(d->observedInputVolume, mrmlNode, vtkCommand::ModifiedEvent,

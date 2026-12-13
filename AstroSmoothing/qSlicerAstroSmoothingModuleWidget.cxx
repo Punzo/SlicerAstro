@@ -425,6 +425,16 @@ void qSlicerAstroSmoothingModuleWidgetPrivate::init()
   this->OutputVolumeNodeSelector->setNoneDisplay(qSlicerAstroSmoothingModuleWidget::tr("New data"));
   this->OutputVolumeNodeSelector->setToolTip(qSlicerAstroSmoothingModuleWidget::tr(
     "Data replaced by the next smoothing (new data if None)."));
+  // the output removed from the scene: a new output next time (the combo
+  // box would select the next node in its list, e.g. the dataset)
+  QObject::connect(this->OutputVolumeNodeSelector, &qMRMLNodeComboBox::nodeAboutToBeRemoved, this->OutputVolumeNodeSelector,
+                   [selector = this->OutputVolumeNodeSelector](vtkMRMLNode* node)
+    {
+    if (node && node == selector->currentNode())
+      {
+      selector->setCurrentNode(nullptr);
+      }
+    });
   this->ParametersNodeComboBox = new qMRMLNodeComboBox(advancedParent);
   this->ParametersNodeComboBox->setObjectName("ParametersNodeComboBox");
   this->ParametersNodeComboBox->setNodeTypes(QStringList() << "vtkMRMLAstroSmoothingParametersNode");
@@ -562,8 +572,8 @@ void qSlicerAstroSmoothingModuleWidgetPrivate::updateResult()
   vtkMRMLAstroVolumeNode* output = (this->parametersNode && q->mrmlScene() &&
     this->parametersNode->GetOutputVolumeNodeID()) ? vtkMRMLAstroVolumeNode::SafeDownCast(
       q->mrmlScene()->GetNodeByID(this->parametersNode->GetOutputVolumeNodeID())) : nullptr;
-  const bool show = output && output->GetImageData() && output->GetName() &&
-    std::string(output->GetName()).find("_Filtered_") != std::string::npos;
+  const bool show = output && output->GetImageData() &&
+    vtkSlicerAstroVolumeLogic::HasProductToken(output, "_Filtered_");
   if (show)
     {
     this->ResultCard->setVolume(output);
@@ -1230,8 +1240,8 @@ void qSlicerAstroSmoothingModuleWidget::onApply()
   // the previous output is replaced (never the input)
   vtkMRMLAstroVolumeNode *outputVolume = d->parametersNode->GetOutputVolumeNodeID() ?
     vtkMRMLAstroVolumeNode::SafeDownCast(scene->GetNodeByID(d->parametersNode->GetOutputVolumeNodeID())) : nullptr;
-  if (outputVolume && outputVolume != inputVolume && outputVolume->GetName() &&
-      std::string(outputVolume->GetName()).find("_Filtered_") != std::string::npos)
+  if (outputVolume && outputVolume != inputVolume &&
+      vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Filtered_"))
     {
     scene->RemoveNode(outputVolume->GetStorageNode());
     vtkMRMLVolumeRenderingDisplayNode *volumeRenderingDisplay =

@@ -192,23 +192,106 @@ PRODUCT_TOKENS = ("mom0", "mom1", "mom2", "Profile", "PVDiagram", "PVSlice", "Fi
 PRODUCT_DATAMODELS = ("ZEROMOMENTMAP", "FIRSTMOMENTMAP", "SECONDMOMENTMAP", "PROFILE", "PVDIAGRAM", "MODEL")
 
 
+PRODUCT_NAME_ATTRIBUTE = "SlicerAstro.ProductName"
+PRODUCT_OF_ROLE = "SlicerAstro.ProductOf"
+PRODUCT_RENAMED_ATTRIBUTE = "SlicerAstro.ProductRenamed"
+
+
+def isRenamedProduct(node):
+    """Renamed by renameProduct and still so named: the name it was made
+    with and the data it was made from hold (data cloned from it copy them,
+    with another name)."""
+    renamed = node.GetAttribute(PRODUCT_RENAMED_ATTRIBUTE)
+    return bool(renamed) and renamed == node.GetName()
+
+
+def namesOf(node):
+    """The name of a node and, if it was renamed, the name it was made with
+    (vtkSlicerAstroVolumeLogic.GetProductName): the products made from it
+    before the rename start with the latter."""
+    names = [node.GetName() or ""]
+    original = node.GetAttribute(PRODUCT_NAME_ATTRIBUTE) if isRenamedProduct(node) else None
+    if original and original not in names:
+        names.append(original)
+    return names
+
+
+def hasProductToken(node, parent, token):
+    """node is named <parent>_<token>_... (with either of their names)."""
+    return any(name.startswith(f"{parentName}_{token}_")
+               for name in namesOf(node) for parentName in namesOf(parent) if parentName)
+
+
 def parentOf(volume, volumes):
-    """The dataset a product derives from: the longest name that is a
-    prefix of the product name followed by "_" and the name of a product
-    (e.g. NGC2403_mom0, not NGC2403_DSS)."""
-    best = None
-    name = volume.GetName() or ""
+    """The dataset a product derives from: the data it references as made
+    from (a product renamed), or the longest name that is a prefix of the
+    product name followed by "_" and the name of a product (e.g.
+    NGC2403_mom0, not NGC2403_DSS). The names made with count first."""
+    reference = volume.GetNodeReference(PRODUCT_OF_ROLE) if isRenamedProduct(volume) else None
+    if reference is not None and reference is not volume and any(reference is other for other in volumes):
+        return reference
     isProduct = attribute(volume, "DATAMODEL", "") in PRODUCT_DATAMODELS
-    for other in volumes:
-        otherName = other.GetName() or ""
-        if other is volume or not otherName or not name.startswith(otherName + "_"):
-            continue
-        rest = name[len(otherName) + 1:]
-        if not isProduct and not any(rest.startswith(token) for token in PRODUCT_TOKENS):
-            continue
-        if best is None or len(otherName) > len(best.GetName()):
-            best = other
-    return best
+    for name in reversed(namesOf(volume)):
+        best, bestLength = None, 0
+        for other in volumes:
+            if other is volume:
+                continue
+            for otherName in namesOf(other):
+                if not otherName or not name.startswith(otherName + "_"):
+                    continue
+                rest = name[len(otherName) + 1:]
+                if not isProduct and not any(rest.startswith(token) for token in PRODUCT_TOKENS):
+                    continue
+                if len(otherName) > bestLength:
+                    best, bestLength = other, len(otherName)
+        if best is not None:
+            return best
+    return None
+
+
+def renameProduct(node, name, scene=None):
+    """Renames a product (or a mask, a catalogue) without changing what it
+    is: it keeps the name it was made with and references the data it was
+    made from, its own products reference it (so moment maps, profiles,
+    smoothed and blanked data stay products of their data for the
+    Workbench and the panels). Returns True if renamed."""
+    name = (name or "").strip()
+    if node is None or not name or name == node.GetName():
+        return False
+    scene = scene or slicer.mrmlScene
+    if node.IsA("vtkMRMLAstroVolumeNode"):
+        volumes = astroVolumes(scene)
+        # what it is made from and what is made from it, before the rename
+        parent = parentOf(node, volumes)
+        children = [other for other in volumes
+                    if other is not node and not isRenamedProduct(other) and parentOf(other, volumes) is node]
+        original = namesOf(node)[-1]
+        node.SetNodeReferenceID(PRODUCT_OF_ROLE, parent.GetID() if parent is not None else None)
+        node.SetAttribute(PRODUCT_NAME_ATTRIBUTE, original)
+        node.SetAttribute(PRODUCT_RENAMED_ATTRIBUTE, name)
+        for child in children:
+            child.SetNodeReferenceID(PRODUCT_OF_ROLE, node.GetID())
+            child.SetAttribute(PRODUCT_NAME_ATTRIBUTE, child.GetName() or "")
+            child.SetAttribute(PRODUCT_RENAMED_ATTRIBUTE, child.GetName() or "")
+        # the legend of the plot follows a profile
+        for series in profileSeries(node):
+            series.SetName(name)
+    node.SetName(name)
+    return True
+
+
+PROFILE_TABLE_ROLE = "SlicerAstro.ProfileTable"
+PROFILE_CHART_NAME = "ProfileChart"
+
+
+def profileSeries(profile):
+    """The plot series of a profile (of the Profiles panel): the series of
+    its table."""
+    table = profile.GetNodeReference(PROFILE_TABLE_ROLE) if profile is not None else None
+    if table is None:
+        return []
+    return [series for series in slicer.util.getNodesByClass("vtkMRMLPlotSeriesNode")
+            if series.GetTableNode() is table]
 
 
 def rootDatasets(scene):
@@ -216,18 +299,20 @@ def rootDatasets(scene):
     return [volume for volume in volumes if parentOf(volume, volumes) is None]
 
 
-def productsOf(volume, scene):
-    """Derived products of a dataset: (id, name, detail, icon, node)."""
+def productsOf(volume, scene, profiles=False):
+    """Derived products of a dataset (made from it, not from its products):
+    (id, name, detail, icon, node). The spectra of the Profiles panel (shown
+    in its plot, not data) only with profiles."""
     products = []
     volumes = astroVolumes(scene)
     for other in volumes:
         if parentOf(other, volumes) is volume:
             datamodel = attribute(other, "DATAMODEL", "")
-            if datamodel == "PROFILE":
-                # spectra of the Profiles panel: shown in its plot, not data
+            if datamodel == "PROFILE" and not profiles:
                 continue
             icon = {"ZEROMOMENTMAP": "contour", "FIRSTMOMENTMAP": "spectrum",
-                    "SECONDMOMENTMAP": "histogram"}.get(datamodel, "layers" if dimensions(other) >= 3 else "colormap")
+                    "SECONDMOMENTMAP": "histogram", "PROFILE": "module-profiles"}.get(
+                datamodel, "layers" if dimensions(other) >= 3 else "colormap")
             products.append((other.GetID(), other.GetName(), displayUnit(attribute(other, "BUNIT", "")), icon, other))
     logic = slicer.vtkSlicerAstroVolumeLogic
     for segmentation in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
@@ -243,6 +328,29 @@ def productsOf(volume, scene):
         rows = table.GetTable().GetNumberOfRows() if table.GetTable() else 0
         products.append((table.GetID(), table.GetName(), f"{rows} source{'s' if rows != 1 else ''}", "table", table))
     return products
+
+
+def productTree(volume, scene, profiles=True):
+    """All the products of a dataset, products of its products included, in
+    the order of a tree (each product followed by its own products):
+    (product, depth, parent), with product as in productsOf and depth 0 for
+    the products made from the dataset itself."""
+    tree = []
+    seen = {volume.GetID()} if volume is not None else set()
+
+    def add(parent, depth):
+        for product in productsOf(parent, scene, profiles):
+            node = product[4]
+            if node.GetID() in seen:
+                continue
+            seen.add(node.GetID())
+            tree.append((product, depth, parent))
+            if node.IsA("vtkMRMLAstroVolumeNode") and depth < 16:
+                add(node, depth + 1)
+
+    if volume is not None:
+        add(volume, 0)
+    return tree
 
 
 def derivedNodes(volume, scene):
@@ -438,6 +546,33 @@ def readout(volume, ras):
     if dimensions(volume) >= 3:
         result["velocity"] = displayNode.GetDisplayStringFromValueZ(world[2], noPrevious, output, 2)
     return result
+
+
+def segmentAt(segmentation, ras):
+    """The segment of a segmentation (a mask) at a RAS position: (segment
+    ID, segment), or None. Its binary labelmaps, one layer after the other."""
+    segments = segmentation.GetSegmentation() if segmentation is not None else None
+    representation = slicer.vtkSegmentationConverter.GetBinaryLabelmapRepresentationName()
+    if segments is None or not segments.ContainsRepresentation(representation):
+        return None
+    worldToImage = vtk.vtkMatrix4x4()
+    for layer in range(segments.GetNumberOfLayers(representation)):
+        labelmap = segments.GetLayerDataObject(layer, representation)
+        if labelmap is None or labelmap.GetPointData().GetScalars() is None:
+            continue
+        labelmap.GetWorldToImageMatrix(worldToImage)
+        ijk = [int(round(value)) for value in worldToImage.MultiplyPoint([ras[0], ras[1], ras[2], 1.0])[:3]]
+        extent = labelmap.GetExtent()
+        if any(ijk[a] < extent[2 * a] or ijk[a] > extent[2 * a + 1] for a in range(3)):
+            continue
+        value = labelmap.GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], 0)
+        if value == 0:
+            continue
+        for segmentID in segments.GetSegmentIDsForLayer(layer, representation):
+            segment = segments.GetSegment(segmentID)
+            if segment is not None and segment.GetLabelValue() == value:
+                return segmentID, segment
+    return None
 
 
 def angularSeparation(world0, world1):

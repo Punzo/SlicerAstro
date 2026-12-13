@@ -18,7 +18,8 @@ QLabel { background: transparent; }
 QLabel:disabled { color: @subtle@; }
 QLabel[astroRole="label"] { color: @muted@; font-size: 12px; }
 QLabel[astroRole="unit"] { color: @subtle@; font-size: 11px; }
-QLabel[astroRole="overline"] { color: @subtle@; font-size: 11px; font-weight: 700; }
+/* the titles of the subsections in the accent, as the titles of the folds */
+QLabel[astroRole="overline"] { color: @accent-ink@; font-size: 11px; font-weight: 700; }
 QLabel[astroRole="section"] { font-size: 15px; font-weight: 600; }
 QLabel[astroRole="title"] { font-size: 15px; font-weight: 700; }
 QLabel[astroRole="mono"] { font-family: "@mono-family@"; }
@@ -138,6 +139,10 @@ QPlainTextEdit[astroRole="inlineEdit"] { color: @muted@; }
 /* fields have no steppers (keyboard and wheel still step); the buttons are
    kept with no width: without buttons a styled spin box loses its edit area */
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0px; border: none; }
+
+/* Charts of the 3D colour function (the inset of the charts) */
+QFrame[astroRole="chart"] { background: @bg@; border: 1px solid @line@; border-radius: 8px; }
+QFrame[astroRole="chart"]:disabled { background: @panel@; }
 
 QFrame[astroRole="field"] {
   background: @raised@;
@@ -370,6 +375,8 @@ QToolButton[astroRole="fold"] {
 }
 QToolButton[astroRole="fold"]:hover { color: @text@; background: @hover@; border-top-color: @line-strong@; }
 QToolButton[astroRole="fold"]:pressed { background: @raised@; }
+/* two colours: the title in the accent, the summary muted */
+QToolButton[astroRole="fold"] QLabel[astroRole="overline"] { color: @accent-ink@; }
 
 QToolTip {
   background: @raised@;
@@ -443,6 +450,21 @@ QToolButton[astroRole="tab"]:checked { background: @raised@; color: @text@; bord
 QFrame[astroRole="datasetCard"] { border: 1px solid @line@; border-radius: 12px; background: transparent; }
 QFrame[astroRole="datasetCard"]:hover { background: @hover@; }
 QFrame[astroRole="datasetCard"][activeCard="true"] { border-color: @accent@; background: @raised@; }
+/* the number of products of a card and its arrow, at the end of its chips:
+   amber while they are hidden */
+QToolButton[astroRole="productsToggle"] {
+  background: @accent-soft@;
+  border: 1px solid @accent@;
+  border-radius: 9px;
+  padding: 0px 2px 0px 6px;
+  min-height: 18px;
+  max-height: 18px;
+  color: @accent@;
+  font-size: 11px;
+  font-weight: 700;
+}
+QToolButton[astroRole="productsToggle"][expanded="true"] { background: @raised@; border-color: @line@; color: @muted@; }
+QToolButton[astroRole="productsToggle"]:hover { background: @accent-soft-strong@; border-color: @accent@; }
 QLabel[astroRole="chip"] {
   background: @raised@;
   border: 1px solid @line@;
@@ -484,6 +506,9 @@ QToolButton[astroRole="product"] {
   text-align: left;
 }
 QToolButton[astroRole="product"]:hover { background: @hover@; }
+/* a product shown in a view */
+QLabel[astroRole="shownDot"] { background: @ok@; border-radius: 4px; }
+QLabel[astroRole="shownDot"][shownIn="activeView"] { background: @accent@; }
 
 /* Pipeline steps */
 QToolButton[astroRole="step"] {

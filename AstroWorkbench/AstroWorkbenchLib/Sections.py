@@ -1,6 +1,6 @@
-"""Helpers of the Inspect tab of the Workbench (fold sections, buttons, colour
-strips). The sections themselves are the reusable C++ sections of
-AstroVolume (Info, Display, Contours, Masks, Sources, 3D)."""
+"""Helpers of the tabs of the inspector of the Workbench (buttons, labels,
+colour strips). The sections themselves are the reusable C++ sections of
+AstroVolume (Info, Display, 3D, Contours, Masks, Sources)."""
 
 import qt
 import vtk
@@ -32,33 +32,6 @@ def label(text, toolTip=""):
     widget.setProperty("astroRole", "label")
     widget.toolTip = toolTip
     return widget
-
-
-def foldSection(title, summary, key, collapsed=True):
-    section = slicer.qSlicerAstroFoldSection()
-    section.setObjectName(f"InspectSection_{title.replace(' ', '')}")
-    section.title = title
-    section.summary = summary
-    section.settingsKey = f"SlicerAstro/AstroWorkbench/{key}Collapsed"
-    section.setCollapsed(collapsed)
-    return section
-
-
-def accordion(sections):
-    """Only one of the sections open: opening one collapses the others (the
-    first open one stays open at the start)."""
-    def onCollapsedChanged(opened, collapsed):
-        if collapsed:
-            return
-        for section in sections:
-            if section is not opened and not section.collapsed:
-                section.setCollapsed(True)
-    for section in sections:
-        section.connect("collapsedChanged(bool)",
-                        lambda collapsed, opened=section: onCollapsedChanged(opened, collapsed))
-    opened = [section for section in sections if not section.collapsed]
-    for section in opened[1:]:
-        section.setCollapsed(True)
 
 
 def astroVolumeLogic():

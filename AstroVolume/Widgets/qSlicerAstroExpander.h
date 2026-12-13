@@ -66,6 +66,11 @@ protected:
   int fullHeight(int width) const;
   void setOpening(double opening);
   void placeWidget();
+  /// The widgets above (folds, expanders, the page of a scroll area) take
+  /// the new height at once, not when their posted layout requests come:
+  /// no frame painted with the old sizes, where the layouts squeeze the
+  /// sections (the page jumps, a header is clipped)
+  void syncAncestors();
 
   QPointer<QWidget> Widget;
   bool Expanded{false};

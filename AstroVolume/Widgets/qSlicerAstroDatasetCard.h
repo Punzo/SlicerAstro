@@ -48,6 +48,7 @@ class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroDatasetCard
   Q_PROPERTY(bool active READ isActive WRITE setActive)
   Q_PROPERTY(QString kind READ kind WRITE setKind)
   Q_PROPERTY(QStringList chips READ chips WRITE setChips)
+  Q_PROPERTY(bool productsExpanded READ productsExpanded WRITE setProductsExpanded)
 
 public:
   explicit qSlicerAstroDatasetCard(QWidget* parent = nullptr);
@@ -65,9 +66,46 @@ public:
 
   /// Derived products listed under the active card (lineage)
   Q_INVOKABLE void clearProducts();
+  /// The products listed below the card: by default on the active card
+  /// only; the arrow of the card shows or hides them (also on a card that
+  /// is not active), and then they stay so (productsToggled)
+  bool productsExpanded() const;
+  Q_INVOKABLE void setProductsExpanded(bool expanded);
+  /// Back to the default (the products of the active card only)
+  Q_INVOKABLE void resetProductsExpanded();
+  /// True if the arrow chose (setProductsExpanded), false if by default
+  Q_INVOKABLE bool isProductsExpandedChosen() const;
+  Q_INVOKABLE QToolButton* productsButton() const;
+  /// The products shown or hidden (the arrow, the badge of their number)
+  Q_INVOKABLE void toggleProducts();
   Q_INVOKABLE void addProduct(const QString& id, const QString& name, const QString& detail,
                               const QString& iconName);
+  /// A product of a product (depth > 0, made from parentName): indented
+  /// under its parent, named without the name of the parent
+  Q_INVOKABLE void addProduct(const QString& id, const QString& name, const QString& detail,
+                              const QString& iconName, const QString& parentName, int depth);
   Q_INVOKABLE int productCount() const;
+  /// Where the dataset or a product is shown: a dot at the end of its row,
+  /// amber in the active view, green in another view
+  enum ShownState
+  {
+    ShownNowhere = 0,
+    ShownInAView = 1,
+    ShownInActiveView = 2
+  };
+  Q_ENUM(ShownState)
+  Q_INVOKABLE void setShown(int state);
+  Q_INVOKABLE int shownState() const;
+  Q_INVOKABLE void setProductShown(const QString& id, int state);
+  Q_INVOKABLE int productShownState(const QString& id) const;
+  Q_INVOKABLE bool isProductShown(const QString& id) const;
+  /// Right-click on a product: Rename (inline, in its row: Enter renames,
+  /// Escape cancels; productRenameRequested) and Delete (confirmed inline
+  /// below its row; productDeleteRequested)
+  Q_INVOKABLE void startProductRename(const QString& id);
+  Q_INVOKABLE void requestProductDelete(const QString& id);
+  /// The rename field or the delete confirmation closed (nothing done)
+  Q_INVOKABLE void cancelProductEdits();
   /// Delete button of the card (emits deleteRequested)
   Q_INVOKABLE QToolButton* deleteButton() const;
 
@@ -86,6 +124,10 @@ public slots:
 signals:
   void clicked();
   void productClicked(const QString& id);
+  void productRenameRequested(const QString& id, const QString& name);
+  void productDeleteRequested(const QString& id);
+  /// The arrow of the card clicked: the products shown or hidden
+  void productsToggled(bool expanded);
   void actionChipToggled(const QString& id, bool checked);
   /// The delete button was clicked (the owner removes the dataset)
   void deleteRequested();
@@ -100,8 +142,16 @@ protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
   /// Drag of the dataset or of a product to a view
   void startDrag(const QString& nodeID);
+  /// The menu of a product (right-click)
+  void showProductMenu(const QString& id, const QPoint& globalPosition);
+  QToolButton* productButton(const QString& id) const;
+  /// The dot shown, amber or green (ShownState)
+  static void setDotState(QLabel* dot, int state);
+  static int dotState(const QLabel* dot);
   /// Product name elided to the width of its button (detail kept)
   static void elideProductText(QToolButton* button);
+  /// The products shown or hidden (productsExpanded), the arrow
+  void updateProducts();
 
   qSlicerAstroDatasetCardHeader* Header;
   QWidget* ChipsRow;
@@ -109,6 +159,10 @@ protected:
   QWidget* Products;
   QVBoxLayout* ProductsLayout;
   QToolButton* DeleteButton{nullptr};
+  QLabel* ShownDot{nullptr};
+  QToolButton* ProductsButton{nullptr};
+  /// -1: by default (the active card); 0 or 1: chosen with the arrow
+  int ProductsExpanded{-1};
   vtkMRMLVolumeNode* Volume{nullptr};
   QString Kind;
   QStringList Chips;

@@ -492,6 +492,16 @@ void qSlicerAstroProfilesModuleWidgetPrivate::init()
   this->ProfileVolumeNodeSelector->setNoneDisplay(qSlicerAstroProfilesModuleWidget::tr("New profile"));
   this->ProfileVolumeNodeSelector->setToolTip(qSlicerAstroProfilesModuleWidget::tr(
     "Profile replaced by the next computation (a new profile if None)."));
+  // the profile removed from the scene: a new profile next time (the combo
+  // box would select the next node in its list, e.g. the dataset)
+  QObject::connect(this->ProfileVolumeNodeSelector, &qMRMLNodeComboBox::nodeAboutToBeRemoved, this->ProfileVolumeNodeSelector,
+                   [selector = this->ProfileVolumeNodeSelector](vtkMRMLNode* node)
+    {
+    if (node && node == selector->currentNode())
+      {
+      selector->setCurrentNode(nullptr);
+      }
+    });
   addRow(qSlicerAstroProfilesModuleWidget::tr("Output"), this->ProfileVolumeNodeSelector);
   this->ParametersNodeComboBox = new qMRMLNodeComboBox(advancedParent);
   this->ParametersNodeComboBox->setObjectName("ParametersNodeComboBox");
@@ -1165,6 +1175,32 @@ void qSlicerAstroProfilesModuleWidget::onInputVolumeChanged(vtkMRMLNode *mrmlNod
     {
     d->selectionNode->SetActiveVolumeID(mrmlNode->GetID());
     d->parametersNode->SetInputVolumeNodeID(mrmlNode->GetID());
+    // the results: the last profile of these data (e.g. of the dataset or of
+    // its smoothed copy), none if they have no profile
+    const char* profileID = d->parametersNode->GetProfileVolumeNodeID();
+    vtkMRMLNode* profile = profileID && this->mrmlScene() ? this->mrmlScene()->GetNodeByID(profileID) : nullptr;
+    if (!vtkSlicerAstroVolumeLogic::IsProductOf(profile, mrmlNode, "_Profile_"))
+      {
+      // the last one made (the scene keeps the order; a profile renamed
+      // stays a profile of its data)
+      vtkMRMLNode* latest = nullptr;
+      std::vector<vtkMRMLNode*> volumes;
+      if (this->mrmlScene())
+        {
+        this->mrmlScene()->GetNodesByClass("vtkMRMLAstroVolumeNode", volumes);
+        }
+      for (vtkMRMLNode* volume : volumes)
+        {
+        const char* datamodel = volume->GetAttribute("SlicerAstro.DATAMODEL");
+        if (datamodel && !strcmp(datamodel, "PROFILE") &&
+            vtkSlicerAstroVolumeLogic::IsProductOf(volume, mrmlNode, "_Profile_"))
+          {
+          latest = volume;
+          }
+        }
+      d->parametersNode->SetProfileVolumeNodeID(latest ? latest->GetID() : nullptr);
+      d->updateResults();
+      }
 
     // only the current input data are observed
     this->qvtkReconnect(d->observedInputVolume, mrmlNode, vtkCommand::ModifiedEvent,
@@ -1509,11 +1545,13 @@ void qSlicerAstroProfilesModuleWidget::onCalculate()
   d->parametersNode->SetStatus(1);
   const int serial = d->parametersNode->GetOutputSerial();
 
-  // the previous profile is replaced (never the input)
+  // the previous profile of the same data is replaced (never the input; the
+  // profiles of other data, e.g. of the dataset and of its smoothed copy,
+  // are kept)
   vtkMRMLNode* previousProfile = d->parametersNode->GetProfileVolumeNodeID() ?
     scene->GetNodeByID(d->parametersNode->GetProfileVolumeNodeID()) : nullptr;
   if (previousProfile && previousProfile != inputVolume &&
-      std::string(previousProfile->GetName() ? previousProfile->GetName() : "").find("_Profile_") != std::string::npos)
+      vtkSlicerAstroVolumeLogic::IsProductOf(previousProfile, inputVolume, "_Profile_"))
     {
     d->removeProfile(previousProfile);
     }
@@ -1719,6 +1757,8 @@ void qSlicerAstroProfilesModuleWidget::finishCalculation(bool success, vtkMRMLAs
     d->plotChartNodeProfile->SetYAxisTitle(jansky ? "Flux per channel (Jy)" :
       (std::string("Sum per channel (") + unit.toStdString() + ")").c_str());
     d->plotChartNodeProfile->AddAndObservePlotSeriesNodeID(plotSeriesNode->GetID());
+    // each profile of the chart in its colour
+    vtkSlicerAstroVolumeLogic::SetFreeProfileColor(d->plotChartNodeProfile, plotSeriesNode);
     }
 
   d->parametersNode->SetStatus(0);

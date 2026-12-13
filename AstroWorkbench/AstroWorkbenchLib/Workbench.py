@@ -20,7 +20,7 @@ from . import About
 from . import Contours
 from . import Sections
 from .Inspector import Inspector
-from .Views import ViewDecorator, ViewVisibility
+from .Views import ViewDecorator, ViewVisibility, fitThreeDView
 from . import Scenes
 
 ERROR_LOG_TOOLTIP = "Error log: messages, warnings and errors (Ctrl+0)"
@@ -179,7 +179,7 @@ class HeaderBar(qt.QFrame):
                         "up-down the brightness (level) of the 2D colour function;<br>"
                         "&bull; <b>3D view</b>: left-right moves the 3D colour function along the data values, "
                         "up-down makes it more or less opaque.<br>"
-                        "Inspect (Display and its 3D rendering) shows the new values. The pointer button returns to navigation. "
+                        "2D Display and 3D Display show the new values. The pointer button returns to navigation. "
                         "All the shortcuts: About (F1).", checkable=True)
         self.colorFunctionButton.setObjectName("WorkbenchToolColorFunction")
         self.pointsButton = iconButton("point", "Points: sky positions and velocities (e.g. sources); click to "
@@ -514,8 +514,21 @@ class DatasetDrawer(qt.QFrame):
             card.hide()
             card.deleteLater()
         self.cards = []
+        self.cardProducts = []
         activeID = self.workbench.activeVolumeID()
         datasets = Astro.rootDatasets(slicer.mrmlScene)
+        # the products shown or hidden with the arrow of a card (by default:
+        # those of the active card); the datasets removed forgotten
+        if not hasattr(self, "productsExpanded"):
+            self.productsExpanded = {}
+        ids = {volume.GetID() for volume in datasets}
+        self.productsExpanded = {key: value for key, value in self.productsExpanded.items() if key in ids}
+        # a dataset made active, or no longer active: its default again
+        lastActiveID = getattr(self, "lastActiveID", None)
+        if activeID != lastActiveID:
+            self.productsExpanded.pop(activeID, None)
+            self.productsExpanded.pop(lastActiveID, None)
+        self.lastActiveID = activeID
         self.emptyLabel.visible = not datasets
         for volume in datasets:
             card = slicer.qSlicerAstroDatasetCard()
@@ -523,16 +536,32 @@ class DatasetDrawer(qt.QFrame):
             card.setVolume(volume)
             card.kind = Astro.kindOf(volume)
             card.chips = Astro.chips(volume)
-            for productID, name, detail, icon, node in Astro.productsOf(volume, slicer.mrmlScene):
-                card.addProduct(productID, name, detail, icon)
+            # the products, products of products (e.g. the moment maps of a
+            # smoothed cube) indented under theirs, and the profiles
+            productIDs = []
+            for (productID, name, detail, icon, node), depth, parent in Astro.productTree(volume, slicer.mrmlScene):
+                # the name of the parent the product is named after (e.g. the
+                # one it was made with, if renamed since)
+                parentName = next((other for other in Astro.namesOf(parent) if name.startswith(other + "_")),
+                                  parent.GetName() or "")
+                card.addProduct(productID, name, detail, icon, parentName, depth)
+                productIDs.append(productID)
+            self.cardProducts.append((card, productIDs))
             card.setActive(volume.GetID() == activeID)
+            if volume.GetID() in self.productsExpanded:
+                card.setProductsExpanded(self.productsExpanded[volume.GetID()])
+            card.connect("productsToggled(bool)",
+                         lambda expanded, v=volume: self.productsExpanded.__setitem__(v.GetID(), expanded))
             self.addContourChips(card, volume)
             card.connect("clicked()", lambda v=volume: self.workbench.onDatasetClicked(v))
             card.connect("productClicked(QString)", self.workbench.showProduct)
+            card.connect("productRenameRequested(QString,QString)", self.workbench.renameProduct)
+            card.connect("productDeleteRequested(QString)", self.workbench.deleteProduct)
             card.connect("deleteRequested()", lambda v=volume: self.deleteDataset(v))
             self.cardsLayout.insertWidget(len(self.cards), card)
             self.cards.append(card)
         self.applyFilter()
+        self.workbench.updateShownProducts()
 
     def deleteDataset(self, volume, ask=True, withProducts=None):
         """Remove a dataset from the scene; its products (moment maps, masks,
@@ -548,7 +577,7 @@ class DatasetDrawer(qt.QFrame):
             box.setText(f"Delete {volume.GetName()} from the scene?")
             allButton = None
             if products:
-                listed = len(Astro.productsOf(volume, slicer.mrmlScene))
+                listed = len(Astro.productTree(volume, slicer.mrmlScene))
                 box.setInformativeText(f"It has {listed} product{'s' if listed != 1 else ''} "
                                        "(and their masks, contours and catalogue points).")
                 allButton = box.addButton("Dataset and products", qt.QMessageBox.DestructiveRole)
@@ -661,10 +690,29 @@ class ScrubberBar(qt.QFrame):
         self.sliceObserver = sliceNode.AddObserver(vtk.vtkCommand.ModifiedEvent,
                                                    lambda caller, event: self.onSliceModified()) if sliceNode else None
 
+    def shownCube(self):
+        """The cube shown by the slice view of the scrubber, on the voxels of
+        its cube (the cube or a smoothed, blanked... copy), or None (e.g. a
+        moment map dropped on the view)."""
+        layoutManager = slicer.app.layoutManager()
+        widget = layoutManager.sliceWidget(self.sliceNode.GetLayoutName()) \
+            if layoutManager is not None and self.sliceNode is not None else None
+        if widget is None or self.volume is None:
+            return None
+        backgroundID = widget.mrmlSliceCompositeNode().GetBackgroundVolumeID()
+        background = slicer.mrmlScene.GetNodeByID(backgroundID) if backgroundID else None
+        if background is None or Astro.dimensions(background) < 3 or not Astro.sameGrid(background, self.volume):
+            return None
+        return background
+
     def onSliceModified(self):
         if self.updating or self.volume is None or self.sliceNode is None or self.scrubber.count() == 0:
             return
         if self.sliceNode.GetOrientation() != "XY":
+            return
+        # the view shows a map now: the channel is kept (no jump to the
+        # plane of the map)
+        if self.shownCube() is None:
             return
         self.updating = True
         try:
@@ -679,9 +727,12 @@ class ScrubberBar(qt.QFrame):
             return
         self.updating = True
         try:
-            if self.sliceNode.GetOrientation() != "XY":
-                self.sliceNode.SetOrientation("XY")
-            Astro.setSliceToChannel(self.volume, self.sliceNode, index)
+            # the view of the scrubber shows a map: the other channel maps
+            # follow
+            if self.shownCube() is not None:
+                if self.sliceNode.GetOrientation() != "XY":
+                    self.sliceNode.SetOrientation("XY")
+                Astro.setSliceToChannel(self.volume, self.sliceNode, index)
             self.syncChannel(index)
         finally:
             self.updating = False
@@ -711,7 +762,9 @@ class ScrubberBar(qt.QFrame):
 
 
 class StatusBar(qt.QFrame):
-    """WCS readout under the cursor: RA, Dec, velocity, value, beam."""
+    """Readout under the cursor: the data of the view (the dataset or a
+    product shown in its place), RA, Dec, velocity, value, the segment of a
+    mask shown there, beam."""
 
     def __init__(self, workbench, parent=None):
         qt.QFrame.__init__(self, parent)
@@ -723,7 +776,7 @@ class StatusBar(qt.QFrame):
         layout.setContentsMargins(14, 0, 14, 0)
         layout.setSpacing(22)
         self.labels = {}
-        for name in ("ra", "dec", "velocity", "value", "beam"):
+        for name in ("volume", "ra", "dec", "velocity", "value", "mask", "beam"):
             label = qt.QLabel()
             label.setProperty("astroRole", "monoLabel")
             label.setObjectName(f"Status_{name}")
@@ -757,7 +810,7 @@ class StatusBar(qt.QFrame):
 
     def clear(self):
         volume = self.workbench.activeVolume()
-        for name in ("ra", "dec", "velocity", "value"):
+        for name in ("volume", "ra", "dec", "velocity", "value", "mask"):
             self.labels[name].text = ""
         self.labels["ra"].text = self.subtle("Move the cursor over the data")
         beam = Astro.chips(volume)[0] if volume is not None and Astro.chips(volume) and \
@@ -770,12 +823,21 @@ class StatusBar(qt.QFrame):
         ras = [0.0, 0.0, 0.0]
         if not self.crosshair.GetCursorPositionRAS(ras):
             return
-        volume = self.workbench.activeVolume()
+        # the data of the slice view under the cursor (e.g. a blanked copy
+        # shown in place of the dataset); the active dataset otherwise
+        xyz = [0.0, 0.0, 0.0]
+        sliceNode = self.crosshair.GetCursorPositionXYZ(xyz)
+        volume = self.shownVolume(sliceNode) if sliceNode is not None else None
+        if volume is None:
+            volume = self.workbench.selectedVolume()
         result = Astro.readout(volume, ras)
         if result is None:
             self.clear()
             return
         data = theme().color("data").name()
+        self.labels["volume"].text = volume.GetName()
+        segment = self.maskSegmentAt(ras, sliceNode)
+        self.labels["mask"].text = f"{self.subtle('mask')} {segment}" if segment else ""
         self.labels["ra"].text = f"{self.subtle(result['longitudeName'])} {result['ra']}"
         self.labels["dec"].text = f"{self.subtle(result['latitudeName'])} {result['dec']}"
         # the symbol of the spectral axis shown: v, \u03BD (frequency), \u03BB (wavelength)
@@ -783,6 +845,47 @@ class StatusBar(qt.QFrame):
         self.labels["velocity"].text = f"{self.subtle(symbol)} {result['velocity']}" if result["velocity"] else ""
         unit = Astro.displayUnit(result["unit"])
         self.labels["value"].text = f"<span style='color:{data}'>{result['value']:.4g} {unit}</span>"
+
+    @staticmethod
+    def shownVolume(sliceNode):
+        """The data of a slice view: its foreground if shown over the
+        background, else its background."""
+        layoutManager = slicer.app.layoutManager()
+        widget = layoutManager.sliceWidget(sliceNode.GetLayoutName()) if layoutManager is not None else None
+        if widget is None:
+            return None
+        composite = widget.mrmlSliceCompositeNode()
+        volumeIDs = [composite.GetBackgroundVolumeID()]
+        if composite.GetForegroundOpacity() > 0.5:
+            volumeIDs.insert(0, composite.GetForegroundVolumeID())
+        for volumeID in volumeIDs:
+            volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
+            if Astro.isAstroVolume(volume):
+                return volume
+        return None
+
+    @staticmethod
+    def maskSegmentAt(ras, sliceNode):
+        """The masks shown (in the view under the cursor) with a segment at
+        a position: "<segment> (<mask>)", or ""."""
+        logic = slicer.vtkSlicerAstroVolumeLogic
+        found = []
+        for segmentation in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
+            if not logic.IsMaskSegmentation(segmentation):
+                continue
+            displayNode = segmentation.GetDisplayNode()
+            if displayNode is None or not displayNode.GetVisibility():
+                continue
+            if sliceNode is not None and not displayNode.IsDisplayableInView(sliceNode.GetID()):
+                continue
+            hit = Astro.segmentAt(segmentation, ras)
+            if hit is None or not displayNode.GetSegmentVisibility(hit[0]):
+                continue
+            segmentID, segment = hit
+            name = segment.GetName() or segmentID
+            label = name if name == segmentID else f"{name} \u00B7 ID {segmentID}"
+            found.append(f"{label} ({segmentation.GetName()})")
+        return ", ".join(found)
 
     def cleanup(self):
         if self.crosshair is not None and self.observer is not None:
@@ -803,13 +906,18 @@ class Workbench:
         self.refreshTimer.setSingleShot(True)
         self.refreshTimer.setInterval(200)
         self.refreshTimer.connect("timeout()", self.refresh)
+        self.shownObservers = {}
+        self.shownTimer = qt.QTimer()
+        self.shownTimer.setSingleShot(True)
+        self.shownTimer.setInterval(100)
+        self.shownTimer.connect("timeout()", self.updateShownProducts)
         self.inspector = None
         self.scrubberBar = None
         self.shortcuts = []
         self.errorLogAlert = None
         self.views = ViewDecorator(self)
         self.visibility = ViewVisibility()
-        self.visibility.onUpdated = self.refresh3DViewBars
+        self.visibility.onUpdated = self.onViewsUpdated
         self.colorFunctionDrag = ColorFunctionDrag(self)
         self.activeViewKey = "Red"
         self.home = None
@@ -821,13 +929,203 @@ class Workbench:
 
     # ------------------------------------------------------------------
     def activeVolumeID(self):
-        selection = slicer.app.applicationLogic().GetSelectionNode()
-        return selection.GetActiveVolumeID() if selection else None
+        volume = self.activeVolume()
+        return volume.GetID() if volume is not None else None
 
     def activeVolume(self):
-        volumeID = self.activeVolumeID()
+        """The active dataset: the active volume of Slicer, or the dataset it
+        is a product of (the panels make their input the active volume, e.g.
+        a smoothed cube whose moment maps are computed)."""
+        selection = slicer.app.applicationLogic().GetSelectionNode()
+        volumeID = selection.GetActiveVolumeID() if selection else None
+        volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
+        return Astro.sourceOf(volume) if Astro.isAstroVolume(volume) else None
+
+    def selectedVolume(self):
+        """The active volume of Slicer (the dataset or one of its products)."""
+        selection = slicer.app.applicationLogic().GetSelectionNode()
+        volumeID = selection.GetActiveVolumeID() if selection else None
         volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
         return volume if Astro.isAstroVolume(volume) else None
+
+    def onViewsUpdated(self):
+        """Data shown or hidden in the views (by the cards, a drop, the
+        panels or the logic)."""
+        # a product shown in place of the dataset and then replaced in each
+        # view (e.g. the dataset dragged back onto them): no more shown (its
+        # Show button and its card follow)
+        slicer.modules.astrovolume.logic().ReleaseProductsNotInViews()
+        self.refresh3DViewBars()
+        self.syncScrubber()
+        self.updateShownProducts()
+
+    def shownViews(self):
+        """Where the data are shown in the views of the layout: {node ID: set
+        of view keys ("Red", "3D0", "Plot0"...)}. Volumes in slice views or
+        rendered in 3D views, masks shown, profiles in the plot, catalogues
+        with their points shown."""
+        shown = {}
+        layoutManager = slicer.app.layoutManager()
+        if layoutManager is None:
+            return shown
+        sliceViews, threeDViews = {}, {}
+        for name in layoutManager.sliceViewNames():
+            widget = layoutManager.sliceWidget(name)
+            sliceNode = widget.mrmlSliceNode() if widget is not None else None
+            if sliceNode is None or not sliceNode.IsMappedInLayout():
+                continue
+            sliceViews[sliceNode.GetID()] = name
+            composite = widget.mrmlSliceCompositeNode()
+            for volumeID in (composite.GetBackgroundVolumeID(), composite.GetForegroundVolumeID()):
+                if volumeID:
+                    shown.setdefault(volumeID, set()).add(name)
+        for index in range(layoutManager.threeDViewCount):
+            widget = layoutManager.threeDWidget(index)
+            viewNode = widget.mrmlViewNode() if widget is not None else None
+            if viewNode is not None and viewNode.IsMappedInLayout():
+                threeDViews[viewNode.GetID()] = f"3D{index}"
+
+        def addDisplayed(nodeID, displayNode, slices=True, threeD=True):
+            if displayNode is None or not displayNode.GetVisibility():
+                return
+            views = (list(sliceViews.items()) if slices else []) + (list(threeDViews.items()) if threeD else [])
+            for viewID, key in views:
+                if displayNode.IsDisplayableInView(viewID):
+                    shown.setdefault(nodeID, set()).add(key)
+
+        for displayNode in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode"):
+            volume = displayNode.GetDisplayableNode()
+            if volume is not None:
+                addDisplayed(volume.GetID(), displayNode, slices=False)
+        for segmentation in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
+            displayNode = segmentation.GetDisplayNode()
+            if displayNode is not None and self.isMaskShown(segmentation):
+                addDisplayed(segmentation.GetID(), displayNode, displayNode.GetVisibility2D(),
+                             displayNode.GetVisibility3D())
+        for index in range(layoutManager.plotViewCount):
+            widget = layoutManager.plotWidget(index)
+            viewNode = widget.mrmlPlotViewNode() if widget is not None else None
+            chartID = viewNode.GetPlotChartNodeID() if viewNode is not None and viewNode.IsMappedInLayout() else None
+            chart = slicer.mrmlScene.GetNodeByID(chartID) if chartID else None
+            if chart is None:
+                continue
+            for volume in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
+                if Astro.attribute(volume, "DATAMODEL", "") == "PROFILE" and \
+                        any(chart.HasPlotSeriesNodeID(series.GetID()) for series in Astro.profileSeries(volume)):
+                    shown.setdefault(volume.GetID(), set()).add(f"Plot{index}")
+        for table in slicer.util.getNodesByClass("vtkMRMLTableNode"):
+            points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+            displayNode = points.GetDisplayNode() if points is not None else None
+            if displayNode is not None:
+                # the catalogue (its row on the card) where its points are
+                addDisplayed(table.GetID(), displayNode, displayNode.GetVisibility2D(),
+                             displayNode.GetVisibility3D())
+        return shown
+
+    def shownNodeIDs(self):
+        """IDs of the data shown in the views of the layout (shownViews)."""
+        return set(self.shownViews())
+
+    # where a dataset or a product is shown (the dot of its row on the card)
+    SHOWN_NOWHERE, SHOWN_IN_A_VIEW, SHOWN_IN_ACTIVE_VIEW = 0, 1, 2
+
+    def shownState(self, nodeID, shown=None):
+        """SHOWN_IN_ACTIVE_VIEW, SHOWN_IN_A_VIEW or SHOWN_NOWHERE."""
+        keys = (self.shownViews() if shown is None else shown).get(nodeID)
+        if not keys:
+            return self.SHOWN_NOWHERE
+        return self.SHOWN_IN_ACTIVE_VIEW if self.activeViewKey in keys else self.SHOWN_IN_A_VIEW
+
+    def updateShownProducts(self):
+        """The datasets and products shown in a view marked on the dataset
+        cards: amber dot in the active view, green dot in another view."""
+        if getattr(self, "drawer", None) is None:
+            return
+        self.observeShown()
+        shown = self.shownViews()
+        for card, productIDs in getattr(self.drawer, "cardProducts", []):
+            try:
+                card.setShown(self.shownState(card.volumeID(), shown))
+                for productID in productIDs:
+                    card.setProductShown(productID, self.shownState(productID, shown))
+            except ValueError:
+                # a card deleted meanwhile
+                pass
+
+    SHOWN_OBSERVED_CLASSES = ("vtkMRMLSegmentationDisplayNode", "vtkMRMLMarkupsDisplayNode",
+                              "vtkMRMLVolumeRenderingDisplayNode", "vtkMRMLPlotChartNode",
+                              "vtkMRMLPlotViewNode")
+
+    def observeShown(self):
+        """The display nodes, charts and plot views whose changes show or
+        hide data (e.g. a mask hidden, the points of a catalogue shown): the
+        dots of the cards follow."""
+        if not self.active:
+            return
+        nodes = {}
+        for className in self.SHOWN_OBSERVED_CLASSES:
+            for node in slicer.util.getNodesByClass(className):
+                nodes[node.GetID()] = node
+        for nodeID in list(self.shownObservers):
+            node, tag = self.shownObservers[nodeID]
+            if nodes.get(nodeID) is not node:
+                node.RemoveObserver(tag)
+                del self.shownObservers[nodeID]
+        for nodeID, node in nodes.items():
+            if nodeID not in self.shownObservers:
+                self.shownObservers[nodeID] = (node, node.AddObserver(
+                    vtk.vtkCommand.ModifiedEvent, lambda caller, event: self.shownTimer.start()))
+
+    def unobserveShown(self):
+        self.shownTimer.stop()
+        for node, tag in self.shownObservers.values():
+            node.RemoveObserver(tag)
+        self.shownObservers = {}
+
+    def viewCube(self, key):
+        """The cube shown by a slice view as channel map (XY): (volume,
+        slice node), or (None, None)."""
+        if not key or key.startswith("3D") or key.startswith("Plot"):
+            return None, None
+        layoutManager = slicer.app.layoutManager()
+        widget = layoutManager.sliceWidget(key) if layoutManager is not None else None
+        if widget is None:
+            return None, None
+        sliceNode = widget.mrmlSliceNode()
+        volumeID = widget.mrmlSliceCompositeNode().GetBackgroundVolumeID()
+        volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
+        if Astro.isAstroVolume(volume) and Astro.dimensions(volume) >= 3 and sliceNode.GetOrientation() == "XY":
+            return volume, sliceNode
+        return None, None
+
+    def syncScrubber(self):
+        """The scrubber on the cube shown in the active view (the dataset or
+        a product shown in its place, e.g. a smoothed or blanked copy). The
+        active view shows no channel map (a map, the 3D view, a plot): the
+        scrubber keeps its cube while it is of the active dataset, or takes
+        a channel map of the dataset (or of a product)."""
+        if self.scrubberBar is None:
+            return
+        volume, sliceNode = self.viewCube(self.activeViewKey)
+        dataset = self.activeVolume()
+        if volume is None:
+            # the channel maps of the dataset (or of its products): the view
+            # of the scrubber first
+            maps = []
+            for key in slicer.app.layoutManager().sliceViewNames():
+                cube, node = self.viewCube(key)
+                if cube is not None and dataset is not None and Astro.sourceOf(cube) is dataset:
+                    maps.insert(0 if node is self.scrubberBar.sliceNode else len(maps), (cube, node))
+            current = self.scrubberBar.volume
+            if maps:
+                volume, sliceNode = maps[0]
+            elif current is not None and current.GetScene() is not None and dataset is not None and \
+                    Astro.sourceOf(current) is dataset and self.scrubberBar.sliceNode is not None:
+                # none: the scrubber keeps its cube and its channel
+                volume, sliceNode = current, self.scrubberBar.sliceNode
+            else:
+                volume, sliceNode = dataset, None
+        self.scrubberBar.setVolume(volume, sliceNode)
 
     def refresh3DViewBars(self):
         """The eye and the data named in the bars of the 3D views (a
@@ -839,18 +1137,45 @@ class Workbench:
     def onDatasetClicked(self, volume):
         """A dataset card clicked: another dataset opens in the views; the
         active one gets its views back (its products shown in its place go
-        away, the zoom, channel and cameras are kept)."""
+        away). The views are fitted to the data (the channel is kept)."""
         self.setHomeVisible(False)
         if volume is self.activeVolume():
             # the dataset back in every view: products shown in its place and
-            # data dropped on single views are replaced (zoom, channel and
-            # cameras kept for the views on its grid)
+            # data dropped on single views are replaced
             slicer.modules.astrovolume.logic().HideProductsInViews(volume)
             self.visibility.extra = {}
+            self.visibility.only = {}
             self.arrangeViews()
-            self.views.refresh()
+        else:
+            self.activate(volume)
+        self.fitAllViews()
+        self.views.refresh()
+
+    def fitAllViews(self):
+        """The slice views of the layout fitted to their data (each keeps its
+        orientation and channel) and the cameras of the 3D views fitted to
+        the data they show."""
+        layoutManager = slicer.app.layoutManager()
+        if layoutManager is None:
             return
-        self.activate(volume)
+        for name in layoutManager.sliceViewNames():
+            widget = layoutManager.sliceWidget(name)
+            sliceNode = widget.mrmlSliceNode() if widget is not None else None
+            if sliceNode is None or not sliceNode.IsMappedInLayout():
+                continue
+            sliceLogic = widget.sliceLogic()
+            if sliceLogic is None or not widget.mrmlSliceCompositeNode().GetBackgroundVolumeID():
+                continue
+            offset = sliceLogic.GetSliceOffset()
+            sliceLogic.FitSliceToAll()
+            sliceLogic.SetSliceOffset(offset)
+        for index in range(layoutManager.threeDViewCount):
+            widget = layoutManager.threeDWidget(index)
+            viewNode = widget.mrmlViewNode() if widget is not None else None
+            if viewNode is None or not viewNode.IsMappedInLayout() or \
+                    self.visibility.renderedVolume(viewNode.GetID()) is None:
+                continue
+            fitThreeDView(widget)
 
     def activate(self, volume):
         """Opens a dataset: active volume, in the views (channel map, moment
@@ -858,8 +1183,31 @@ class Workbench:
         selection = slicer.app.applicationLogic().GetSelectionNode()
         selection.SetActiveVolumeID(volume.GetID())
         slicer.app.applicationLogic().PropagateVolumeSelection(0)
+        self.setShownDataset(volume)
         self.refresh()
         self.arrangeViews()
+        self.fitViewsLater()
+
+    def setShownDataset(self, volume):
+        """The dataset arranged in the views, by a weak reference (a node
+        ID is not enough: a dataset deleted and loaded again can get the same
+        ID, and its views would not be arranged)."""
+        self.shownDataset = vtk.vtkWeakReference()
+        if volume is not None:
+            self.shownDataset.Set(volume)
+
+    def isShownDataset(self, volume):
+        reference = getattr(self, "shownDataset", None)
+        return reference is not None and volume is not None and reference.Get() is volume
+
+    def fitViewsLater(self):
+        """The views fitted to the data once they have their size (the first
+        data opened: the views replace the Home page, their sizes change
+        after the fit of arrangeViews)."""
+        def fit():
+            if self.active and not self.page:
+                self.fitAllViews()
+        qt.QTimer.singleShot(250, fit)
 
     # ------------------------------------------------------------------
     def viewNodeID(self, key):
@@ -878,14 +1226,8 @@ class Workbench:
         it shows a cube."""
         self.activeViewKey = key
         self.views.setActive(key)
-        if key.startswith("3D") or key.startswith("Plot") or self.scrubberBar is None:
-            return
-        sliceNode = slicer.mrmlScene.GetNodeByID(self.viewNodeID(key))
-        composite = slicer.app.layoutManager().sliceWidget(key).mrmlSliceCompositeNode()
-        volumeID = composite.GetBackgroundVolumeID()
-        volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
-        if Astro.isAstroVolume(volume) and Astro.dimensions(volume) >= 3 and sliceNode.GetOrientation() == "XY":
-            self.scrubberBar.setVolume(volume, sliceNode)
+        self.syncScrubber()
+        self.updateShownProducts()
 
     def dropNode(self, key, nodeID):
         """Data dragged from the Datasets drawer onto a view: shown in that
@@ -902,9 +1244,32 @@ class Workbench:
             self.setActiveView(key)
             return
         if node.IsA("vtkMRMLSegmentationNode"):
-            self.visibility.addToView(node, viewNodeID)
+            # a mask: also in that view, over its cube (or its smoothed copy);
+            # hidden: in that view only; shown in all the views: as it is
+            if not self.visibility.isAllowedIn(node, viewNodeID):
+                reference = node.GetNodeReference(
+                    slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole())
+                cube = reference.GetName() if reference is not None else "its data"
+                self.statusBar.showMessage(f"{node.GetName()}: drop it on a view showing {cube} "
+                                           "(or a copy on its grid, e.g. smoothed).")
+                return
+            shown = self.isMaskShown(node)
+            if not shown or node.GetID() in self.visibility.only:
+                self.visibility.showOnlyIn(node, viewNodeID, add=shown)
+                # dragged onto every view it can be shown in: in all of them
+                # (a click hides it then)
+                mapped = {self.viewNodeID(key) for key in self.mappedViewKeys()}
+                if self.visibility.only.get(node.GetID(), set()) >= self.visibility.allowedViews(node) & mapped:
+                    self.visibility.showEverywhere(node)
             self.setMaskShown(node, True)
+            self.visibility.update()
             self.setActiveView(key)
+            return
+        if node.IsA("vtkMRMLTableNode"):
+            # a catalogue: its points also in that view (hidden: in that view
+            # only; shown in all the views: as they are)
+            if self.addCatalogueToView(node, viewNodeID):
+                self.setActiveView(key)
             return
         if not Astro.isAstroVolume(node):
             return
@@ -921,12 +1286,11 @@ class Workbench:
             composite = slicer.app.layoutManager().sliceWidget(key).mrmlSliceCompositeNode()
             orientation = sliceNode.GetOrientation() if Astro.dimensions(node) >= 3 else "XY"
             self.showInSliceView(sliceNode, composite, node, orientation)
-        # dropped data of another dataset: that dataset becomes the active
-        # one (a product keeps its source active: the scrubber, Inspect and
-        # the other views stay with the source)
-        source = Astro.sourceOf(node)
-        if self.activeVolume() is None or (Astro.dimensions(source) >= 3 and source is not self.activeVolume()):
-            slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(source.GetID())
+        # data of another dataset (an image or a cube): shown in that view
+        # only, the active dataset stays (the scrubber follows the cube of
+        # the active view); the first data dropped become the active ones
+        if self.activeVolume() is None:
+            slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(Astro.sourceOf(node).GetID())
         self.visibility.update()
         self.setActiveView(key)
 
@@ -1051,29 +1415,179 @@ class Workbench:
         if node is None:
             return
         if node.IsA("vtkMRMLSegmentationNode"):
-            # shown (also when its segments were hidden, e.g. the eye of the
-            # Mask tab), or hidden if it is shown
-            self.setMaskShown(node, not self.isMaskShown(node))
+            # shown in every view of its cube (also when its segments were
+            # hidden, e.g. the eye of the Mask tab, or when it was dragged
+            # onto one view), or hidden if it is shown there
+            onlyInOneView = node.GetID() in self.visibility.only
+            self.visibility.showEverywhere(node)
+            self.setMaskShown(node, onlyInOneView or not self.isMaskShown(node))
             return
         if node.IsA("vtkMRMLTableNode"):
-            # a catalogue: its sources in the Sources tab
-            volume = Astro.catalogueVolume(node)
-            if volume is not None and volume is not self.activeVolume():
-                self.activate(volume)
-            self.inspector.sourcesWidget.setVolumeNode(self.activeVolume())
-            self.inspector.showSources(node)
+            # a catalogue: its points shown in all the views (or hidden)
+            self.toggleCatalogue(node)
+            return
+        if not Astro.isAstroVolume(node):
+            return
+        if Astro.attribute(node, "DATAMODEL", "") == "PROFILE":
+            self.toggleProfile(node)
             return
         # data: in place of the dataset in its views, or back (the same as
         # the Show buttons of the panels; vtkSlicerAstroVolumeLogic)
-        if not Astro.isAstroVolume(node):
-            return
         dataset = self.activeVolume()
+        logic = slicer.modules.astrovolume.logic()
+        if dataset is not None and not logic.IsProductShownInViews(node):
+            # dragged onto the views until the dataset is in none of them:
+            # the dataset back (as a click on its card)
+            shown = self.shownViews()
+            if shown.get(node.GetID()) and not shown.get(dataset.GetID()):
+                self.onDatasetClicked(dataset)
+                return
         source = Astro.sourceOf(node)
         if dataset is None or (source is not dataset and source is not node):
             dataset = source
-        slicer.modules.astrovolume.logic().ToggleProductInViews(node, dataset)
+        logic.ToggleProductInViews(node, dataset)
         self.visibility.update()
         self.views.refresh()
+
+    def toggleCatalogue(self, table):
+        """The points of a catalogue (SoFiA, celestial catalogues) in all the
+        views, with their names, or hidden if they are shown. Shown only in
+        one view (dragged onto it): in all the views. The points stay locked
+        (Move of the Sources tab moves them)."""
+        points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+        displayNode = points.GetDisplayNode() if points is not None else None
+        if displayNode is None:
+            return False
+        onlyInOneView = displayNode.GetNumberOfViewNodeIDs() > 0
+        show = onlyInOneView or not self.shownViews().get(table.GetID())
+        self.showCatalogueIn(table, None if show else [])
+        return True
+
+    def addCatalogueToView(self, table, viewNodeID):
+        """The points of a catalogue also in a view (a catalogue dragged onto
+        it). Returns False if it has no points."""
+        points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+        displayNode = points.GetDisplayNode() if points is not None else None
+        if displayNode is None:
+            return False
+        everywhere = displayNode.GetVisibility() and displayNode.GetNumberOfViewNodeIDs() == 0 and \
+            displayNode.GetVisibility2D() and displayNode.GetVisibility3D()
+        if everywhere:
+            return True
+        keys = set(self.shownViews().get(table.GetID(), set()))
+        viewNodeIDs = {self.viewNodeID(key) for key in keys} | {viewNodeID}
+        viewNodeIDs.discard(None)
+        # dragged onto every view: in all the views (a click hides them then)
+        if {self.viewNodeID(key) for key in self.mappedViewKeys()} <= viewNodeIDs:
+            return self.showCatalogueIn(table, None)
+        return self.showCatalogueIn(table, sorted(viewNodeIDs))
+
+    def mappedViewKeys(self):
+        """The keys of the slice and 3D views of the layout ("Red", "3D0")."""
+        layoutManager = slicer.app.layoutManager()
+        keys = set()
+        if layoutManager is None:
+            return keys
+        for name in layoutManager.sliceViewNames():
+            widget = layoutManager.sliceWidget(name)
+            sliceNode = widget.mrmlSliceNode() if widget is not None else None
+            if sliceNode is not None and sliceNode.IsMappedInLayout():
+                keys.add(name)
+        for index in range(layoutManager.threeDViewCount):
+            widget = layoutManager.threeDWidget(index)
+            viewNode = widget.mrmlViewNode() if widget is not None else None
+            if viewNode is not None and viewNode.IsMappedInLayout():
+                keys.add(f"3D{index}")
+        return keys
+
+    def showCatalogueIn(self, table, viewNodeIDs=None):
+        """The points of a catalogue in the views (viewNodeIDs None: all of
+        them; empty: none), with their names; locked (Move off)."""
+        points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+        displayNode = points.GetDisplayNode() if points is not None else None
+        if displayNode is None:
+            return False
+        slices = viewNodeIDs is None or any(
+            isinstance(slicer.mrmlScene.GetNodeByID(viewID), slicer.vtkMRMLSliceNode) for viewID in viewNodeIDs)
+        threeD = viewNodeIDs is None or any(
+            isinstance(slicer.mrmlScene.GetNodeByID(viewID), slicer.vtkMRMLViewNode) for viewID in viewNodeIDs)
+        wasModifying = displayNode.StartModify()
+        displayNode.RemoveAllViewNodeIDs()
+        for viewID in viewNodeIDs or []:
+            displayNode.AddViewNodeID(viewID)
+        displayNode.SetVisibility(True)
+        displayNode.SetVisibility2D(slices)
+        displayNode.SetVisibility3D(threeD)
+        displayNode.SliceProjectionOff()
+        if slices or threeD:
+            displayNode.SetPointLabelsVisibility(True)
+        displayNode.EndModify(wasModifying)
+        slicer.vtkSlicerAstroVolumeLogic.SetSourcePointsLocked(table, True)
+        self.views.refresh()
+        self.updateShownProducts()
+        return True
+
+    def toggleProfile(self, profile):
+        """A profile (Profiles panel) in the plot of the views, or out of it
+        if it is shown: its series added to or removed from the chart of the
+        profiles. Shown: the views with the plot."""
+        series = Astro.profileSeries(profile)
+        chart = slicer.util.getFirstNodeByClassByName("vtkMRMLPlotChartNode", Astro.PROFILE_CHART_NAME)
+        if self.shownViews().get(profile.GetID()):
+            for node in series:
+                if chart is not None and chart.HasPlotSeriesNodeID(node.GetID()):
+                    chart.RemovePlotSeriesNodeID(node.GetID())
+        else:
+            if chart is None and series:
+                chart = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLPlotChartNode", Astro.PROFILE_CHART_NAME)
+                chart.SetXAxisTitle("Velocity (km/s)")
+            for node in series:
+                if not chart.HasPlotSeriesNodeID(node.GetID()):
+                    chart.AddAndObservePlotSeriesNodeID(node.GetID())
+                # each profile of the chart in its colour
+                slicer.vtkSlicerAstroVolumeLogic.SetFreeProfileColor(chart, node)
+            arrangement = slicer.app.layoutManager().layoutLogic().GetLayoutNode().GetViewArrangement()
+            if arrangement not in (self.PLOT_VIEWS, slicer.vtkMRMLLayoutNode.SlicerLayoutOneUpPlotView):
+                self.setViewLayout(self.layouts().index(self.PLOT_VIEWS))
+            self.showSpectrumPlot(Astro.sourceOf(profile))
+        self.views.refresh()
+        self.updateShownProducts()
+
+    def renameProduct(self, nodeID, name):
+        """A product renamed from its row on the card (Astro.renameProduct:
+        still a product of its data for the Workbench and the panels)."""
+        node = slicer.mrmlScene.GetNodeByID(nodeID)
+        if node is None or not Astro.renameProduct(node, name):
+            return False
+        self.refresh()
+        self.views.refresh()
+        return True
+
+    def deleteProduct(self, nodeID):
+        """A product deleted from its row on the card (confirmed there), with
+        everything made from it (its maps, profiles, masks...). Products
+        shown in place of their dataset: the dataset back first."""
+        node = slicer.mrmlScene.GetNodeByID(nodeID)
+        if node is None:
+            return False
+        nodes = []
+        if Astro.isAstroVolume(node):
+            nodes = Astro.derivedNodes(node, slicer.mrmlScene)
+        elif node.IsA("vtkMRMLTableNode"):
+            points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(node)
+            nodes = [points] if points is not None else []
+        logic = slicer.modules.astrovolume.logic()
+        for volume in [node] + nodes:
+            if volume.IsA("vtkMRMLAstroVolumeNode") and logic.IsProductShownInViews(volume):
+                logic.HideProductInViews(volume)
+        if Astro.isAstroVolume(node) and Astro.attribute(node, "DATAMODEL", "") == "PROFILE":
+            nodes = Astro.profileSeries(node) + [node.GetNodeReference(Astro.PROFILE_TABLE_ROLE)] + nodes
+        for other in nodes + [node]:
+            if other is not None and other.GetScene() is not None:
+                slicer.mrmlScene.RemoveNode(other)
+        self.refresh()
+        self.views.refresh()
+        return True
 
     @staticmethod
     def isMaskShown(segmentation):
@@ -1191,6 +1705,7 @@ class Workbench:
             switch.setCurrentIndex(layouts.index(arrangement), notify=False)
         else:
             switch.clear()
+        self.updateShownProducts()
 
     def showSpectrumPlot(self, volume):
         """The plot view of the layout with a plot: the profiles of the cube
@@ -1203,11 +1718,15 @@ class Workbench:
         if plotWidget is None:
             return None
         chart = None
-        profiles = slicer.util.getFirstNodeByClassByName("vtkMRMLPlotChartNode", "ProfileChart")
+        profiles = slicer.util.getFirstNodeByClassByName("vtkMRMLPlotChartNode", Astro.PROFILE_CHART_NAME)
         if volume is not None and profiles is not None:
-            for index in range(profiles.GetNumberOfPlotSeriesNodes()):
-                series = profiles.GetNthPlotSeriesNode(index)
-                if series is not None and series.GetName().startswith(volume.GetName() + "_Profile"):
+            # the profiles of the cube or of its products (e.g. of its
+            # smoothed copy): <name of the cube>_Profile_<n>
+            dataset = Astro.sourceOf(volume)
+            for (productID, name, detail, icon, node), depth, parent in \
+                    Astro.productTree(dataset, slicer.mrmlScene, profiles=True):
+                if Astro.attribute(node, "DATAMODEL", "") == "PROFILE" and \
+                        any(profiles.HasPlotSeriesNodeID(series.GetID()) for series in Astro.profileSeries(node)):
                     chart = profiles
                     break
         viewNode = plotWidget.mrmlPlotViewNode()
@@ -1497,6 +2016,16 @@ class Workbench:
             self.sceneObservers.append(slicer.mrmlScene.AddObserver(event, self.scheduleRefresh))
         selection = slicer.app.applicationLogic().GetSelectionNode()
         self.selectionObserver = selection.AddObserver(vtk.vtkCommand.ModifiedEvent, self.scheduleRefresh)
+        # the Workbench arranges the views: the active volume of Slicer is not
+        # put in all the views by the logic (the panels make their input the
+        # active volume, e.g. the smoothed cube of the dataset whose moments
+        # are computed: the dataset stays in the views, its products are
+        # shown in its place by the cards and the Show buttons)
+        logic = slicer.modules.astrovolume.logic()
+        self.saved["autoShowActiveVolume"] = logic.GetAutoShowActiveVolume()
+        logic.SetAutoShowActiveVolume(False)
+        volume = self.activeVolume()
+        self.setShownDataset(volume)
         # the tool buttons follow the interaction mode (placement ended by a
         # right click), the developer button the Python console
         self.tool = "navigate"
@@ -1691,8 +2220,13 @@ class Workbench:
             self.setPage(None)
         self.datasetCount = count
         volume = self.activeVolume()
+        # another dataset made active (by a panel or a script): in the views
+        # (a product made active leaves the views to the dataset)
+        if volume is not None and not self.isShownDataset(volume):
+            self.setShownDataset(volume)
+            self.arrangeViews()
+            self.fitViewsLater()
         self.drawer.refresh()
-        self.scrubberBar.setVolume(volume)
         self.setActiveView(self.activeViewKey)
         self.statusBar.clear()
         self.inspector.setVolume(volume)
@@ -1809,8 +2343,11 @@ class Workbench:
             slicer.mrmlScene.RemoveObserver(observer)
         self.sceneObservers = []
         self.unobserveSegmentations()
+        self.unobserveShown()
         slicer.app.applicationLogic().GetSelectionNode().RemoveObserver(self.selectionObserver)
         slicer.app.applicationLogic().GetInteractionNode().RemoveObserver(self.interactionObserver)
+        if "autoShowActiveVolume" in self.saved:
+            slicer.modules.astrovolume.logic().SetAutoShowActiveVolume(self.saved.pop("autoShowActiveVolume"))
         mainWindow = slicer.util.mainWindow()
         slicer.app.layoutManager().disconnect("layoutChanged(int)", self.onLayoutChanged)
         console = mainWindow.findChild("QDockWidget", "PythonConsoleDockWidget")

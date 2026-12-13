@@ -138,7 +138,15 @@
         <file alias="Icons/pointer.svg">Icons/Astro/pointer.svg</file>
         <file alias="Icons/hand.svg">Icons/Astro/hand.svg</file>
         <file alias="Icons/room.svg">Icons/Astro/room.svg</file>
+        <file alias="Icons/sources3D.svg">Icons/Astro/sources3D.svg</file>
+        <file alias="Icons/sourcesLabels.svg">Icons/Astro/sourcesLabels.svg</file>
+        <file alias="Icons/sources2D.svg">Icons/Astro/sources2D.svg</file>
+        <file alias="Icons/move.svg">Icons/Astro/move.svg</file>
+        <file alias="Icons/rename.svg">Icons/Astro/rename.svg</file>
         <file alias="Icons/tabInspect.svg">Icons/Astro/tabInspect.svg</file>
+        <file alias="Icons/tabDisplay.svg">Icons/Astro/tabDisplay.svg</file>
+        <file alias="Icons/tabRendering.svg">Icons/Astro/tabRendering.svg</file>
+        <file alias="Icons/tabContours.svg">Icons/Astro/tabContours.svg</file>
         <file alias="Icons/tabMask.svg">Icons/Astro/tabMask.svg</file>
         <file alias="Icons/tabSources.svg">Icons/Astro/tabSources.svg</file>
         <file alias="Icons/tabMeasure.svg">Icons/Astro/tabMeasure.svg</file>

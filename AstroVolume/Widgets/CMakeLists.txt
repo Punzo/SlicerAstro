@@ -53,6 +53,8 @@ set(${KIT}_SRCS
   qSlicerAstroMasksSection.h
   qSlicerAstroColorPicker.cxx
   qSlicerAstroColorPicker.h
+  qSlicerAstroColorFunctionEditor.cxx
+  qSlicerAstroColorFunctionEditor.h
   qSlicerAstroSegmentEditor.cxx
   qSlicerAstroSegmentEditor.h
   qSlicerAstroSegmentsTableStyler.cxx

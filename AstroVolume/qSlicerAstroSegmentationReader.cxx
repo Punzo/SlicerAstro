@@ -135,6 +135,10 @@ bool qSlicerAstroSegmentationReader::load(const IOProperties& properties)
     return false;
     }
 
+  // the file of the mask: its WCS places it on a data cube loaded later, also
+  // when the storage node is removed (e.g. by Sample Data, cache files)
+  segmentationNode->SetAttribute(vtkSlicerAstroVolumeLogic::GetMaskFileNameAttributeName(),
+                                 fileName.toUtf8().constData());
   segmentationNode->CreateDefaultDisplayNodes();
   vtkSlicerAstroVolumeLogic::SetBinaryLabelmapDisplay(segmentationNode);
   // opacity saved with the mask (SEGOPAC keyword)
@@ -193,7 +197,14 @@ bool qSlicerAstroSegmentationReader::load(const IOProperties& properties)
                                                    vtkSlicerAstroVolumeLogic::MaskConflictCancel);
       }
     vtkMRMLSegmentationNode* mask = vtkSlicerAstroVolumeLogic::ResolveMaskConflict(segmentationNode, resolution);
-    if (resolution == vtkSlicerAstroVolumeLogic::MaskConflictCancel || !mask)
+    if (resolution == vtkSlicerAstroVolumeLogic::MaskConflictCancel)
+      {
+      // the user did not load it: not a failure (Sample Data would download
+      // and load the file again, asking again)
+      this->setLoadedNodes(QStringList());
+      return true;
+      }
+    if (!mask)
       {
       this->setLoadedNodes(QStringList());
       return false;

@@ -248,7 +248,6 @@ class qSlicerSegmentEditorAstroCloudLassoEffectPrivate
 {
 public:
   std::map<vtkRenderer*, LassoDecoration> LassoDecorations;
-  QList<QPointer<QShortcut>> KeyboardShortcuts;
 
   QIcon CloudLassoIcon{ QIcon(":Icons/AstroCloudLasso.png") };
   QCheckBox* AutomaticThresholdCheckBox{ nullptr };
@@ -334,7 +333,11 @@ qSlicerSegmentEditorAstroCloudLassoEffect::qSlicerSegmentEditorAstroCloudLassoEf
 }
 
 //-----------------------------------------------------------------------------
-qSlicerSegmentEditorAstroCloudLassoEffect::~qSlicerSegmentEditorAstroCloudLassoEffect() = default;
+qSlicerSegmentEditorAstroCloudLassoEffect::~qSlicerSegmentEditorAstroCloudLassoEffect()
+{
+  // (the shortcuts shared with the other effects active)
+  this->removeKeyboardShortcuts();
+}
 
 //-----------------------------------------------------------------------------
 QIcon qSlicerSegmentEditorAstroCloudLassoEffect::icon()
@@ -996,10 +999,54 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::removeLassoDecorations()
 }
 
 //-----------------------------------------------------------------------------
+namespace
+{
+// One set of shortcuts in the main window for all the Cloud Lasso effects
+// active: segment editors on the same editor node (e.g. the Mask tab of the
+// Workbench and a Masks section of a panel) activate the effect together,
+// and a set each would make every key ambiguous (Qt then triggers none). A
+// key goes to the effect whose options are shown, else to the last one
+// activated.
+QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>& activeCloudLassoEffects()
+{
+  static QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>> effects;
+  return effects;
+}
+
+QList<QPointer<QShortcut>>& cloudLassoShortcuts()
+{
+  static QList<QPointer<QShortcut>> shortcuts;
+  return shortcuts;
+}
+
+qSlicerSegmentEditorAstroCloudLassoEffect* cloudLassoShortcutTarget()
+{
+  QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>& effects = activeCloudLassoEffects();
+  effects.removeAll(nullptr);
+  for (int index = effects.size() - 1; index >= 0; --index)
+    {
+    QWidget* options = effects[index]->optionsFrame();
+    if (options && options->isVisible())
+      {
+      return effects[index];
+      }
+    }
+  return effects.isEmpty() ? nullptr : effects.last().data();
+}
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerSegmentEditorAstroCloudLassoEffect::installKeyboardShortcuts()
 {
-  Q_D(qSlicerSegmentEditorAstroCloudLassoEffect);
-  this->removeKeyboardShortcuts();
+  QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>& effects = activeCloudLassoEffects();
+  effects.removeAll(this);
+  effects.append(this);
+  QList<QPointer<QShortcut>>& shortcuts = cloudLassoShortcuts();
+  shortcuts.removeAll(nullptr);
+  if (!shortcuts.isEmpty())
+    {
+    return;
+    }
 
   QWidget* parent = qSlicerApplication::application() ? qSlicerApplication::application()->mainWindow() : nullptr;
   if (!parent && this->optionsFrame())
@@ -1011,24 +1058,37 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::installKeyboardShortcuts()
     return;
     }
   const char* keys[] = { "n", "m", "k", "l", "c", "x" };
-  const char* slotSignatures[] = { SLOT(decreaseThresholdMinimum()), SLOT(increaseThresholdMinimum()),
-                          SLOT(decreaseThresholdMaximum()), SLOT(increaseThresholdMaximum()),
-                          SLOT(toggleAutomaticThresholdMode()), SLOT(toggleFillErase()) };
+  const char* slotNames[] = { "decreaseThresholdMinimum", "increaseThresholdMinimum",
+                              "decreaseThresholdMaximum", "increaseThresholdMaximum",
+                              "toggleAutomaticThresholdMode", "toggleFillErase" };
   for (int index = 0; index < 6; ++index)
     {
     // the text fields (e.g. renaming a segment) keep the keys typed in them
     QShortcut* shortcut = new QShortcut(QKeySequence(keys[index]), parent);
     shortcut->setObjectName(QString("AstroCloudLassoShortcut_") + keys[index]);
-    QObject::connect(shortcut, SIGNAL(activated()), this, slotSignatures[index]);
-    d->KeyboardShortcuts.push_back(shortcut);
+    const char* slotName = slotNames[index];
+    QObject::connect(shortcut, &QShortcut::activated, shortcut, [slotName]()
+      {
+      if (qSlicerSegmentEditorAstroCloudLassoEffect* target = cloudLassoShortcutTarget())
+        {
+        QMetaObject::invokeMethod(target, slotName);
+        }
+      });
+    shortcuts.push_back(shortcut);
     }
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerSegmentEditorAstroCloudLassoEffect::removeKeyboardShortcuts()
 {
-  Q_D(qSlicerSegmentEditorAstroCloudLassoEffect);
-  for (QPointer<QShortcut>& shortcut : d->KeyboardShortcuts)
+  QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>& effects = activeCloudLassoEffects();
+  effects.removeAll(this);
+  effects.removeAll(nullptr);
+  if (!effects.isEmpty())
+    {
+    return;
+    }
+  for (QPointer<QShortcut>& shortcut : cloudLassoShortcuts())
     {
     if (shortcut)
       {
@@ -1036,7 +1096,7 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::removeKeyboardShortcuts()
       shortcut->deleteLater();
       }
     }
-  d->KeyboardShortcuts.clear();
+  cloudLassoShortcuts().clear();
 }
 
 //-----------------------------------------------------------------------------

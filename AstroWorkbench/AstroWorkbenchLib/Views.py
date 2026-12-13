@@ -83,6 +83,90 @@ def viewIcon(name):
     return theme().icon(name, "view-subtle")
 
 
+class ElidedLabel(qt.QLabel):
+    """A label of one line that never widens its view: drawn elided ("...")
+    in the width it gets, with the full text in its tooltip when elided (a
+    tooltip of its own is kept)."""
+
+    def __init__(self, parent=None):
+        qt.QLabel.__init__(self, parent)
+        self.setSizePolicy(qt.QSizePolicy.Ignored, qt.QSizePolicy.Preferred)
+        self.setMinimumWidth(0)
+        self.autoToolTip = ""
+
+    def elidedText(self):
+        return self.fontMetrics().elidedText(self.text, qt.Qt.ElideMiddle, max(0, self.contentsRect().width()))
+
+    def paintEvent(self, event):
+        text = self.elidedText()
+        # the full text in the tooltip while elided
+        if text != self.text and self.toolTip in ("", self.autoToolTip):
+            self.autoToolTip = self.text
+            self.toolTip = self.text
+        elif text == self.text and self.autoToolTip and self.toolTip == self.autoToolTip:
+            self.toolTip = ""
+            self.autoToolTip = ""
+        painter = qt.QPainter(self)
+        painter.setPen(self.palette.color(self.foregroundRole()))
+        painter.setFont(self.font)
+        painter.drawText(self.contentsRect(), qt.Qt.AlignVCenter | qt.Qt.AlignLeft, text)
+        painter.end()
+
+
+def visibleBoundsIn3DView(viewNode):
+    """RAS bounds of the data shown in a 3D view: the volumes rendered there,
+    the masks and contours, the points (catalogues) and the models visible
+    in it. None if it shows nothing."""
+    viewID = viewNode.GetID()
+    bounds = [float("inf"), float("-inf")] * 3
+
+    def add(node):
+        nodeBounds = [0.0] * 6
+        node.GetRASBounds(nodeBounds)
+        if nodeBounds[0] > nodeBounds[1]:
+            return
+        for axis in range(3):
+            bounds[2 * axis] = min(bounds[2 * axis], nodeBounds[2 * axis])
+            bounds[2 * axis + 1] = max(bounds[2 * axis + 1], nodeBounds[2 * axis + 1])
+
+    def shown(displayNode):
+        return displayNode is not None and displayNode.GetVisibility() and displayNode.GetVisibility3D() and \
+            displayNode.IsDisplayableInView(viewID)
+
+    for displayNode in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode"):
+        volume = displayNode.GetDisplayableNode()
+        if volume is not None and displayNode.GetVisibility() and displayNode.IsDisplayableInView(viewID):
+            add(volume)
+    for segmentation in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
+        displayNode = segmentation.GetDisplayNode()
+        ids = segmentation.GetSegmentation().GetSegmentIDs() if segmentation.GetSegmentation() else []
+        if shown(displayNode) and any(displayNode.GetSegmentVisibility(segmentID) for segmentID in ids):
+            add(segmentation)
+    for markups in slicer.util.getNodesByClass("vtkMRMLMarkupsNode"):
+        if markups.GetNumberOfControlPoints() > 0 and shown(markups.GetDisplayNode()):
+            add(markups)
+    for model in slicer.util.getNodesByClass("vtkMRMLModelNode"):
+        if not model.GetHideFromEditors() and shown(model.GetDisplayNode()):
+            add(model)
+    return bounds if bounds[0] <= bounds[1] else None
+
+
+def fitThreeDView(threeDWidget):
+    """The camera of a 3D view fitted to the data shown in it (not to the
+    labels of the sky axes or other helpers of the view); Slicer's reset
+    if it shows no data."""
+    view = threeDWidget.threeDView()
+    bounds = visibleBoundsIn3DView(threeDWidget.mrmlViewNode())
+    renderer = view.renderWindow().GetRenderers().GetFirstRenderer()
+    if bounds is None or renderer is None:
+        view.resetFocalPoint()
+        view.resetCamera()
+        return
+    renderer.ResetCamera(bounds)
+    renderer.ResetCameraClippingRange()
+    view.forceRender()
+
+
 class ViewBar(qt.QFrame):
     """Base of the bars: tag, detail and tool buttons on the right."""
 
@@ -98,7 +182,8 @@ class ViewBar(qt.QFrame):
         self.tag = qt.QLabel()
         self.tag.setObjectName("AstroViewTag")
         self.tag.setStyleSheet("font-weight: 700;")
-        self.detail = qt.QLabel()
+        # elided: a long name never widens the view
+        self.detail = ElidedLabel()
         self.detail.setObjectName("AstroViewDetail")
         self.barLayout.addWidget(self.tag)
         self.barLayout.addWidget(self.detail, 1)
@@ -725,9 +810,7 @@ class ThreeDViewBar(ViewBar):
         ViewBar.cleanup(self)
 
     def resetCamera(self):
-        view = self.threeDWidget.threeDView()
-        view.resetFocalPoint()
-        view.resetCamera()
+        fitThreeDView(self.threeDWidget)
 
     def toggleMaximized(self):
         self.workbench.toggleMaximized(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
@@ -871,8 +954,51 @@ class ViewDecorator:
         self.saved = {}
         self.viewport = None
 
+    def rekey(self, prefix, count, widgetAt):
+        """The bars and frames of the 3D (or plot) views keyed by the index of
+        their view now: a view added by a module (e.g. a 3D view of a panel)
+        shifts the indices of the others. Bars of views gone are dropped."""
+        owned = []
+        for key in [key for key in self.bars if key.startswith(prefix)]:
+            owned.append((key, self.bars.pop(key), self.frames.pop(key, None), self.saved.pop(key, None)))
+        renamed = {}
+        for index in range(count):
+            widget = widgetAt(index)
+            for entry in owned:
+                key, bar, frame, saved = entry
+                try:
+                    mine = widget is not None and bar.parentWidget() is widget
+                except ValueError:
+                    mine = False
+                if not mine:
+                    continue
+                newKey = f"{prefix}{index}"
+                self.bars[newKey] = bar
+                if frame is not None:
+                    self.frames[newKey] = frame
+                if saved is not None:
+                    self.saved[newKey] = saved
+                renamed[key] = newKey
+                owned.remove(entry)
+                break
+        for key, bar, frame, saved in owned:
+            try:
+                bar.cleanup()
+            except (AttributeError, ValueError):
+                pass
+        if self.workbench.activeViewKey in renamed:
+            self.workbench.activeViewKey = renamed[self.workbench.activeViewKey]
+
+    def keyOfFrame(self, frame):
+        for key, other in self.frames.items():
+            if other is frame:
+                return key
+        return None
+
     def install(self):
         layoutManager = slicer.app.layoutManager()
+        self.rekey("3D", layoutManager.threeDViewCount, layoutManager.threeDWidget)
+        self.rekey("Plot", layoutManager.plotViewCount, layoutManager.plotWidget)
         for name in layoutManager.sliceViewNames():
             widget = layoutManager.sliceWidget(name)
             if widget is None or name in self.bars:
@@ -944,8 +1070,11 @@ class ViewDecorator:
         frame = slicer.qSlicerAstroViewFrame()
         frame.attach(container, view)
         frame.setObjectName(f"AstroViewFrame_{key}")
-        frame.connect("activated()", lambda k=key: self.workbench.setActiveView(k))
-        frame.connect("nodeDropped(QString)", lambda nodeID, k=key: self.workbench.dropNode(k, nodeID))
+        # the key of the frame when it is used (keys of 3D and plot views
+        # change with the views of the layout: rekey)
+        frame.connect("activated()", lambda f=frame: self.workbench.setActiveView(self.keyOfFrame(f) or key))
+        frame.connect("nodeDropped(QString)",
+                      lambda nodeID, f=frame: self.workbench.dropNode(self.keyOfFrame(f) or key, nodeID))
         self.frames[key] = frame
         bar = self.bars.get(key)
         if bar is not None and hasattr(bar, "frame"):
@@ -976,18 +1105,21 @@ class ViewDecorator:
     def remove(self):
         layoutManager = slicer.app.layoutManager()
         for key, bar in self.bars.items():
+            # the view of the bar (kept by the bar: the indices of the views
+            # change with the layout)
+            viewWidget = getattr(bar, "threeDWidget", None) or getattr(bar, "plotWidget", None)
             bar.cleanup()
             # deleted now (not at the exit of the application, after Python)
             if bar.parentWidget() is not None and bar.parentWidget().layout() is not None:
                 bar.parentWidget().layout().removeWidget(bar)
             bar.delete()
             if key.startswith("3D"):
-                widget = layoutManager.threeDWidget(int(key[2:]))
+                widget = viewWidget
                 if widget is not None:
                     widget.threeDController().visible = True
                     widget.mrmlViewNode().SetBoxVisible(self.saved.get(key, True))
             elif key.startswith("Plot"):
-                widget = layoutManager.plotWidget(int(key[4:]))
+                widget = viewWidget
                 if widget is not None:
                     widget.plotController().visible = True
             else:
@@ -1041,6 +1173,9 @@ class ViewVisibility:
         self.active = False
         self.saved = {}
         self.extra = {}
+        # masks dragged onto a view: shown there only (segmentation ID: view
+        # node IDs)
+        self.only = {}
         self.defaultNode = None
         self.observers = []
         self.observedRenderings = set()
@@ -1131,14 +1266,57 @@ class ViewVisibility:
                 continue
             if displayNode.GetID() not in self.saved:
                 self.saved[displayNode.GetID()] = (True, [])
-            reference = segmentation.GetNodeReference(role)
-            views = set(showing.get(reference.GetID(), set())) if reference is not None else set(self.allViews())
+            views = self.allowedViews(segmentation, showing)
             views |= self.extra.get(segmentation.GetID(), set())
+            if segmentation.GetID() in self.only:
+                views &= self.only[segmentation.GetID()]
             displayNode.SetShowInAllViewsByDefault(False)
             if set(displayNode.GetViewNodeIDs()) != views:
                 displayNode.SetViewNodeIDs(sorted(views))
         if self.onUpdated is not None:
             self.onUpdated()
+
+    def allowedViews(self, segmentation, showing=None):
+        """The views a mask can be shown in: those showing its cube or data
+        of the same dataset on its grid (e.g. its smoothed copy); all the
+        views for a mask without cube."""
+        showing = self.viewsShowing() if showing is None else showing
+        reference = segmentation.GetNodeReference(
+            slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole())
+        if reference is None:
+            return set(self.allViews())
+        views = set(showing.get(reference.GetID(), set()))
+        if not Astro.isAstroVolume(reference):
+            return views
+        dataset = Astro.sourceOf(reference)
+        for volumeID, viewIDs in showing.items():
+            volume = slicer.mrmlScene.GetNodeByID(volumeID)
+            if volume is None or volume is reference or viewIDs <= views or not Astro.isAstroVolume(volume):
+                continue
+            if Astro.sourceOf(volume) is dataset and Astro.sameGrid(volume, reference):
+                views |= viewIDs
+        return views
+
+    def showOnlyIn(self, segmentation, viewNodeID, add=False):
+        """A mask dragged onto a view: shown in that view only (add: in that
+        view too, if it is shown only in some views), if the view shows its
+        cube (or data on its grid). Returns False otherwise."""
+        if viewNodeID not in self.allowedViews(segmentation):
+            return False
+        views = self.only.get(segmentation.GetID(), set()) if add else set()
+        self.only[segmentation.GetID()] = views | {viewNodeID}
+        self.update()
+        return True
+
+    def isAllowedIn(self, segmentation, viewNodeID):
+        """True if the mask can be shown in the view (it shows its cube or
+        data on its grid)."""
+        return viewNodeID in self.allowedViews(segmentation)
+
+    def showEverywhere(self, segmentation):
+        """The mask in all the views showing its cube again."""
+        if self.only.pop(segmentation.GetID(), None) is not None:
+            self.update()
 
     def addToView(self, segmentation, viewNodeID):
         self.extra.setdefault(segmentation.GetID(), set()).add(viewNodeID)
@@ -1202,3 +1380,4 @@ class ViewVisibility:
                 displayNode.SetShowInAllViewsByDefault(showAll)
         self.saved = {}
         self.extra = {}
+        self.only = {}

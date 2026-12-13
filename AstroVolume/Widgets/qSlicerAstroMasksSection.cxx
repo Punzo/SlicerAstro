@@ -487,6 +487,10 @@ void qSlicerAstroMasksSection::onMaskSelected(vtkMRMLNode* node)
   Q_D(qSlicerAstroMasksSection);
   vtkMRMLSegmentationNode* mask = vtkMRMLSegmentationNode::SafeDownCast(node);
   vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  // the selection is recorded first: the FITS storage node added below fires
+  // NodeAddedEvent before it is linked to the mask, and onSceneNodeAddedOrRemoved
+  // must not select the same mask again (endless recursion, stack overflow)
+  d->Mask = mask;
   // a new mask (e.g. "Create new" in the selector) gets the volume as
   // reference geometry; the chosen mask becomes the mask of the volume
   if (mask && d->Volume)

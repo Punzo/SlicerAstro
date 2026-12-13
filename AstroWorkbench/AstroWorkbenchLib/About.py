@@ -47,11 +47,13 @@ SHORTCUTS = [
         ("click in a view", "make it the active view (the scrubber moves it)"),
     ]),
     ("Datasets (drawer)", [
-        ("click a card", "show the dataset in all the views (zoom, channel and cameras kept)"),
+        ("click a card", "show the dataset in all the views, fitted (the channel kept)"),
         ("click the active card", "the dataset back in every view (products and dropped data go away)"),
         ("click a product", "show it in place of the dataset (a cube: all its views; a map: one map view); "
                             "click again: the dataset back"),
-        ("click a mask · catalogue", "show or hide the mask · the sources in the Sources tab"),
+        ("click a mask · catalogue · profile", "show or hide it (a profile: in the plot)"),
+        ("right-click a product", "rename or delete it"),
+        ("the arrow of a card", "show or hide its products (the dataset not opened)"),
         ("drag a card or product", "show it in that view only: a slice view shows it, the 3D view renders a "
                                    "cube, the plot view shows its spectrum"),
     ]),
@@ -76,7 +78,7 @@ SHORTCUTS = [
         ("2D view: left-drag ↑ ↓", "brightness: the window moves along the data values"),
         ("3D view: left-drag ← →", "move the 3D colour function along the data values (Shift in Inspect › Display › 3D rendering)"),
         ("3D view: left-drag ↑ ↓", "more or less opaque (Opacity in Inspect › Display › 3D rendering)"),
-        ("pointer button", "back to navigation (Inspect shows the new values)"),
+        ("pointer button", "back to navigation (2D Display and 3D Display show the new values)"),
     ]),
     ("3D views", [
         ("left-drag · arrows", "rotate"),

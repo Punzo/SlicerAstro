@@ -715,6 +715,26 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(status.isHidden())
         # no rest frequency to set: the file has velocities
         self.assertTrue(slicer.util.findChild(section, "InfoRestFrequency").parentWidget().isHidden())
+        # a line of the list: list and Apply; "Other frequency…" (and "Other
+        # wavelength…"): the field and Apply on a line below the list, so
+        # that the row fits the panel
+        for listName, fieldName, applyName in (("InfoRestFrequency", "InfoRestFrequencyValue", "InfoApplyRestFrequency"),
+                                               ("InfoLine", "InfoLineWavelength", "InfoApplyLine")):
+            lines = slicer.util.findChild(section, listName)
+            field = slicer.util.findChild(section, fieldName)
+            apply = slicer.util.findChild(section, applyName)
+            grid = lines.parentWidget().layout()
+            lines.setCurrentIndex(0)
+            self.assertTrue(field.isHidden())
+            self.assertEqual(grid.itemAtPosition(0, 1).widget(), apply)
+            lines.setCurrentIndex(lines.count - 1)
+            self.assertFalse(field.isHidden())
+            self.assertEqual(grid.itemAtPosition(0, 1).widget(), lines)
+            self.assertEqual(grid.itemAtPosition(1, 0).widget(), field)
+            self.assertEqual(grid.itemAtPosition(1, 1).widget(), apply)
+            lines.setCurrentIndex(0)
+            self.assertTrue(field.isHidden())
+            self.assertEqual(grid.itemAtPosition(0, 1).widget(), apply)
 
         # FITS keywords, filtered
         total = section.keywordRowCount()

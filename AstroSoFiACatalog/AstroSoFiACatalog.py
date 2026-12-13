@@ -479,7 +479,7 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
             if unit and unit != "-":
                 tableNode.SetColumnUnitLabel(column, unit)
         tableNode.SetUseColumnTitleAsColumnHeader(True)
-        tableNode.SetLocked(True)
+        # editable: the cells edited move the points (Sources section)
         tableNode.Modified()
         return tableNode
 
@@ -504,10 +504,10 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
         displayNode = pointListNode.GetDisplayNode()
         displayNode.SetGlyphScale(3)
         displayNode.SetTextScale(3)
-        # only in the 3D views by default; in the slice views (if enabled) only
-        # where a slice passes through the centre of a source: no projection
-        # of the points on all the slices
-        displayNode.SetVisibility2D(False)
+        # in all the views by default; in the slice views only where a slice
+        # passes through the centre of a source: no projection of the points
+        # on all the slices
+        displayNode.SetVisibility2D(True)
         displayNode.SetVisibility3D(True)
         displayNode.SliceProjectionOff()
         # points of the sources selected in the table: selected color
@@ -531,7 +531,8 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
                 pointListNode.SetNthControlPointDescription(index, "id %d" % int(row["id"]))
             pointListNode.SetNthControlPointLocked(index, True)
             pointListNode.SetNthControlPointSelected(index, False)
-        pointListNode.SetLocked(True)
+        # the points locked, not the markup: highlighted under the mouse and
+        # picked by a click (the source selected)
         pointListNode.EndModify(wasModifying)
         return pointListNode
 
@@ -626,8 +627,11 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
                 f"The catalogue {os.path.basename(catalogPath)} places its sources on a data cube, and no data "
                 f"cube or mask is loaded. Load the data cube of the catalogue (e.g. {base}.fits) or its SoFiA mask "
                 f"(e.g. {base}_mask.fits) first, then load the catalogue again.")
-        tableNode = self.createTable(catalog, base + "_catalogue")
-        pointListNode = self.createPointList(catalog, base + "_sources", referenceNode)
+        # the same file again (e.g. a sample loaded twice): a new catalogue,
+        # next to the one there (the user keeps one, or both)
+        tableNode = self.createTable(catalog, slicer.mrmlScene.GenerateUniqueName(base + "_catalogue"))
+        pointListNode = self.createPointList(catalog, slicer.mrmlScene.GenerateUniqueName(base + "_sources"),
+                                             referenceNode)
         tableNode.SetAttribute("SlicerAstro.SoFiASources", pointListNode.GetID())
         # the data the sources are placed on (a cube, or the mask of a cube)
         tableNode.SetAttribute("SlicerAstro.SoFiAReference", referenceNode.GetID())
@@ -747,6 +751,7 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
             self.assertEqual(pointListNode.GetNthControlPointLabel(index), name)
             self.assertEqual(pointListNode.GetNthControlPointDescription(index), "id %d" % sourceID)
             self.assertTrue(pointListNode.GetNthControlPointLocked(index))
+            self.assertFalse(pointListNode.GetLocked())
             expected = ijkToRAS.MultiplyPoint([x, y, z, 1.0])[:3]
             position = pointListNode.GetNthControlPointPosition(index)
             for axis in range(3):
@@ -821,12 +826,15 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         pointListNode = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(tableNode)
         self.checkSources(pointListNode, cube)
 
-        # only in the 3D views by default, never projected on all the slices
+        # in all the views by default, never projected on all the slices
         displayNode = pointListNode.GetDisplayNode()
-        self.assertFalse(displayNode.GetVisibility2D())
+        self.assertTrue(displayNode.GetVisibility2D())
         self.assertTrue(displayNode.GetVisibility3D())
         self.assertFalse(displayNode.GetSliceProjection())
         slices = slicer.util.findChild(panel, "SourcesSlices")
+        self.assertTrue(slices.checked)
+        slices.click()
+        self.assertFalse(displayNode.GetVisibility2D())
         slices.click()
         self.assertTrue(displayNode.GetVisibility2D())
         self.assertFalse(displayNode.GetSliceProjection())
@@ -844,6 +852,25 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         self.assertFalse(pointListNode.GetNthControlPointLocked(0))
         move.click()
         self.assertTrue(pointListNode.GetNthControlPointLocked(1))
+        # the points are locked, not the markup (hover and click still work)
+        self.assertFalse(pointListNode.GetLocked())
+        # Move with the points shown in 3D or 2D only
+        points = slicer.util.findChild(panel, "SourcesPoints")
+        self.assertEqual(points.text, "3D")
+        self.assertTrue(move.enabled)
+        move.click()
+        self.assertFalse(pointListNode.GetNthControlPointLocked(0))
+        points.click()
+        self.assertFalse(points.checked)
+        # the points shown nowhere: Move off (the points locked again)
+        self.assertFalse(move.enabled)
+        self.assertFalse(move.checked)
+        self.assertTrue(pointListNode.GetNthControlPointLocked(0))
+        slices.click()
+        self.assertTrue(move.enabled)
+        slices.click()
+        points.click()
+        self.assertTrue(move.enabled)
 
         # colours and size of the points
         section.setSelectedPointColor(qt.QColor(255, 0, 0))
@@ -871,6 +898,46 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         self.assertTrue(pointListNode.GetNthControlPointSelected(0))
         self.assertTrue(pointListNode.GetNthControlPointSelected(1))
 
+        # a point moved in the views: its row follows (pixel and celestial
+        # positions), the cells changed marked
+        import time
+
+        def settle(seconds=0.4):
+            end = time.time() + seconds
+            while time.time() < end:
+                slicer.app.processEvents()
+
+        logic = slicer.vtkSlicerAstroVolumeLogic
+        data = tableNode.GetTable()
+        x0 = data.GetValueByName(0, "x").ToDouble()
+        moved = [0.0, 0.0, 0.0]
+        pointListNode.GetNthControlPointPosition(0, moved)
+        spacing = cube.GetSpacing()
+        pointListNode.SetNthControlPointPosition(0, moved[0] - 3 * spacing[0], moved[1], moved[2])
+        settle()
+        self.assertGreater(abs(data.GetValueByName(0, "x").ToDouble() - x0), 2.0)
+        self.assertTrue(logic.IsSourceCellModified(tableNode, 0, "x"))
+        self.assertEqual(float(logic.GetSourceCellOriginal(tableNode, 0, "x")), x0)
+        self.assertEqual(section.modifiedSourceCount(), 1)
+        self.assertIn("1 changed", slicer.util.findChild(panel, "SourcesSummary").text)
+        # a cell edited in the table: the point follows
+        before = [0.0, 0.0, 0.0]
+        pointListNode.GetNthControlPointPosition(1, before)
+        x1 = data.GetValueByName(1, "x").ToDouble()
+        data.SetValueByName(1, "x", vtk.vtkVariant(x1 + 4.0))
+        tableNode.Modified()
+        settle()
+        after = [0.0, 0.0, 0.0]
+        pointListNode.GetNthControlPointPosition(1, after)
+        self.assertNotAlmostEqual(before[0], after[0], places=3)
+        self.assertTrue(logic.IsSourceCellModified(tableNode, 1, "x"))
+        self.assertAlmostEqual(data.GetValueByName(1, "x").ToDouble(), x1 + 4.0, places=3)
+        self.assertEqual(section.modifiedSourceCount(), 2)
+        # a source selected by its point (a click on it in a view)
+        section.selectRow(0)
+        self.assertEqual(list(section.selectedRows()), [0])
+        self.assertTrue(pointListNode.GetNthControlPointSelected(0))
+
         # delete the selected source: table row and point
         table.selectRow(1)
         secondName = pointListNode.GetNthControlPointLabel(1)
@@ -880,6 +947,36 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         self.assertNotEqual(pointListNode.GetNthControlPointLabel(0), secondName)
         self.assertEqual(tableNode.GetTable().GetValueByName(0, "name").ToString(),
                          pointListNode.GetNthControlPointLabel(0))
+
+        # a source added with a click in a view: a row with its position
+        interaction = slicer.app.applicationLogic().GetInteractionNode()
+        slicer.util.findChild(panel, "SourcesAdd").click()
+        self.assertTrue(section.isAddingSource())
+        self.assertEqual(interaction.GetCurrentInteractionMode(), interaction.Place)
+        pointListNode.AddControlPoint(vtk.vtkVector3d(moved[0] - 3 * spacing[0], moved[1], moved[2]))
+        settle()
+        self.assertEqual(tableNode.GetNumberOfRows(), 2)
+        self.assertTrue(logic.IsSourceRowAdded(tableNode, 1))
+        self.assertFalse(section.isAddingSource())
+        self.assertNotEqual(interaction.GetCurrentInteractionMode(), interaction.Place)
+        self.assertEqual(data.GetValueByName(1, "name").ToString(), pointListNode.GetNthControlPointLabel(1))
+        self.assertGreater(abs(data.GetValueByName(1, "x").ToDouble() - x0), 2.0)
+
+        # exported with the changes (CSV, read back by the reader)
+        exported = os.path.join(slicer.app.temporaryPath, "AstroSoFiACatalogExport.csv")
+        self.assertTrue(section.exportCatalogue(exported))
+        with open(exported) as file:
+            lines = [line for line in file.read().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 3)
+        self.assertIn("name", lines[0])
+
+        # removal confirmed in place (no dialog)
+        section.removeCatalogue(True)
+        confirm = slicer.util.findChild(panel, "SourcesRemoveConfirm")
+        self.assertTrue(confirm.visible)
+        slicer.util.findChild(confirm, "SourcesRemoveCancel").click()
+        self.assertFalse(confirm.visible)
+        self.assertEqual(section.catalogueCount(), 1)
 
         # the catalogue removed with its points
         pointListID = pointListNode.GetID()
@@ -940,6 +1037,22 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
             position = pointListNode.GetNthControlPointPosition(index)
             for axis in range(3):
                 self.assertAlmostEqual(position[axis], expected[axis], places=4)
+
+        # the same file again: a second catalogue with its own points, next to
+        # the first one (the user keeps one, or both)
+        tables = slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode")
+        again, againPoints = logic.loadCatalog(csvPath, cubeNode)
+        self.assertNotEqual(again.GetID(), tableNode.GetID())
+        self.assertNotEqual(again.GetName(), tableNode.GetName())
+        self.assertNotEqual(againPoints.GetID(), pointListNode.GetID())
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLTableNode"), tables + 1)
+        self.assertEqual(again.GetNumberOfRows(), 2)
+        self.assertEqual(againPoints.GetNumberOfControlPoints(), 2)
+        onCube = vtk.vtkCollection()
+        slicer.vtkSlicerAstroVolumeLogic.GetSourceCatalogues(cubeNode, onCube)
+        onCube = [onCube.GetItemAsObject(index).GetID() for index in range(onCube.GetNumberOfItems())]
+        self.assertIn(tableNode.GetID(), onCube)
+        self.assertIn(again.GetID(), onCube)
 
         # without celestial or pixel positions: a clear error
         badPath = os.path.join(self.directory, "bad.csv")

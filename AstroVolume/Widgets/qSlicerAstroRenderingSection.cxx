@@ -43,6 +43,10 @@
 #include <vtkMRMLScene.h>
 #include <vtkMRMLVolumePropertyNode.h>
 #include <vtkMRMLVolumeRenderingDisplayNode.h>
+#include <vtkMRMLViewNode.h>
+
+// VTK includes
+#include <vtkVolumeProperty.h>
 
 // Logic includes
 #include <vtkSlicerAstroVolumeLogic.h>
@@ -55,6 +59,8 @@
 #include <cmath>
 #include <vector>
 
+#include "qSlicerAstroColorFunctionEditor.h"
+#include "qSlicerAstroFoldSection.h"
 #include "qSlicerAstroRenderingSection.h"
 #include "qSlicerAstroSegmentedButton.h"
 #include "qSlicerAstroTheme.h"
@@ -133,6 +139,19 @@ public:
   QLabel* Note{nullptr};
   QWidget* Controls{nullptr};
   QString LastResult;
+
+  // edited by hand
+  // advanced: projection, curves, light, voxels
+  qSlicerAstroFoldSection* Advanced{nullptr};
+  qSlicerAstroSegmentedButton* Technique{nullptr};
+  qSlicerAstroColorFunctionEditor* Editor{nullptr};
+  QPushButton* ShadingButton{nullptr};
+  QPushButton* SmoothingButton{nullptr};
+  ctkSliderWidget* Ambient{nullptr};
+  ctkSliderWidget* Diffuse{nullptr};
+  ctkSliderWidget* Specular{nullptr};
+  ctkSliderWidget* Power{nullptr};
+  qSlicerAstroSegmentedButton* Interpolation{nullptr};
 };
 
 //-----------------------------------------------------------------------------
@@ -194,9 +213,16 @@ qSlicerAstroRenderingSection::qSlicerAstroRenderingSection(QWidget* parent)
   d->Presets->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   d->Presets->setMinimumContentsLength(8);
   d->Presets->setToolTip(tr("3D color function: surfaces at multiples of the noise σ, or emission ramps, scaled "
-                            "to the noise of the data. Observatory is colour-blind safe."));
+                            "to the noise of the data. Observatory is colour-blind safe. Choose the preset again "
+                            "to undo the changes made in Advanced."));
   QObject::connect(d->Presets, SIGNAL(activated(int)), this, SLOT(onPresetActivated(int)));
   controls->addWidget(d->Presets);
+  // the noise of the data: the unit of the colour functions
+  d->Status = new QLabel(d->Controls);
+  d->Status->setObjectName("RenderingStatus");
+  d->Status->setProperty("astroRole", "monoLabel");
+  d->Status->setToolTip(tr("Noise σ of the data: the colour functions are scaled to it."));
+  controls->addWidget(d->Status);
 
   QGridLayout* grid = new QGridLayout();
   grid->setContentsMargins(0, 0, 0, 0);
@@ -223,7 +249,7 @@ qSlicerAstroRenderingSection::qSlicerAstroRenderingSection(QWidget* parent)
   controls->addLayout(grid);
 
   // the box: shown, crop, fit, noise of its voxels
-  controls->addSpacing(4);
+  controls->addSpacing(qSlicerAstroTheme::SectionGap);
   controls->addWidget(Overline(tr("Box"), d->Controls));
   // two by two: fits a narrow panel
   QGridLayout* boxRow = new QGridLayout();
@@ -251,7 +277,7 @@ qSlicerAstroRenderingSection::qSlicerAstroRenderingSection(QWidget* parent)
   controls->addLayout(boxRow);
 
   // rendering quality
-  controls->addSpacing(4);
+  controls->addSpacing(qSlicerAstroTheme::SectionGap);
   controls->addWidget(Overline(tr("Quality"), d->Controls));
   d->Quality = new qSlicerAstroSegmentedButton(d->Controls);
   d->Quality->setObjectName("RenderingQuality");
@@ -262,11 +288,106 @@ qSlicerAstroRenderingSection::qSlicerAstroRenderingSection(QWidget* parent)
   QObject::connect(d->Quality, SIGNAL(currentIndexChanged(int)), this, SLOT(setQuality(int)));
   controls->addWidget(d->Quality);
 
-  d->Status = new QLabel(this);
-  d->Status->setObjectName("RenderingStatus");
-  d->Status->setProperty("astroRole", "monoLabel");
-  d->Status->setToolTip(tr("Noise σ of the data."));
-  layout->addWidget(d->Status);
+  // advanced: projection, curves of the colour function, light, voxels
+  controls->addSpacing(2);
+  d->Advanced = new qSlicerAstroFoldSection(d->Controls);
+  d->Advanced->setObjectName("RenderingAdvanced");
+  d->Advanced->setTitle(tr("Advanced"));
+  d->Advanced->setSummary(tr("projection, curves, light"));
+  d->Advanced->setToolTip(tr("Projection of the rendering, the curves of the colour function, light and "
+                             "voxels."));
+  // always folded at the start (no settings key): the presets are the way in
+  d->Advanced->setCollapsed(true);
+  QVBoxLayout* advanced = d->Advanced->contentLayout();
+  advanced->setSpacing(8);
+
+  advanced->addWidget(Overline(tr("Projection"), d->Advanced));
+  d->Technique = new qSlicerAstroSegmentedButton(d->Advanced);
+  d->Technique->setObjectName("RenderingTechnique");
+  d->Technique->setToolTip(tr("How the values along each line of sight make the image, in the 3D views showing "
+                              "the cube (the headset too)."));
+  d->Technique->addButton(tr("Composite"), tr("The emission along the line of sight, blended with the colour "
+                                              "function (surfaces, emission)."));
+  d->Technique->addButton(tr("Maximum"), tr("The highest value along the line of sight: the peak intensity "
+                                            "(maximum intensity projection)."));
+  d->Technique->addButton(tr("Minimum"), tr("The lowest value along the line of sight: the absorption "
+                                            "(minimum intensity projection)."));
+  QObject::connect(d->Technique, SIGNAL(currentIndexChanged(int)), this, SLOT(setTechnique(int)));
+  advanced->addWidget(d->Technique);
+
+  advanced->addSpacing(qSlicerAstroTheme::SectionGap);
+  advanced->addWidget(Overline(tr("Opacity and colour"), d->Advanced));
+  d->Editor = new qSlicerAstroColorFunctionEditor(d->Advanced);
+  QObject::connect(d->Editor, SIGNAL(edited()), this, SLOT(onColorFunctionEdited()));
+  advanced->addWidget(d->Editor);
+
+  advanced->addSpacing(qSlicerAstroTheme::SectionGap);
+  advanced->addWidget(Overline(tr("Light"), d->Advanced));
+  QHBoxLayout* lightRow = new QHBoxLayout();
+  lightRow->setSpacing(6);
+  d->ShadingButton = TextButton(tr("Shading"), "sun", tr("Light the surfaces of the emission (ambient, diffuse "
+                                                          "and specular light below)."),
+                                "RenderingShading", d->Advanced);
+  d->ShadingButton->setCheckable(true);
+  QObject::connect(d->ShadingButton, SIGNAL(toggled(bool)), this, SLOT(setShading(bool)));
+  d->SmoothingButton = TextButton(tr("Smooth surfaces"), "smoothing",
+                                  tr("Random jitter of the rays: no wood-grain pattern on the surfaces (in the 3D "
+                                     "views showing the cube)."), "RenderingSurfaceSmoothing", d->Advanced);
+  d->SmoothingButton->setCheckable(true);
+  QObject::connect(d->SmoothingButton, SIGNAL(toggled(bool)), this, SLOT(setSurfaceSmoothing(bool)));
+  lightRow->addWidget(d->ShadingButton);
+  lightRow->addWidget(d->SmoothingButton);
+  lightRow->addStretch(1);
+  advanced->addLayout(lightRow);
+  QGridLayout* light = new QGridLayout();
+  light->setContentsMargins(0, 0, 0, 0);
+  light->setHorizontalSpacing(10);
+  light->setVerticalSpacing(4);
+  struct LightSlider
+  {
+    ctkSliderWidget** Slider;
+    QString Name;
+    QString ToolTip;
+    QString ObjectName;
+    double Maximum;
+    double Step;
+  };
+  const LightSlider lightSliders[] = {
+    { &d->Ambient, tr("Ambient"), tr("Light everywhere, also in the shadows."), "RenderingAmbient", 1., 0.05 },
+    { &d->Diffuse, tr("Diffuse"), tr("Light of the surfaces facing the light."), "RenderingDiffuse", 1., 0.05 },
+    { &d->Specular, tr("Specular"), tr("Highlights on the surfaces."), "RenderingSpecular", 1., 0.05 },
+    { &d->Power, tr("Shininess"), tr("Size of the highlights (higher: smaller and sharper)."), "RenderingPower",
+      50., 1. },
+  };
+  int lightRowIndex = 0;
+  for (const LightSlider& entry : lightSliders)
+    {
+    ctkSliderWidget* slider = Slider(entry.ToolTip, entry.ObjectName, d->Advanced);
+    slider->spinBox()->setFixedWidth(72);
+    slider->setRange(entry.Maximum > 1. ? 1. : 0., entry.Maximum);
+    slider->setSingleStep(entry.Step);
+    slider->setPageStep(entry.Step);
+    slider->setDecimals(entry.Step < 1. ? 2 : 0);
+    QObject::connect(slider, SIGNAL(valueChanged(double)), this, SLOT(setLight()));
+    *entry.Slider = slider;
+    light->addWidget(RowLabel(entry.Name, entry.ToolTip, d->Advanced), lightRowIndex, 0);
+    light->addWidget(slider, lightRowIndex, 1);
+    lightRowIndex++;
+    }
+  light->setColumnStretch(1, 1);
+  advanced->addLayout(light);
+
+  advanced->addSpacing(qSlicerAstroTheme::SectionGap);
+  advanced->addWidget(Overline(tr("Voxels"), d->Advanced));
+  d->Interpolation = new qSlicerAstroSegmentedButton(d->Advanced);
+  d->Interpolation->setObjectName("RenderingInterpolation");
+  d->Interpolation->setToolTip(tr("Values between the voxels."));
+  d->Interpolation->addButton(tr("Interpolated"), tr("Values interpolated between the voxels (smooth)."));
+  d->Interpolation->addButton(tr("Nearest"), tr("The value of the nearest voxel: the voxels as blocks."));
+  QObject::connect(d->Interpolation, SIGNAL(currentIndexChanged(int)), this, SLOT(setInterpolation(int)));
+  advanced->addWidget(d->Interpolation);
+  controls->addWidget(d->Advanced);
+
   this->setEnabled(false);
 }
 
@@ -318,6 +439,7 @@ void qSlicerAstroRenderingSection::setVolumeNode(vtkMRMLNode* node)
   this->qvtkReconnect(d->Volume, volume, vtkMRMLDisplayableNode::DisplayModifiedEvent,
                       this, SLOT(updateFromVolume()));
   d->Volume = volume;
+  d->Editor->setVolumeNode(d->isCube() ? volume : nullptr);
 
   // the presets (names and icons)
   vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
@@ -418,6 +540,43 @@ void qSlicerAstroRenderingSection::updateFromVolume()
   d->Quality->setEnabled(displayNode != nullptr);
   d->FitButton->setEnabled(displayNode != nullptr);
 
+  // the advanced controls
+  const int technique = logic->GetVolumeRenderingTechnique(d->Volume);
+    {
+    const QSignalBlocker blocker(d->Technique);
+    d->Technique->setCurrentIndex(technique == vtkMRMLViewNode::MaximumIntensityProjection ? 1 :
+                                  technique == vtkMRMLViewNode::MinimumIntensityProjection ? 2 : 0);
+    }
+  d->Technique->setEnabled(displayNode != nullptr);
+    {
+    const QSignalBlocker blocker(d->SmoothingButton);
+    d->SmoothingButton->setChecked(logic->GetVolumeRenderingSurfaceSmoothing(d->Volume));
+    }
+  d->SmoothingButton->setEnabled(displayNode != nullptr);
+  vtkMRMLVolumePropertyNode* propertyNode = vtkMRMLVolumePropertyNode::SafeDownCast(d->Volume->GetVolumePropertyNode());
+  vtkVolumeProperty* property = propertyNode ? propertyNode->GetVolumeProperty() : nullptr;
+  if (property)
+    {
+    const QSignalBlocker shadingBlocker(d->ShadingButton);
+    d->ShadingButton->setChecked(property->GetShade() != 0);
+    const QSignalBlocker ambientBlocker(d->Ambient);
+    const QSignalBlocker diffuseBlocker(d->Diffuse);
+    const QSignalBlocker specularBlocker(d->Specular);
+    const QSignalBlocker powerBlocker(d->Power);
+    d->Ambient->setValue(property->GetAmbient());
+    d->Diffuse->setValue(property->GetDiffuse());
+    d->Specular->setValue(property->GetSpecular());
+    d->Power->setValue(property->GetSpecularPower());
+    const QSignalBlocker interpolationBlocker(d->Interpolation);
+    d->Interpolation->setCurrentIndex(property->GetInterpolationType() == VTK_NEAREST_INTERPOLATION ? 1 : 0);
+    }
+  d->ShadingButton->setEnabled(property != nullptr);
+  for (ctkSliderWidget* slider : { d->Ambient, d->Diffuse, d->Specular, d->Power })
+    {
+    slider->setEnabled(property && property->GetShade());
+    }
+  d->Interpolation->setEnabled(property != nullptr);
+
   const double noise = d->Volume->GetDisplayThreshold();
   const QString headerUnit = QString::fromUtf8(d->Volume->GetAttribute("SlicerAstro.BUNIT"));
   QString text = noise > 0. ? QString::fromUtf8("σ = %1").arg(qSlicerAstroTheme::formatFlux(noise, headerUnit)) :
@@ -468,9 +627,11 @@ void qSlicerAstroRenderingSection::applyPreset(int index)
 void qSlicerAstroRenderingSection::onNoiseModified()
 {
   Q_D(qSlicerAstroRenderingSection);
-  // the color function follows the noise (its shifts start again from 0)
+  // the color function follows the noise (its shifts start again from 0),
+  // unless edited by hand
   vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
-  if (logic && d->isCube() && d->Volume->GetVolumePropertyNode() && d->Presets->currentIndex() >= 0)
+  if (logic && d->isCube() && d->Volume->GetVolumePropertyNode() && d->Presets->currentIndex() >= 0 &&
+      !logic->IsColorFunctionEdited(d->Volume))
     {
     logic->ApplyPreset(d->Volume, d->preset(d->Presets->currentIndex()), true);
     }
@@ -576,4 +737,109 @@ void qSlicerAstroRenderingSection::setBoxVisible(bool visible)
     logic->SetVolumeRenderingROIVisibility(d->Volume, visible);
     }
   this->updateFromVolume();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::setTechnique(int index)
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  if (logic && d->isCube())
+    {
+    logic->SetVolumeRenderingTechnique(d->Volume, index == 1 ? vtkMRMLViewNode::MaximumIntensityProjection :
+                                                  index == 2 ? vtkMRMLViewNode::MinimumIntensityProjection :
+                                                               vtkMRMLViewNode::Composite);
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::setSurfaceSmoothing(bool smoothing)
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  if (logic && d->isCube())
+    {
+    logic->SetVolumeRenderingSurfaceSmoothing(d->Volume, smoothing);
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::setShading(bool shading)
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkMRMLVolumePropertyNode* propertyNode =
+    d->Volume ? vtkMRMLVolumePropertyNode::SafeDownCast(d->Volume->GetVolumePropertyNode()) : nullptr;
+  if (!propertyNode || !propertyNode->GetVolumeProperty())
+    {
+    return;
+    }
+  propertyNode->GetVolumeProperty()->SetShade(shading ? 1 : 0);
+  this->onColorFunctionEdited();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::setLight()
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkMRMLVolumePropertyNode* propertyNode =
+    d->Volume ? vtkMRMLVolumePropertyNode::SafeDownCast(d->Volume->GetVolumePropertyNode()) : nullptr;
+  vtkVolumeProperty* property = propertyNode ? propertyNode->GetVolumeProperty() : nullptr;
+  if (!property)
+    {
+    return;
+    }
+  property->SetAmbient(d->Ambient->value());
+  property->SetDiffuse(d->Diffuse->value());
+  property->SetSpecular(d->Specular->value());
+  property->SetSpecularPower(d->Power->value());
+  this->onColorFunctionEdited();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::setInterpolation(int index)
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkMRMLVolumePropertyNode* propertyNode =
+    d->Volume ? vtkMRMLVolumePropertyNode::SafeDownCast(d->Volume->GetVolumePropertyNode()) : nullptr;
+  if (!propertyNode || !propertyNode->GetVolumeProperty())
+    {
+    return;
+    }
+  propertyNode->GetVolumeProperty()->SetInterpolationType(index == 1 ? VTK_NEAREST_INTERPOLATION :
+                                                                      VTK_LINEAR_INTERPOLATION);
+  this->onColorFunctionEdited();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::onColorFunctionEdited()
+{
+  Q_D(qSlicerAstroRenderingSection);
+  vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  if (logic && d->isCube())
+    {
+    logic->SetColorFunctionEdited(d->Volume, true);
+    }
+  this->updateFromVolume();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroRenderingSection::backToPreset()
+{
+  Q_D(qSlicerAstroRenderingSection);
+  this->applyPreset(d->Presets->currentIndex());
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroRenderingSection::isColorFunctionEdited() const
+{
+  Q_D(const qSlicerAstroRenderingSection);
+  vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
+  return logic && d->Volume && logic->IsColorFunctionEdited(d->Volume);
+}
+
+//-----------------------------------------------------------------------------
+qSlicerAstroColorFunctionEditor* qSlicerAstroRenderingSection::colorFunctionEditor() const
+{
+  Q_D(const qSlicerAstroRenderingSection);
+  return d->Editor;
 }

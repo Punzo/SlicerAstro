@@ -1,3 +1,4 @@
+import qt
 import vtk
 
 import slicer
@@ -80,6 +81,8 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         self.test_SceneRestoresColorFunctions()
         self.setUp()
         self.test_RenderingSection()
+        self.setUp()
+        self.test_AdvancedRendering()
 
     def test_EnsureMinimumTransferFunctionGap(self):
         # Points 1e-9 apart, as created by Slicer for a threshold equal to the
@@ -623,3 +626,145 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         self.assertFalse(section.enabled)
         self.assertFalse(slicer.util.findChild(section, "RenderingNote").isHidden())
         self.delayDisplay("Test passed")
+
+    def test_AdvancedRendering(self):
+        """The Advanced part of the 3D rendering section: the projection of
+        the 3D views (composite, maximum, minimum), the curves of the color
+        function (opacity and colour points, values in σ, colours inline),
+        light and voxels. An edit by hand marks the color function as
+        edited: it no longer follows the noise, until Back to the preset."""
+        import AstroSampleData
+
+        volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        logic = slicer.modules.astrovolume.logic()
+        section = slicer.qSlicerAstroRenderingSection()
+        section.setVolumeNode(volumeNode)
+        section.setRenderingVisible(True)
+        names = list(section.presetNames())
+        index = names.index("Surfaces at 3σ, 7σ")
+        section.applyPreset(index)
+        slicer.app.processEvents()
+        self.assertFalse(section.isColorFunctionEdited())
+        # the noise under the colour function
+        status = slicer.util.findChild(section, "RenderingStatus")
+        self.assertIn("σ =", status.text)
+
+        # projection: the 3D views showing the cube
+        technique = slicer.util.findChild(section, "RenderingTechnique")
+        viewNodes = [view for view in slicer.util.getNodesByClass("vtkMRMLViewNode")
+                     if logic.GetVolumeRenderingDisplayNode(volumeNode, False).IsDisplayableInView(view.GetID())]
+        self.assertGreater(len(viewNodes), 0)
+        for button, expected in ((1, slicer.vtkMRMLViewNode.MaximumIntensityProjection),
+                                 (2, slicer.vtkMRMLViewNode.MinimumIntensityProjection),
+                                 (0, slicer.vtkMRMLViewNode.Composite)):
+            technique.setCurrentIndex(button)
+            self.assertEqual([view.GetRaycastTechnique() for view in viewNodes], [expected] * len(viewNodes))
+            self.assertEqual(logic.GetVolumeRenderingTechnique(volumeNode), expected)
+        self.assertFalse(logic.SetVolumeRenderingTechnique(volumeNode, 1))
+        # surface smoothing of the views: not an edit of the color function
+        # (on by default in the 3D views)
+        smoothing = slicer.util.findChild(section, "RenderingSurfaceSmoothing")
+        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))
+        self.assertTrue(smoothing.checked)
+        smoothing.click()
+        self.assertFalse(any(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))
+        smoothing.click()
+        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))
+        self.assertFalse(section.isColorFunctionEdited())
+
+        # the curves: the functions of the volume, the axis in σ
+        editor = section.colorFunctionEditor()
+        volumeProperty = volumeNode.GetVolumePropertyNode().GetVolumeProperty()
+        opacityTF = volumeProperty.GetScalarOpacity()
+        colorTF = volumeProperty.GetRGBTransferFunction()
+        self.assertEqual(editor.pointCount("opacity"), opacityTF.GetSize())
+        self.assertEqual(editor.pointCount("color"), colorTF.GetSize())
+        labels = list(editor.tickLabels())
+        self.assertIn("3σ", labels)
+        self.assertIn("7σ", labels)
+        noise = volumeNode.GetDisplayThreshold()
+        visible = list(editor.visibleRange())
+        for i in range(1, opacityTF.GetSize() - 1):
+            node = [0.0] * 4
+            opacityTF.GetNodeValue(i, node)
+            self.assertTrue(visible[0] <= node[0] <= visible[1], (node, visible))
+        # not the whole range of the data: the points fill the chart
+        dataMinimum = float(volumeNode.GetAttribute("SlicerAstro.DATAMIN"))
+        dataMaximum = float(volumeNode.GetAttribute("SlicerAstro.DATAMAX"))
+        self.assertLess(visible[1] - visible[0], dataMaximum - dataMinimum)
+
+        # an opacity point: its value (in σ) and opacity
+        editor.selectPoint("opacity", 2)
+        self.assertEqual(editor.currentFunction(), "opacity")
+        self.assertEqual(editor.currentPoint(), 2)
+        self.assertIn("σ", editor.pointText())
+        editor.setCurrentPointOpacity(0.42)
+        node = [0.0] * 4
+        opacityTF.GetNodeValue(2, node)
+        self.assertAlmostEqual(node[1], 0.42)
+        slicer.app.processEvents()
+        self.assertTrue(section.isColorFunctionEdited())
+        # edited: the noise changes, the function stays
+        volumeNode.SetDisplayThreshold(2.0 * noise)
+        slicer.app.processEvents()
+        opacityTF.GetNodeValue(2, node)
+        self.assertAlmostEqual(node[1], 0.42)
+        self.assertTrue(section.isColorFunctionEdited())
+        volumeNode.SetDisplayThreshold(noise)
+        slicer.app.processEvents()
+        # the value between its neighbours
+        previous, following = [0.0] * 4, [0.0] * 4
+        opacityTF.GetNodeValue(1, previous)
+        opacityTF.GetNodeValue(3, following)
+        editor.setCurrentPointValue(following[0] + 10 * noise)
+        opacityTF.GetNodeValue(2, node)
+        self.assertLess(node[0], following[0])
+        self.assertGreater(node[0], previous[0])
+        # removed (not the first and last points)
+        count = opacityTF.GetSize()
+        editor.removeCurrentPoint()
+        self.assertEqual(opacityTF.GetSize(), count - 1)
+        editor.selectPoint("opacity", 0)
+        editor.removeCurrentPoint()
+        self.assertEqual(opacityTF.GetSize(), count - 1)
+
+        # a colour point: its colour inline (no dialog)
+        editor.selectPoint("color", 1)
+        self.assertEqual(editor.currentFunction(), "color")
+        colorButton = slicer.util.findChild(editor, "ColorFunctionPointColor")
+        picker = slicer.util.findChild(editor, "ColorFunctionColorPicker")
+        self.assertTrue(picker.isHidden())
+        colorButton.click()
+        self.assertFalse(picker.isHidden())
+        editor.setCurrentPointColor(qt.QColor(255, 0, 0))
+        rgb = [0.0] * 6
+        colorTF.GetNodeValue(1, rgb)
+        self.assertEqual(rgb[1:4], [1.0, 0.0, 0.0])
+
+        # light and voxels: edits of the color function
+        shading = slicer.util.findChild(section, "RenderingShading")
+        shading.setChecked(False)
+        self.assertEqual(volumeProperty.GetShade(), 0)
+        self.assertFalse(slicer.util.findChild(section, "RenderingAmbient").enabled)
+        shading.setChecked(True)
+        slicer.util.findChild(section, "RenderingSpecular").value = 0.6
+        self.assertAlmostEqual(volumeProperty.GetSpecular(), 0.6)
+        interpolation = slicer.util.findChild(section, "RenderingInterpolation")
+        interpolation.setCurrentIndex(1)
+        self.assertEqual(volumeProperty.GetInterpolationType(), vtk.VTK_NEAREST_INTERPOLATION)
+        interpolation.setCurrentIndex(0)
+        self.assertEqual(volumeProperty.GetInterpolationType(), vtk.VTK_LINEAR_INTERPOLATION)
+
+        # saved with the scene: the attribute of the volume property
+        self.assertEqual(volumeNode.GetVolumePropertyNode().GetAttribute(
+            slicer.vtkSlicerAstroVolumeLogic.GetColorFunctionEditedAttributeName()), "1")
+
+        # back to the preset (the preset chosen again): no longer edited
+        section.backToPreset()
+        slicer.app.processEvents()
+        self.assertFalse(section.isColorFunctionEdited())
+        presets = slicer.util.getNodesByClass("vtkMRMLVolumePropertyNode", logic.GetPresetsScene())
+        volumeProperty = volumeNode.GetVolumePropertyNode().GetVolumeProperty()
+        self.assertFunctionsEqual(self.functionNodes(volumeProperty),
+                                  self.functionNodes(presets[index].GetVolumeProperty()), 0.0)
+

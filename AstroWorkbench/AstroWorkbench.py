@@ -186,7 +186,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_InspectorWidth()
         self.setUp()
-        self.test_InspectSectionsOneOpen()
+        self.test_InspectTabs()
         self.setUp()
         self.test_MaskEditing()
         self.setUp()
@@ -209,6 +209,18 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.test_Home()
         self.setUp()
         self.test_ProductsKeepViews()
+        self.setUp()
+        self.test_ProductsOfProducts()
+        self.setUp()
+        self.test_ProductActions()
+        self.setUp()
+        self.test_ProductsArrow()
+        self.setUp()
+        self.test_DraggedOntoEveryView()
+        self.setUp()
+        self.test_DeletedAndLoadedAgain()
+        self.setUp()
+        self.test_MaskDeletedCatalogueKept()
         self.setUp()
         self.test_GalacticCoordinates()
         self.tearDown()
@@ -718,7 +730,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 self.assertScrollAreasFit(mainWindow, f"drawer {page}")
             workbench().rail.buttons["data"].click()
             inspector = workbench().inspector
-            for index, name in enumerate(("Inspect", "Mask", "Sources", "Process", "Model")):
+            for index, name in enumerate(("Inspect", "Display", "3D", "Contours", "Mask", "Sources", "Process", "Model")):
                 inspector.tabs[name].click()
                 self.process(10)
                 self.assertScrollAreasFit(inspector, f"inspector {name}")
@@ -818,7 +830,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         right = mainWindow.findChild("QDockWidget", "WorkbenchInspector")
         mainWindow.resizeDocks([right], [inspector.minimumWidth], qt.Qt.Horizontal)
         self.process(20)
-        for name in ("Inspect", "Mask", "Sources", "Measure", "Process", "Model"):
+        for name in ("Inspect", "Display", "3D", "Contours", "Mask", "Sources", "Measure", "Process", "Model"):
             inspector.tabs[name].click()
             self.process(30)
             self.assertLessEqual(inspector.minimumSizeHint.width(), inspector.minimumWidth + 1, name)
@@ -826,31 +838,62 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 if scroll.isVisibleTo(inspector) and scroll.widget() is not None:
                     self.assertLessEqual(scroll.widget().width, scroll.viewport().width + 1, name)
 
-    def test_InspectSectionsOneOpen(self):
-        """Inspect shows one section at a time: opening Info, Display or
-        Contours collapses the other two (Display open at the start)."""
-        self.cube()
+    def test_InspectTabs(self):
+        """Inspect (the facts and the header), Display, 3D and Contours are
+        tabs of their own, each with its section; the selector of the
+        inspected data is above their pages only; the 3D tab of a 2D map
+        says it is for cubes."""
+        volume = self.cube()
         workbench().enter()
         self.process(30)
         inspector = workbench().inspector
-        folds = {"Info": inspector.infoFold, "Display": inspector.displayFold, "Contours": inspector.contoursFold}
-
-        def opened():
-            return [name for name, fold in folds.items() if not fold.collapsed]
-
-        self.assertLessEqual(len(opened()), 1, opened())
-        for name in ("Info", "Contours", "Display", "Info"):
-            folds[name].setCollapsed(False)
+        # 2D Display and 3D Display: the long names when there is room, else
+        # 2D and 3D; the tabs fit the bar
+        inspector.tabs["Display"].click()
+        self.process(5)
+        self.assertIn(inspector.tabs["Display"].text, ("2D Display", "2D"))
+        self.assertIn(inspector.tabs["3D"].text, ("3D Display", "3D"))
+        # (the tooltips are wrapped in a paragraph, to break their lines)
+        self.assertIn("3D Display: ", inspector.tabs["3D"].toolTip)
+        tabsLayout = inspector.tabBar.layout()
+        margins = tabsLayout.contentsMargins
+        needed = (sum(button.sizeHint.width() for button in inspector.tabs.values())
+                  + tabsLayout.spacing * (len(inspector.tabs) - 1))
+        self.assertLessEqual(needed, inspector.tabBar.width - margins.left() - margins.right())
+        sections = {"Inspect": inspector.infoWidget, "Display": inspector.displayWidget,
+                    "3D": inspector.renderingWidget, "Contours": inspector.contoursWidget}
+        for name, section in sections.items():
+            inspector.tabs[name].click()
+            self.process(5)
+            self.assertTrue(section.isVisible(), name)
+            for other, otherSection in sections.items():
+                if other != name:
+                    self.assertFalse(otherSection.isVisible(), f"{other} in {name}")
+        # the selector of the data: above Inspect, Display, 3D and Contours,
+        # when the dataset has products
+        inspector.inspectFamily = 2
+        for name in sections:
+            inspector.tabs[name].click()
             self.process(2)
-            self.assertEqual(opened(), [name])
-        # collapsing the open one leaves none open
-        folds["Info"].setCollapsed(True)
-        self.assertEqual(opened(), [])
-        # the 3D rendering inside Display is not one of them
-        folds["Display"].setCollapsed(False)
-        inspector.renderingFold.setCollapsed(False)
+            self.assertTrue(inspector.inspectHeader.isVisible(), name)
+        inspector.tabs["Mask"].click()
         self.process(2)
-        self.assertEqual(opened(), ["Display"])
+        self.assertFalse(inspector.inspectHeader.isVisible())
+        inspector.inspectFamily = 1
+        # a 2D map: no 3D rendering, a note
+        image = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", "map_tabs")
+        image.SetAttribute("SlicerAstro.NAXIS", "2")
+        inspector.inspect(image)
+        inspector.tabs["3D"].click()
+        self.process(5)
+        self.assertFalse(inspector.renderingWidget.isVisible())
+        self.assertTrue(inspector.renderingEmpty.isVisible())
+        self.assertIn("data cubes", inspector.renderingEmpty.text)
+        inspector.inspect(volume)
+        self.process(5)
+        self.assertTrue(inspector.renderingWidget.isVisible())
+        self.assertFalse(inspector.renderingEmpty.isVisible())
+        slicer.mrmlScene.RemoveNode(image)
         workbench().exit()
 
     def test_MaskEditing(self):
@@ -1263,11 +1306,27 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         bar = wb.views.bars["3D0"]
         bar.refresh()
         self.assertIn(smoothed.GetName(), bar.detail.text)
-        # the dataset card clicked: the dataset back in all its views
+        # the dataset card clicked: the dataset back in all its views, the
+        # views fitted to it (the channel kept)
         wb.onDatasetClicked(volume)
         self.wait(0.4)
-        checkViews(volume)
+        for name in showing:
+            self.assertEqual(layoutManager.sliceWidget(name).mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                             volume.GetID(), name)
+        self.assertGreater(red.GetFieldOfView()[1], redFOV[1] * 1.2)
+        self.assertEqual(Astro.channelOfSlice(volume, red), 20)
+        # fitted: a fit now changes nothing
+        fitted = list(red.GetFieldOfView())
+        offset = red.GetSliceOffset()
+        layoutManager.sliceWidget("Red").sliceLogic().FitSliceToAll()
+        self.assertAlmostEqual(red.GetFieldOfView()[1], fitted[1], places=3)
+        red.SetSliceOffset(offset)
+        self.process()
         self.assertFalse(logic.IsProductShownInViews(smoothed))
+        self.assertIs(wb.activeVolume(), volume)
+        # zoom and camera of the fitted views, kept from now on
+        redFOV = list(red.GetFieldOfView())
+        position = list(camera.GetPosition())
         # the product clicked twice: shown, then the dataset back (the Show
         # buttons of the panels toggle the same way)
         wb.showProduct(smoothed.GetID())
@@ -1318,6 +1377,439 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         wb.refresh()
         self.wait(0.4)
         self.assertIs(inspector.inspected, smoothed)
+
+    def test_ProductsOfProducts(self):
+        """Products made from a product (the moment maps and the profile of a
+        smoothed cube): listed under it on the card of the dataset, the
+        dataset stays active (header, card, pipeline) while a panel makes
+        the smoothed cube its input, the steps are done, the scrubber and
+        the readout follow the cube shown in the views."""
+        import vtk
+        from AstroWorkbenchLib import Astro
+        volume = self.cube()
+        selection = slicer.app.applicationLogic().GetSelectionNode()
+        selection.SetActiveVolumeID(volume.GetID())
+        clone = slicer.modules.volumes.logic().CloneVolume
+        smoothed = clone(slicer.mrmlScene, volume, volume.GetName() + "_Filtered_Gaussian_1")
+        blanked = clone(slicer.mrmlScene, volume, volume.GetName() + "_Blank_1")
+        blanked.GetImageData().GetPointData().GetScalars().Fill(0)
+        blanked.GetImageData().Modified()
+        wb = workbench()
+        wb.enter()
+        wb.setViewLayout(2)
+        self.wait(0.6)
+        # the moment maps and a profile of the smoothed cube, computed with
+        # the smoothed cube as input (the panels make it the active volume)
+        mom0 = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_mom0")
+        mom0.SetAttribute("SlicerAstro.DATAMODEL", "ZEROMOMENTMAP")
+        mom0.SetAttribute("SlicerAstro.NAXIS", "2")
+        profile = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_Profile_1")
+        profile.SetAttribute("SlicerAstro.DATAMODEL", "PROFILE")
+        profile.SetAttribute("SlicerAstro.NAXIS", "1")
+        selection.SetActiveVolumeID(smoothed.GetID())
+        wb.refresh()
+        self.wait(0.4)
+
+        # the dataset stays the active one
+        self.assertIs(wb.activeVolume(), volume)
+        self.assertEqual(wb.activeVolumeID(), volume.GetID())
+        self.assertEqual(wb.header.contextLabel.text, volume.GetName())
+        self.assertEqual([Astro.sourceOf(node) for node in (smoothed, mom0, profile)], [volume] * 3)
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{volume.GetID()}")
+        self.assertTrue(card.active)
+        self.assertEqual(len(wb.drawer.cards), 1)
+        # the card: the products, those of the smoothed cube indented under
+        # it with their short names, the profile too
+        tree = Astro.productTree(volume, slicer.mrmlScene)
+        self.assertEqual([(product[4], depth, parent) for product, depth, parent in tree],
+                         [(smoothed, 0, volume), (mom0, 1, smoothed), (profile, 1, smoothed), (blanked, 0, volume)])
+        self.assertEqual(card.productCount(), 4)
+        mom0Button = slicer.util.findChild(card, f"Product_{mom0.GetID()}")
+        self.assertEqual(mom0Button.property("productName"), "mom0")
+        self.assertIn(f"Made from {smoothed.GetName()}", mom0Button.toolTip)
+        profileButton = slicer.util.findChild(card, f"Product_{profile.GetID()}")
+        self.assertEqual(profileButton.property("productName"), "Profile_1")
+        smoothedButton = slicer.util.findChild(card, f"Product_{smoothed.GetID()}")
+        self.assertEqual(smoothedButton.property("productName"), smoothed.GetName())
+        # the pipeline of the dataset: smoothed, blanked, moments and profile
+        # done; Inspect lists the data (not the profile)
+        inspector = wb.inspector
+        self.assertEqual(inspector.pipelineTitle.text, f"PIPELINE \u00B7 {volume.GetName().upper()}")
+        states = {button.step.name: button.step.state(volume) for button in inspector.stepButtons}
+        for name in ("Smooth", "Crop / blank", "Moments", "Profiles"):
+            self.assertEqual(states[name], "done", name)
+        self.assertEqual(states["PV diagram"], "ready")
+        self.assertEqual(sorted(inspector.inspectSelector.nodeIDFilter()),
+                         sorted(node.GetID() for node in (volume, smoothed, mom0, blanked)))
+
+        # the scrubber follows the cube shown in the active view: the smoothed
+        # cube in place of the dataset, then the dataset again
+        layoutManager = slicer.app.layoutManager()
+        red = layoutManager.sliceWidget("Red").mrmlSliceNode()
+        wb.setActiveView("Red")
+        wb.scrubberBar.scrubber.currentIndex = 25
+        self.process()
+        wb.showProduct(smoothed.GetID())
+        self.wait(0.4)
+        self.assertIs(wb.scrubberBar.volume, smoothed)
+        self.assertIs(wb.scrubberBar.sliceNode, red)
+        # shown in the views: the dot of its row on the card
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{volume.GetID()}")
+        self.assertTrue(card.isProductShown(smoothed.GetID()))
+        self.assertFalse(card.isProductShown(blanked.GetID()))
+        self.assertEqual(wb.scrubberBar.scrubber.currentIndex, 25)
+        wb.scrubberBar.scrubber.currentIndex = 30
+        self.process()
+        self.assertEqual(Astro.channelOfSlice(smoothed, red), 30)
+        # the dataset dragged back onto each view: the smoothed cube is no more
+        # shown in its place (its Show button of the panel says Show again)
+        logic = slicer.modules.astrovolume.logic()
+        self.assertTrue(logic.IsProductShownInViews(smoothed))
+        for key in [key for key in wb.views.bars if not key.startswith("Plot")]:
+            wb.dropNode(key, volume.GetID())
+            self.wait(0.2)
+        self.wait(0.3)
+        self.assertFalse(logic.IsProductShownInViews(smoothed))
+        # clicked again: in place of the dataset in every view, the 3D view too
+        wb.showProduct(smoothed.GetID())
+        self.wait(0.4)
+        rendering = logic.GetVolumeRenderingDisplayNode(smoothed, False)
+        self.assertTrue(rendering.GetVisibility())
+        self.assertTrue(rendering.IsDisplayableInView(wb.viewNodeID("3D0")))
+        self.assertEqual(layoutManager.sliceWidget("Red").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                         smoothed.GetID())
+        wb.onDatasetClicked(volume)
+        self.wait(0.4)
+        self.assertIs(wb.scrubberBar.volume, volume)
+        self.assertEqual(wb.scrubberBar.scrubber.currentIndex, 30)
+        # a map dropped on the view of the scrubber: the scrubber keeps its
+        # channel (no jump to the plane of the map)
+        wb.dropNode("Red", mom0.GetID())
+        self.wait(0.4)
+        self.assertEqual(wb.scrubberBar.scrubber.currentIndex, 30)
+        self.assertIs(Astro.sourceOf(wb.scrubberBar.volume), volume)
+        wb.onDatasetClicked(volume)
+        self.wait(0.4)
+        self.assertEqual(Astro.channelOfSlice(volume, red), 30)
+
+        # the readout: the data shown in the view under the cursor (the
+        # blanked copy: 0), with its name
+        wb.dropNode("Red", blanked.GetID())
+        self.wait(0.4)
+        sliceWidget = layoutManager.sliceWidget("Red")
+        view = sliceWidget.sliceView()
+        crosshair = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLCrosshairNode")
+        centre = Astro._matrix(volume, True).MultiplyPoint([67, 35, 30, 1.0])[:3]
+        xyToRAS = red.GetXYToRAS()
+        rasToXY = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Invert(xyToRAS, rasToXY)
+        xyz = rasToXY.MultiplyPoint([centre[0], centre[1], centre[2], 1.0])[:3]
+        crosshair.SetCursorPositionXYZ(xyz, red)
+        self.process()
+        status = wb.statusBar.labels
+        self.assertEqual(status["volume"].text, blanked.GetName())
+        self.assertIn(">0 ", status["value"].text)
+        self.assertNotEqual(Astro.readout(volume, centre)["value"], 0.0)
+        self.assertEqual(status["mask"].text, "")
+        # a mask of the dataset, shown: its segment under the cursor
+        labelmap = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLabelMapVolumeNode")
+        image = vtk.vtkImageData()
+        image.SetDimensions(volume.GetImageData().GetDimensions())
+        image.AllocateScalars(vtk.VTK_UNSIGNED_CHAR, 1)
+        image.GetPointData().GetScalars().Fill(0)
+        for i in range(62, 73):
+            for j in range(30, 41):
+                for k in range(25, 36):
+                    image.SetScalarComponentFromDouble(i, j, k, 0, 7)
+        labelmap.SetAndObserveImageData(image)
+        ijkToRAS = vtk.vtkMatrix4x4()
+        volume.GetIJKToRASMatrix(ijkToRAS)
+        labelmap.SetIJKToRASMatrix(ijkToRAS)
+        mask = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode", volume.GetName() + "_mask")
+        mask.SetReferenceImageGeometryParameterFromVolumeNode(volume)
+        slicer.modules.segmentations.logic().ImportLabelmapToSegmentationNode(labelmap, mask)
+        slicer.mrmlScene.RemoveNode(labelmap)
+        mask.CreateDefaultDisplayNodes()
+        segmentID = mask.GetSegmentation().GetNthSegmentID(0)
+        self.assertEqual(Astro.segmentAt(mask, centre)[0], segmentID)
+        self.assertIsNone(Astro.segmentAt(mask, Astro._matrix(volume, True).MultiplyPoint([5, 5, 5, 1.0])[:3]))
+        wb.onDatasetClicked(volume)
+        self.wait(0.4)
+        crosshair.SetCursorPositionXYZ(xyz, red)
+        self.process()
+        self.assertEqual(status["volume"].text, volume.GetName())
+        self.assertIn(mask.GetSegmentation().GetSegment(segmentID).GetName(), status["mask"].text)
+        self.assertIn(f"({mask.GetName()})", status["mask"].text)
+
+        # a profile clicked: the views with the plot, showing the profiles
+        # of the smoothed cube (the profile here has no plot series: none)
+        wb.showProduct(profile.GetID())
+        self.wait(0.4)
+        self.assertEqual(layoutManager.layoutLogic().GetLayoutNode().GetViewArrangement(), wb.PLOT_VIEWS)
+        self.assertIs(wb.activeVolume(), volume)
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{volume.GetID()}")
+        self.assertTrue(card.isProductShown(mask.GetID()))
+
+        # a 3D view added by a module (e.g. while smoothing) shifts the
+        # indices of the 3D views: one bar per view, keyed by its index now
+        viewNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLViewNode")
+        viewNode.SetLayoutName("AstroTestExtra")
+        viewNode.SetLayoutLabel("E")
+        self.process()
+        wb.setViewLayout(2)
+        self.wait(0.4)
+        for index in range(layoutManager.threeDViewCount):
+            widget = layoutManager.threeDWidget(index)
+            bars = [child for child in widget.findChildren("QFrame") if child.objectName == "AstroViewBar"]
+            self.assertLessEqual(len(bars), 1, widget.objectName)
+            if f"3D{index}" in wb.views.bars:
+                self.assertIs(wb.views.bars[f"3D{index}"].threeDWidget, widget)
+
+    def test_ProductActions(self):
+        """The dots of the cards (amber: shown in the active view, green: in
+        another view; they follow the visibility), a cube dropped on a view
+        (shown there only, the active dataset stays), a click on the card
+        (views fitted, channel kept), products renamed and deleted from
+        the card (still products of their data for the Workbench and the
+        panels), profiles shown and hidden with a click, the outputs of the
+        panels after a map removed."""
+        import vtk
+        from AstroWorkbenchLib import Astro
+        volume = self.cube()
+        selection = slicer.app.applicationLogic().GetSelectionNode()
+        selection.SetActiveVolumeID(volume.GetID())
+        clone = slicer.modules.volumes.logic().CloneVolume
+        smoothed = clone(slicer.mrmlScene, volume, volume.GetName() + "_Filtered_Gaussian_1")
+        other = clone(slicer.mrmlScene, volume, "OtherCube")
+        mom0 = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_mom0")
+        mom0.SetAttribute("SlicerAstro.DATAMODEL", "ZEROMOMENTMAP")
+        mom0.SetAttribute("SlicerAstro.NAXIS", "2")
+        mom1 = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_mom1")
+        mom1.SetAttribute("SlicerAstro.DATAMODEL", "FIRSTMOMENTMAP")
+        mom1.SetAttribute("SlicerAstro.NAXIS", "2")
+        profile = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_Profile_1")
+        profile.SetAttribute("SlicerAstro.DATAMODEL", "PROFILE")
+        profile.SetAttribute("SlicerAstro.NAXIS", "1")
+        # the plot series of the profile, as the Profiles panel makes them
+        table = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLTableNode", profile.GetName() + "_Table")
+        for column in ("Velocity", "Flux"):
+            array = vtk.vtkDoubleArray()
+            array.SetName(column)
+            array.SetNumberOfTuples(3)
+            table.AddColumn(array)
+        profile.SetNodeReferenceID(Astro.PROFILE_TABLE_ROLE, table.GetID())
+        series = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLPlotSeriesNode", profile.GetName())
+        series.SetAndObserveTableNodeID(table.GetID())
+        series.SetXColumnName("Velocity")
+        series.SetYColumnName("Flux")
+        chart = slicer.util.getFirstNodeByClassByName("vtkMRMLPlotChartNode", Astro.PROFILE_CHART_NAME) or \
+            slicer.mrmlScene.AddNewNodeByClass("vtkMRMLPlotChartNode", Astro.PROFILE_CHART_NAME)
+        wb = workbench()
+        wb.enter()
+        wb.setViewLayout(2)
+        wb.activate(volume)
+        self.wait(0.6)
+        layoutManager = slicer.app.layoutManager()
+        logic = slicer.vtkSlicerAstroVolumeLogic
+        card = lambda node: slicer.util.findChild(wb.drawer, f"DatasetCard_{node.GetID()}")
+        ACTIVE, OTHER = slicer.qSlicerAstroDatasetCard.ShownInActiveView, slicer.qSlicerAstroDatasetCard.ShownInAView
+
+        # the dot of the dataset: in the active view (amber)
+        wb.setActiveView("Red")
+        self.wait(0.3)
+        self.assertEqual(card(volume).shownState(), ACTIVE)
+        self.assertEqual(card(other).shownState(), slicer.qSlicerAstroDatasetCard.ShownNowhere)
+        # another cube dropped on a view: shown there only, the active
+        # dataset stays; the view dropped on is the active one
+        wb.dropNode("Yellow", other.GetID())
+        self.wait(0.4)
+        self.assertIs(wb.activeVolume(), volume)
+        self.assertEqual(layoutManager.sliceWidget("Yellow").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                         other.GetID())
+        self.assertEqual(layoutManager.sliceWidget("Red").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                         volume.GetID())
+        self.assertEqual(card(other).shownState(), ACTIVE)
+        self.assertEqual(card(volume).shownState(), OTHER)
+        wb.setActiveView("Red")
+        self.wait(0.2)
+        self.assertEqual(card(other).shownState(), OTHER)
+        self.assertEqual(card(volume).shownState(), ACTIVE)
+        # a click on the card: the dataset back in every view, the views
+        # fitted (the channel kept)
+        red = layoutManager.sliceWidget("Red").mrmlSliceNode()
+        wb.scrubberBar.scrubber.currentIndex = 30
+        self.process()
+        fieldOfView = list(red.GetFieldOfView())
+        red.SetFieldOfView(fieldOfView[0] * 0.2, fieldOfView[1] * 0.2, fieldOfView[2])
+        wb.onDatasetClicked(volume)
+        self.wait(0.4)
+        self.assertGreater(red.GetFieldOfView()[0], fieldOfView[0] * 0.5)
+        self.assertEqual(Astro.channelOfSlice(volume, red), 30)
+        # the 3D view fitted to the data it shows (the cube), not to the
+        # labels of the sky axes
+        from AstroWorkbenchLib import Views
+        threeD = layoutManager.threeDWidget(0)
+        if wb.visibility.renderedVolume(threeD.mrmlViewNode().GetID()) is volume:
+            cubeBounds = [0.0] * 6
+            volume.GetRASBounds(cubeBounds)
+            shownBounds = Views.visibleBoundsIn3DView(threeD.mrmlViewNode())
+            for axis in range(6):
+                self.assertAlmostEqual(shownBounds[axis], cubeBounds[axis], places=3)
+            camera = threeD.threeDView().renderWindow().GetRenderers().GetFirstRenderer().GetActiveCamera()
+            for axis in range(3):
+                self.assertAlmostEqual(camera.GetFocalPoint()[axis],
+                                       0.5 * (cubeBounds[2 * axis] + cubeBounds[2 * axis + 1]), places=2)
+        self.assertEqual(card(other).shownState(), slicer.qSlicerAstroDatasetCard.ShownNowhere)
+
+        # a mask: its dot follows its visibility
+        mask = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode", volume.GetName() + "_mask")
+        mask.SetReferenceImageGeometryParameterFromVolumeNode(volume)
+        mask.CreateDefaultDisplayNodes()
+        mask.GetSegmentation().AddEmptySegment("Source1")
+        wb.refresh()
+        self.wait(0.6)
+        self.assertTrue(logic.IsMaskSegmentation(mask))
+        self.assertTrue(card(volume).isProductShown(mask.GetID()))
+        mask.GetDisplayNode().SetVisibility(False)
+        self.wait(0.4)
+        self.assertFalse(card(volume).isProductShown(mask.GetID()))
+        mask.GetDisplayNode().SetVisibility(True)
+        self.wait(0.4)
+        self.assertTrue(card(volume).isProductShown(mask.GetID()))
+        # the mask dragged onto a view: also shown there (hidden: there
+        # only; shown in every view of its cube: as it is), if the view
+        # shows its cube (not on another cube: a message); clicked on the
+        # card: in every view of its cube again
+        redID, greenID = wb.viewNodeID("Red"), wb.viewNodeID("Green")
+        wb.dropNode("Green", other.GetID())
+        self.wait(0.3)
+        wb.dropNode("Green", mask.GetID())
+        self.wait(0.3)
+        self.assertNotIn(greenID, list(mask.GetDisplayNode().GetViewNodeIDs()))
+        self.assertIn(mask.GetName(), wb.statusBar.hint.text)
+        everywhere = sorted(mask.GetDisplayNode().GetViewNodeIDs())
+        self.assertGreater(len(everywhere), 1)
+        wb.dropNode("Red", mask.GetID())
+        self.wait(0.3)
+        self.assertEqual(sorted(mask.GetDisplayNode().GetViewNodeIDs()), everywhere)
+        wb.showProduct(mask.GetID())
+        self.wait(0.3)
+        self.assertFalse(wb.isMaskShown(mask))
+        wb.dropNode("Red", mask.GetID())
+        self.wait(0.3)
+        self.assertTrue(wb.isMaskShown(mask))
+        self.assertEqual(list(mask.GetDisplayNode().GetViewNodeIDs()), [redID])
+        secondKey = next(key for key in ("Yellow", "3D0", "Green", "Slice4", "Slice5")
+                         if wb.viewNodeID(key) in wb.visibility.allowedViews(mask) and key != "Red")
+        wb.dropNode(secondKey, mask.GetID())
+        self.wait(0.3)
+        self.assertEqual(sorted(mask.GetDisplayNode().GetViewNodeIDs()), sorted([redID, wb.viewNodeID(secondKey)]))
+        wb.showProduct(mask.GetID())
+        self.wait(0.3)
+        self.assertTrue(wb.isMaskShown(mask))
+        self.assertGreater(len(mask.GetDisplayNode().GetViewNodeIDs()), 1)
+        wb.onDatasetClicked(volume)
+        self.wait(0.4)
+
+        # a profile clicked: shown in the plot (in its own colour: another
+        # profile in the chart has its colour), clicked again: hidden
+        orange = (230 / 255., 159 / 255., 0.)
+        series.SetColor(*orange)
+        shownSeries = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLPlotSeriesNode", "OtherProfile")
+        shownSeries.SetColor(*orange)
+        chart.AddAndObservePlotSeriesNodeID(shownSeries.GetID())
+        wb.showProduct(profile.GetID())
+        self.wait(0.4)
+        self.assertNotAlmostEqual(series.GetColor()[2], shownSeries.GetColor()[2], places=2)
+        self.assertEqual(layoutManager.layoutLogic().GetLayoutNode().GetViewArrangement(), wb.PLOT_VIEWS)
+        self.assertTrue(chart.HasPlotSeriesNodeID(series.GetID()))
+        self.assertEqual(layoutManager.plotWidget(0).mrmlPlotViewNode().GetPlotChartNodeID(), chart.GetID())
+        self.assertTrue(card(volume).isProductShown(profile.GetID()))
+        wb.showProduct(profile.GetID())
+        self.wait(0.4)
+        self.assertFalse(chart.HasPlotSeriesNodeID(series.GetID()))
+        self.assertFalse(card(volume).isProductShown(profile.GetID()))
+
+        # renamed from the card (Enter in the field of its row)
+        def rename(node, name):
+            card(volume).startProductRename(node.GetID())
+            edit = slicer.util.findChild(card(volume), "ProductRenameEdit")
+            self.assertEqual(edit.text, node.GetName())
+            edit.text = name
+            edit.returnPressed()
+            self.wait(0.4)
+            self.assertEqual(node.GetName(), name)
+        rename(mom0, "Total intensity")
+        # still the moment-0 map of the smoothed cube: under it on the card,
+        # the Moments step done
+        tree = [(product[4], depth, parent) for product, depth, parent in Astro.productTree(volume, slicer.mrmlScene)]
+        self.assertIn((mom0, 1, smoothed), tree)
+        self.assertEqual(mom0.GetAttribute(Astro.PRODUCT_NAME_ATTRIBUTE), smoothed.GetName() + "_mom0")
+        self.assertIs(mom0.GetNodeReference(Astro.PRODUCT_OF_ROLE), smoothed)
+        states = {button.step.name: button.step.state(volume) for button in wb.inspector.stepButtons}
+        self.assertEqual(states["Moments"], "done")
+        # the smoothed cube renamed: its products stay under it, it stays
+        # the smoothed copy (Smooth step done, the panels reuse it), the
+        # profile stays a profile of it (Profiles panel)
+        smoothedName = smoothed.GetName()
+        rename(smoothed, "Smoothed WEIN069")
+        tree = [(product[4], depth, parent) for product, depth, parent in Astro.productTree(volume, slicer.mrmlScene)]
+        for node in (mom0, mom1, profile):
+            self.assertIn((node, 1, smoothed), tree)
+        self.assertIn((smoothed, 0, volume), tree)
+        self.assertTrue(logic.HasProductToken(smoothed, "_Filtered_"))
+        self.assertTrue(logic.IsProductOf(profile, smoothed, "_Profile_"))
+        self.assertFalse(logic.IsProductOf(profile, volume, "_Profile_"))
+        self.assertEqual(logic.GetProductName(smoothed), smoothedName)
+        states = {button.step.name: button.step.state(volume) for button in wb.inspector.stepButtons}
+        self.assertEqual(states["Smooth"], "done")
+        self.assertEqual(states["Profiles"], "done")
+        # a product made after the rename: named after the new name, under it
+        mom2 = clone(slicer.mrmlScene, smoothed, smoothed.GetName() + "_mom2")
+        mom2.SetAttribute("SlicerAstro.DATAMODEL", "SECONDMOMENTMAP")
+        mom2.SetAttribute("SlicerAstro.NAXIS", "2")
+        self.assertIs(Astro.parentOf(mom2, Astro.astroVolumes(slicer.mrmlScene)), smoothed)
+        # the series of a renamed profile: the legend follows
+        rename(profile, "Spectrum")
+        self.assertEqual(series.GetName(), "Spectrum")
+        # Escape: no rename
+        card(volume).startProductRename(mom1.GetID())
+        edit = slicer.util.findChild(card(volume), "ProductRenameEdit")
+        edit.text = "nothing"
+        card(volume).cancelProductEdits()
+        self.process()
+        self.assertNotEqual(mom1.GetName(), "nothing")
+        self.assertTrue(slicer.util.findChild(card(volume), f"Product_{mom1.GetID()}").visible)
+
+        # an output of the Moment maps panel removed: no other map takes its
+        # place (the next computation makes a new one)
+        panel = slicer.modules.astromomentmaps.widgetRepresentation()
+        selector = slicer.util.findChild(panel, "ZeroMomentVolumeNodeSelector")
+        selector.setCurrentNode(mom0)
+        self.process()
+        slicer.mrmlScene.RemoveNode(mom0)
+        self.process()
+        self.assertIsNone(selector.currentNode())
+
+        # deleted from the card, confirmed in place: with its products
+        wb.refresh()
+        self.wait(0.4)
+        card(volume).requestProductDelete(smoothed.GetID())
+        confirm = slicer.util.findChild(card(volume), "ProductDeleteConfirm")
+        self.assertIn("3 products made from it", slicer.util.findChild(confirm, "ProductDeleteMore").text)
+        self.assertLessEqual(card(volume).width, wb.drawer.cardsLayout.parentWidget().width)
+        slicer.util.findChild(confirm, "ProductDeleteCancel").click()
+        self.process()
+        self.assertIsNotNone(smoothed.GetScene())
+        card(volume).requestProductDelete(smoothed.GetID())
+        confirm = slicer.util.findChild(card(volume), "ProductDeleteConfirm")
+        slicer.util.findChild(confirm, "ProductDeleteAccept").click()
+        self.wait(0.4)
+        for node in (smoothed, mom1, mom2, profile, table, series):
+            self.assertIsNone(node.GetScene())
+        self.assertIsNotNone(volume.GetScene())
+        self.assertIsNotNone(other.GetScene())
+        self.assertIs(wb.activeVolume(), volume)
 
     def test_Theme(self):
         """The theme switch restyles the Workbench."""
@@ -2068,10 +2560,238 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertIsNone(slicer.app.activeModalWidget())
         self.delayDisplay("Test passed")
 
+    def test_ProductsArrow(self):
+        """The arrow of a card shows or hides its products without making
+        the dataset active; by default only the active card lists them."""
+        import AstroSampleData
+        import SampleData
+        from AstroWorkbenchLib import Astro
+
+        workbench().enter()
+        self.process()
+        wb = workbench()
+        logic = AstroSampleData.AstroSampleDataLogic()
+        cube = logic.downloadSample("WEIN069")
+        logic.downloadSample("WEIN069_MASK")
+        other = SampleData.downloadSample("NGC2403")
+        wb.activate(other)
+        self.wait(0.6)
+
+        def card(volume):
+            return next(card for card in wb.drawer.cards if card.volumeID() == volume.GetID())
+
+        products = slicer.util.findChild(card(cube), "DatasetProducts")
+        self.assertTrue(products.visible)
+        # the dot of the card shown or hidden: the card keeps its height
+        heights = set()
+        for state in (slicer.qSlicerAstroDatasetCard.ShownNowhere, slicer.qSlicerAstroDatasetCard.ShownInActiveView,
+                      slicer.qSlicerAstroDatasetCard.ShownInAView):
+            card(cube).setShown(state)
+            self.process()
+            heights.add(card(cube).sizeHint.height())
+        self.assertEqual(len(heights), 1)
+        self.assertFalse(card(cube).productsExpanded)
+        self.assertFalse(card(cube).isProductsExpandedChosen())
+        # their number and the arrow at the end of the chips (amber while
+        # hidden); the chips elided, the card no wider than the drawer
+        self.assertEqual(products.text, str(card(cube).productCount()))
+        self.assertFalse(products.property("expanded"))
+        chips = slicer.util.findChild(card(cube), "DatasetProducts").parentWidget()
+        self.assertLessEqual(chips.minimumSizeHint.width(), card(cube).width)
+        # shown with the arrow; the dataset not made active, the choice kept;
+        # the card at its new height at once, its header in place (no
+        # flashing)
+        headerTop = card(cube).layout().itemAt(0).geometry().top()
+        products.click()
+        self.assertEqual(card(cube).height, card(cube).sizeHint.height())
+        self.assertEqual(card(cube).layout().itemAt(0).geometry().top(), headerTop)
+        self.process()
+        self.assertTrue(card(cube).productsExpanded)
+        self.assertTrue(products.property("expanded"))
+        self.assertTrue(card(cube).parentWidget().updatesEnabled)
+        self.assertIs(wb.activeVolume(), other)
+        wb.drawer.refresh()
+        self.process()
+        self.assertTrue(card(cube).productsExpanded)
+        self.assertTrue(slicer.util.findChild(card(cube), "Product_" + Astro.cataloguesOf(cube)[0].GetID()).visible)
+        # the dataset made active, then no longer: the default again
+        wb.onDatasetClicked(cube)
+        self.wait(0.6)
+        self.assertTrue(card(cube).productsExpanded)
+        self.assertFalse(card(cube).isProductsExpandedChosen())
+        # the active card: hidden with the arrow, shown again
+        slicer.util.findChild(card(cube), "DatasetProducts").click()
+        self.process()
+        self.assertFalse(card(cube).productsExpanded)
+        self.assertIs(wb.activeVolume(), cube)
+        wb.onDatasetClicked(other)
+        self.wait(0.6)
+        self.assertFalse(card(cube).productsExpanded)
+        self.assertFalse(card(cube).isProductsExpandedChosen())
+
+    def test_DraggedOntoEveryView(self):
+        """A product dragged onto every view, then clicked: recognised as
+        shown in all the views (a mask and a catalogue are hidden, a cube
+        gives the views back to the dataset)."""
+        import AstroSampleData
+        from AstroWorkbenchLib import Astro
+
+        logic = AstroSampleData.AstroSampleDataLogic()
+        volume = logic.downloadSample("WEIN069")
+        logic.downloadSample("WEIN069_MASK")
+        smoothed = slicer.modules.volumes.logic().CloneVolume(slicer.mrmlScene, volume,
+                                                              volume.GetName() + "_Filtered_Box_1")
+        wb = workbench()
+        wb.enter()
+        wb.activate(volume)
+        wb.setViewLayout(2)
+        self.wait(0.8)
+        keys = sorted(wb.mappedViewKeys())
+        self.assertGreaterEqual(len(keys), 4)
+
+        # the catalogue: hidden, then dragged onto every view
+        table = Astro.cataloguesOf(volume)[0]
+        points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertFalse(wb.shownViews().get(table.GetID()))
+        for key in keys:
+            wb.dropNode(key, table.GetID())
+            self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), set(keys))
+        self.assertEqual(points.GetDisplayNode().GetNumberOfViewNodeIDs(), 0)
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertFalse(wb.shownViews().get(table.GetID()))
+
+        # the mask: hidden, then dragged onto every view showing the cube
+        mask = slicer.modules.astrovolume.logic().GetMaskSegmentationForVolume(volume, False)
+        self.assertIsNotNone(mask)
+        if wb.isMaskShown(mask):
+            wb.showProduct(mask.GetID())
+            self.wait(0.3)
+        self.assertFalse(wb.isMaskShown(mask))
+        allowed = [key for key in keys if wb.viewNodeID(key) in wb.visibility.allowedViews(mask)]
+        self.assertGreaterEqual(len(allowed), 2)
+        for key in allowed:
+            wb.dropNode(key, mask.GetID())
+            self.wait(0.2)
+        self.assertNotIn(mask.GetID(), wb.visibility.only)
+        self.assertTrue(wb.isMaskShown(mask))
+        wb.showProduct(mask.GetID())
+        self.wait(0.3)
+        self.assertFalse(wb.isMaskShown(mask))
+
+        # the smoothed cube: dragged onto every view, the dataset in none;
+        # a click gives the views back to the dataset
+        for key in keys:
+            wb.dropNode(key, smoothed.GetID())
+            self.wait(0.3)
+        shown = wb.shownViews()
+        self.assertFalse(shown.get(volume.GetID()))
+        self.assertTrue(shown.get(smoothed.GetID()))
+        wb.showProduct(smoothed.GetID())
+        self.wait(0.6)
+        shown = wb.shownViews()
+        self.assertTrue(shown.get(volume.GetID()))
+        self.assertFalse(shown.get(smoothed.GetID()))
+        self.assertIs(wb.activeVolume(), volume)
+
+    def test_DeletedAndLoadedAgain(self):
+        """A dataset deleted and loaded again (its node can get the ID of the
+        deleted one): arranged in the views again, rendered in 3D, fitted."""
+        workbench().enter()
+        self.process()
+        wb = workbench()
+        layoutManager = slicer.app.layoutManager()
+        red = layoutManager.sliceWidget("Red").mrmlSliceNode()
+        viewNode = layoutManager.threeDWidget(0).mrmlViewNode()
+        cube = self.cube()
+        self.wait(1.0)
+        rendered = wb.visibility.renderedVolume(viewNode.GetID())
+        self.assertIsNotNone(rendered)
+        self.assertEqual(rendered.GetID(), cube.GetID())
+        fitted = list(red.GetFieldOfView())
+        wb.drawer.deleteDataset(cube, ask=False, withProducts=True)
+        self.wait(0.5)
+        self.assertIsNone(wb.visibility.renderedVolume(viewNode.GetID()))
+        red.SetFieldOfView(fitted[0] / 3, fitted[1] / 3, fitted[2])
+        cube = self.cube()
+        self.wait(1.0)
+        rendered = wb.visibility.renderedVolume(viewNode.GetID())
+        self.assertIsNotNone(rendered)
+        self.assertEqual(rendered.GetID(), cube.GetID())
+        self.assertAlmostEqual(red.GetFieldOfView()[1], fitted[1], places=2)
+
+    def test_MaskDeletedCatalogueKept(self):
+        """The mask of a SoFiA catalogue deleted from the card: the catalogue
+        stays a product of the cube (its sources shown); the mask loaded
+        again from its file: the catalogue is placed on it again."""
+        import os
+
+        import AstroSampleData
+        import vtk
+
+        from AstroWorkbenchLib import Astro
+        workbench().enter()
+        self.process()
+        wb = workbench()
+        logic = AstroSampleData.AstroSampleDataLogic()
+        cube = logic.downloadSample("WEIN069")
+        logic.downloadSample("WEIN069_MASK")
+        slicer.util.selectModule("AstroWorkbench")
+        wb.activate(cube)
+        self.process(30)
+        table = Astro.cataloguesOf(cube)[0]
+        mask = slicer.mrmlScene.GetNodeByID(table.GetAttribute("SlicerAstro.SoFiAReference"))
+        self.assertTrue(mask.IsA("vtkMRMLSegmentationNode"))
+        # the file of the sample, in the cache of the scene
+        path = os.path.join(slicer.mrmlScene.GetCacheManager().GetRemoteCacheDirectory(), "WEIN069_mask.fits")
+        self.assertTrue(os.path.exists(path), path)
+        wb.inspector.showSources(table)
+        self.process()
+
+        def card():
+            # the cards are made again by each refresh: the one shown
+            name = f"DatasetCard_{cube.GetID()}"
+            cards = [widget for widget in slicer.util.mainWindow().findChildren(qt.QWidget, name)
+                     if not widget.isHidden()]
+            self.assertEqual(len(cards), 1)
+            return cards[0]
+
+        products = card().productCount()
+        card().requestProductDelete(mask.GetID())
+        confirm = slicer.util.findChild(card(), "ProductDeleteConfirm")
+        slicer.util.findChild(confirm, "ProductDeleteAccept").click()
+        self.process(30)
+        self.assertIsNone(mask.GetScene())
+        # the catalogue: still in the scene, a product of the cube
+        self.assertIsNotNone(table.GetScene())
+        self.assertEqual(Astro.cataloguesOf(cube), [table])
+        self.assertEqual(table.GetAttribute("SlicerAstro.SoFiAReference"), cube.GetID())
+        self.assertFalse(slicer.util.findChild(card(), f"Product_{table.GetID()}").isHidden())
+        self.assertEqual(card().productCount(), products - 1)
+
+        # the mask loaded again: the catalogue on it again
+        loaded = vtk.vtkCollection()
+        self.assertTrue(slicer.app.coreIOManager().loadNodes("SegmentationFile", {"fileName": path}, loaded))
+        self.process(30)
+        masks = [loaded.GetItemAsObject(i) for i in range(loaded.GetNumberOfItems())]
+        self.assertEqual(len(masks), 1)
+        self.assertEqual(table.GetAttribute("SlicerAstro.SoFiAReference"), masks[0].GetID())
+        self.assertIsNone(table.GetAttribute("SlicerAstro.SoFiAMaskRemoved"))
+        self.assertEqual(Astro.cataloguesOf(cube), [table])
+        wb.refresh()
+        self.process()
+        self.assertFalse(slicer.util.findChild(card(), f"Product_{masks[0].GetID()}").isHidden())
+        wb.inspector.showSources(table)
+        self.process()
+
     def test_Sources(self):
-        """A SoFiA catalogue: a product of its cube ("N sources"), its table
-        in Inspect > Sources; a click on a source moves the views to it and
-        selects its point."""
+        """A SoFiA catalogue: a product of its cube ("N sources"), its points
+        in the views (a click on its row of the card shows or hides them, a
+        drag shows them in one view), its table in Inspect > Sources; a click
+        on a source moves the views to it and selects its point."""
         import os
 
         import AstroSampleData
@@ -2095,8 +2815,55 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(len(products), 1)
         self.assertIn(f"{rows} source", products[0][2])
 
-        # the product opens the Sources section with the catalogue
-        workbench().showProduct(table.GetID())
+        # loaded: its points in all the views, with their names, locked
+        wb = workbench()
+        points = slicer.vtkSlicerAstroVolumeLogic.GetSourceCataloguePoints(table)
+        displayNode = points.GetDisplayNode()
+        self.assertTrue(displayNode.GetVisibility2D())
+        self.assertTrue(displayNode.GetVisibility3D())
+        self.assertFalse(displayNode.GetSliceProjection())
+        everywhere = wb.shownViews().get(table.GetID(), set())
+        self.assertIn("Red", everywhere)
+        self.assertIn("3D0", everywhere)
+        # a click on its row of the card: hidden; again: shown in all the
+        # views with the names, Move off (the Sources tab is not opened)
+        page = wb.inspector.stack.currentIndex
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertFalse(wb.shownViews().get(table.GetID()))
+        self.assertEqual(wb.inspector.stack.currentIndex, page)
+        displayNode.SetPointLabelsVisibility(False)
+        slicer.vtkSlicerAstroVolumeLogic.SetSourcePointsLocked(table, False)
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), everywhere)
+        self.assertTrue(displayNode.GetPointLabelsVisibility())
+        self.assertTrue(slicer.vtkSlicerAstroVolumeLogic.GetSourcePointsLocked(table))
+        self.assertEqual(wb.inspector.stack.currentIndex, page)
+        # dragged onto a view: also there (shown in all the views: as they
+        # are; hidden: there only); a click: in all the views again
+        wb.dropNode("Red", table.GetID())
+        self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), everywhere)
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertFalse(wb.shownViews().get(table.GetID()))
+        wb.dropNode("Red", table.GetID())
+        self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), {"Red"})
+        self.assertFalse(displayNode.GetVisibility3D())
+        wb.dropNode("3D0", table.GetID())
+        self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), {"Red", "3D0"})
+        self.assertTrue(displayNode.GetVisibility2D())
+        self.assertTrue(displayNode.GetVisibility3D())
+        wb.showProduct(table.GetID())
+        self.process()
+        self.assertEqual(wb.shownViews().get(table.GetID()), everywhere)
+        self.assertEqual(displayNode.GetNumberOfViewNodeIDs(), 0)
+
+        # the Sources tab with the catalogue
+        wb.inspector.showSources(table)
         self.process()
         section = workbench().inspector.sourcesWidget
         self.assertEqual(workbench().inspector.stack.currentIndex, 4)

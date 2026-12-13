@@ -477,9 +477,9 @@ void qSlicerAstroMaskingModuleWidgetPrivate::updateResult()
   vtkMRMLAstroVolumeNode* output = (this->parametersNode && q->mrmlScene() &&
     this->parametersNode->GetOutputVolumeNodeID()) ? vtkMRMLAstroVolumeNode::SafeDownCast(
       q->mrmlScene()->GetNodeByID(this->parametersNode->GetOutputVolumeNodeID())) : nullptr;
-  const std::string name = output && output->GetName() ? output->GetName() : "";
   const bool show = output && output->GetImageData() &&
-    (name.find("_Blank_") != std::string::npos || name.find("_Crop_") != std::string::npos);
+    (vtkSlicerAstroVolumeLogic::HasProductToken(output, "_Blank_") ||
+     vtkSlicerAstroVolumeLogic::HasProductToken(output, "_Crop_"));
   if (show)
     {
     this->ResultCard->setVolume(output);
@@ -1336,8 +1336,8 @@ void qSlicerAstroMaskingModuleWidget::onApply()
       {
       outputVolume = nullptr;
       }
-    else if (name.find("_Blank_") != std::string::npos ||
-             name.find("_Crop_") != std::string::npos )
+    else if (vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Blank_") ||
+             vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Crop_"))
       {
       vtkMRMLAstroVolumeStorageNode* astroStorage =
         vtkMRMLAstroVolumeStorageNode::SafeDownCast(outputVolume->GetStorageNode());

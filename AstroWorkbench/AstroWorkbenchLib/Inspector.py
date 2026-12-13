@@ -88,17 +88,18 @@ class ProductStep(PipelineStep):
         self.nameTokens = nameTokens
 
     def isDone(self, volume):
-        for productID, name, detail, icon, node in Astro.productsOf(volume, slicer.mrmlScene):
+        # the products of the dataset and of its products (e.g. the moment
+        # maps of its smoothed copy)
+        for (productID, name, detail, icon, node), depth, parent in Astro.productTree(volume, slicer.mrmlScene):
             if node.IsA("vtkMRMLAstroVolumeNode"):
                 if Astro.attribute(node, "DATAMODEL", "") in self.datamodels:
                     return True
-                if any((node.GetName() or "").startswith(f"{volume.GetName()}_{token}_")
-                       for token in self.nameTokens):
+                if any(Astro.hasProductToken(node, parent, token) for token in self.nameTokens):
                     return True
                 if (self.cubeProduct and Astro.dimensions(node) >= 3 and
+                        Astro.attribute(node, "DATAMODEL", "") not in Astro.PRODUCT_DATAMODELS and
                         not node.GetAttribute(REPROJECT_INPUTS_ATTRIBUTE) and
-                        not any((node.GetName() or "").startswith(f"{volume.GetName()}_{token}_")
-                                for token in ("Crop", "Blank"))):
+                        not any(Astro.hasProductToken(node, parent, token) for token in ("Crop", "Blank"))):
                     return True
         return False
 
@@ -115,9 +116,12 @@ class ReprojectStep(PipelineStep):
     def isDone(self, volume):
         if volume is None:
             return False
+        # reprojected from the dataset or from one of its products
+        family = {volume.GetID()} | {node.GetID() for (productID, name, detail, icon, node), depth, parent
+                                     in Astro.productTree(volume, slicer.mrmlScene)}
         for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
             inputs = node.GetAttribute(REPROJECT_INPUTS_ATTRIBUTE)
-            if inputs and volume.GetID() in inputs.split(";"):
+            if inputs and family & set(inputs.split(";")):
                 return True
         return False
 
@@ -127,7 +131,7 @@ STEPS = [
     ProductStep("Crop / blank", "module-masking", "AstroMasking", nameTokens=("Crop", "Blank")),
     ProductStep("Moments", "module-moment-maps", "AstroMomentMaps",
                 datamodels=("ZEROMOMENTMAP", "FIRSTMOMENTMAP", "SECONDMOMENTMAP")),
-    ProductStep("Profiles", "module-profiles", "AstroProfiles"),
+    ProductStep("Profiles", "module-profiles", "AstroProfiles", datamodels=("PROFILE",)),
     ProductStep("PV slice", "module-pv-slice", "AstroPVSlice"),
     ProductStep("PV diagram", "module-pv-diagram", "AstroPVDiagram", datamodels=("PVDIAGRAM",)),
     ReprojectStep("Reproject", "module-reproject", "AstroReproject"),
@@ -199,8 +203,14 @@ class InspectorTabBar(qt.QFrame):
 class Inspector(qt.QFrame):
 
     # theme icons of the tabs (two colours: the amber part stays amber)
-    TAB_ICONS = {"Inspect": "tabInspect", "Mask": "tabMask", "Sources": "tabSources", "Measure": "tabMeasure",
-                 "Process": "tabProcess", "Model": "tabModel"}
+    TAB_ICONS = {"Inspect": "tabInspect", "Display": "tabDisplay", "3D": "tabRendering", "Contours": "tabContours",
+                 "Mask": "tabMask", "Sources": "tabSources", "Measure": "tabMeasure", "Process": "tabProcess",
+                 "Model": "tabModel"}
+    # pages of the stack showing the data chosen in the Inspect selector
+    INSPECT_PAGES = (0, 6, 7, 8)
+    # the names of the tabs: the long one when there is room, else the short
+    # one (fitTabs)
+    TAB_NAMES = {"Display": ("2D Display", "2D"), "3D": ("3D Display", "3D")}
 
     def __init__(self, workbench, parent=None):
         qt.QFrame.__init__(self, parent)
@@ -209,9 +219,9 @@ class Inspector(qt.QFrame):
         self.shownPanel = None
         self.setProperty("astroRole", "inspector")
         self.setObjectName("WorkbenchInspector")
-        # the six tabs fit (Inspect, Mask, Sources, Measure, Process, Model):
-        # with their icons when it is wide enough, else the icons only, but
-        # the open tab (fitTabs)
+        # the nine tabs fit (Inspect, 2D Display, 3D Display, Contours, Mask,
+        # Sources, Measure, Process, Model): with their icons when it is wide
+        # enough, else the icons only, but the open tab (fitTabs)
         self.setMinimumWidth(432)
         self.setMaximumWidth(640)
         layout = qt.QVBoxLayout(self)
@@ -227,14 +237,20 @@ class Inspector(qt.QFrame):
         tabsLayout.setSpacing(2)
         self.tabGroup = qt.QButtonGroup(self)
         self.stack = qt.QStackedWidget()
-        # the Mask (stack page 3) and Sources (4) tabs after Inspect
-        for index, name in ((0, "Inspect"), (3, "Mask"), (4, "Sources"), (5, "Measure"), (1, "Process"),
-                            (2, "Model")):
+        # the pages of the data after Inspect: Display (stack page 6), 3D (7),
+        # Contours (8), then Mask (3) and Sources (4)
+        for index, name in ((0, "Inspect"), (6, "Display"), (7, "3D"), (8, "Contours"), (3, "Mask"), (4, "Sources"),
+                            (5, "Measure"), (1, "Process"), (2, "Model")):
             button = qt.QToolButton()
             button.setProperty("astroRole", "tab")
             button.setObjectName(f"InspectorTab_{name}")
             description = {
-                "Inspect": "Facts of the active dataset, its colours, contours, 3D and header.",
+                "Inspect": "Facts of the active dataset: size, axes, units, noise, beam and FITS header.",
+                "Display": "2D colours of the data: colour table, histogram, window of the colours, noise.",
+                "3D": "3D rendering of a data cube: colour function, box, quality, and the advanced curves, "
+                      "projection and light.",
+                "Contours": "Contour levels over the data, in units of the noise or in data values, also of other "
+                            "data.",
                 "Process": "Processing steps of the active dataset: smoothing, masking, moments, profiles, "
                            "position-velocity, reprojection.",
                 "Model": "Tilted-ring model of a galaxy with 3DBarolo.",
@@ -246,7 +262,7 @@ class Inspector(qt.QFrame):
                            "points, paths, regions (perimeter, area) and boxes, with their values.",
             }[name]
             # the name first: the tab may show its icon only (fitTabs)
-            button.toolTip = f"{name}: {description}"
+            button.toolTip = f"{self.TAB_NAMES.get(name, (name,))[0]}: {description}"
             button.text = name
             button.checkable = True
             button.setIconSize(qt.QSize(20, 20))
@@ -261,6 +277,25 @@ class Inspector(qt.QFrame):
         self.updateTabIcons()
         theme().connect("themeChanged()", self.updateTabIcons)
         layout.addWidget(tabs)
+        # what Inspect, Display, 3D and Contours show: the active dataset or
+        # one of its products (above their pages)
+        self.inspectHeader = qt.QWidget()
+        self.inspectHeader.setObjectName("InspectHeader")
+        headerLayout = qt.QVBoxLayout(self.inspectHeader)
+        headerLayout.setContentsMargins(12, 12, 12, 0)
+        self.inspectSelector = slicer.qSlicerAstroDatasetSelector()
+        self.inspectSelector.setObjectName("InspectDataset")
+        self.inspectSelector.nodeTypes = ["vtkMRMLAstroVolumeNode"]
+        self.inspectSelector.toolTip = ("Data shown in Inspect, 2D Display, 3D Display and Contours: the active "
+                                        "dataset or one of its products (moment maps, smoothed or blanked cubes, "
+                                        "models...).")
+        self.inspectSelector.setMRMLScene(slicer.mrmlScene)
+        self.inspectSelector.connect("currentNodeChanged(vtkMRMLNode*)", self.onInspectedChanged)
+        headerLayout.addWidget(self.inspectSelector)
+        self.inspected = None
+        self.inspectFamily = 0
+        self.inspectHeader.visible = False
+        layout.addWidget(self.inspectHeader)
         layout.addWidget(self.stack, 1)
         self.tabGroup.connect("idClicked(int)", self.showTab)
 
@@ -270,6 +305,9 @@ class Inspector(qt.QFrame):
         self.stack.addWidget(self.buildMask())
         self.stack.addWidget(self.buildSources())
         self.stack.addWidget(self.buildMeasure())
+        self.stack.addWidget(self.buildDisplay())
+        self.stack.addWidget(self.buildRendering())
+        self.stack.addWidget(self.buildContours())
         # Inspect first: what the data are; Process opens on its first step
         self.tabs["Inspect"].checked = True
         self.stack.setCurrentIndex(0)
@@ -290,47 +328,55 @@ class Inspector(qt.QFrame):
         return scroll, layout
 
     def buildInspect(self):
+        """The Inspect tab: the facts of the data (size, axes, units, noise),
+        the beam and the FITS header (Info section of AstroVolume)."""
         scroll, layout = self.scrollPage()
-        # what Inspect shows: the active dataset or one of its products
-        self.inspectSelector = slicer.qSlicerAstroDatasetSelector()
-        self.inspectSelector.setObjectName("InspectDataset")
-        self.inspectSelector.nodeTypes = ["vtkMRMLAstroVolumeNode"]
-        self.inspectSelector.toolTip = ("Data shown in Inspect: the active dataset or one of its products "
-                                        "(moment maps, smoothed or blanked cubes, models...).")
-        self.inspectSelector.setMRMLScene(slicer.mrmlScene)
-        self.inspectSelector.connect("currentNodeChanged(vtkMRMLNode*)", self.onInspectedChanged)
-        layout.addWidget(self.inspectSelector)
-        self.inspected = None
         # the reusable C++ sections of AstroVolume (the same widgets as the
-        # AstroVolume panel), in fold sections
+        # AstroVolume panel), each in its tab
         self.infoWidget = slicer.qSlicerAstroInfoSection()
-        self.infoFold = Sections.foldSection("Info", "facts, beam, FITS header", "Info")
-        self.infoFold.toolTip = self.infoWidget.toolTip
-        self.infoFold.contentLayout().addWidget(self.infoWidget)
-        layout.addWidget(self.infoFold)
-        self.displayWidget = slicer.qSlicerAstroDisplaySection()
-        self.displayFold = Sections.foldSection("Display", "2D colours, window, noise", "Display", collapsed=False)
-        self.displayFold.toolTip = self.displayWidget.toolTip
-        self.displayFold.contentLayout().addWidget(self.displayWidget)
-        # the 3D rendering of a cube: an advanced part of Display (folded)
-        self.renderingWidget = slicer.qSlicerAstroRenderingSection()
-        self.renderingFold = Sections.foldSection("3D rendering", "colour function, box, quality", "ThreeD",
-                                                  collapsed=True)
-        self.renderingFold.toolTip = self.renderingWidget.toolTip
-        self.renderingFold.contentLayout().addWidget(self.renderingWidget)
-        self.displayFold.contentLayout().addWidget(self.renderingFold)
-        layout.addWidget(self.displayFold)
-        self.contoursWidget = slicer.qSlicerAstroContoursSection()
-        self.contoursFold = Sections.foldSection("Contours", "levels over the data", "Contours", collapsed=True)
-        self.contoursFold.toolTip = self.contoursWidget.toolTip
-        self.contoursFold.contentLayout().addWidget(self.contoursWidget)
-        layout.addWidget(self.contoursFold)
-        # one section open at a time (Display at the start)
-        Sections.accordion([self.displayFold, self.infoFold, self.contoursFold])
+        layout.addWidget(self.infoWidget)
+        self.infoEmpty = self.emptyLabel("InfoEmpty", layout)
+        layout.addStretch(1)
         # the mask of the data has its own tab (buildMask)
         self.masksWidget = slicer.qSlicerAstroMasksSection()
         # the catalogues of sources have their own tab (buildSources)
         self.sourcesWidget = slicer.qSlicerAstroSourcesSection()
+        self.displayWidget = slicer.qSlicerAstroDisplaySection()
+        self.renderingWidget = slicer.qSlicerAstroRenderingSection()
+        self.contoursWidget = slicer.qSlicerAstroContoursSection()
+        return scroll
+
+    def emptyLabel(self, objectName, layout, text="No data: load or choose a dataset."):
+        label = Sections.label(text)
+        label.setObjectName(objectName)
+        label.visible = False
+        layout.addWidget(label)
+        return label
+
+    def buildDisplay(self):
+        """The Display tab: the 2D colours of the data (colour table,
+        histogram, window of the colours, noise)."""
+        scroll, layout = self.scrollPage()
+        layout.addWidget(self.displayWidget)
+        self.displayEmpty = self.emptyLabel("DisplayEmpty", layout)
+        layout.addStretch(1)
+        return scroll
+
+    def buildRendering(self):
+        """The 3D tab: the 3D rendering of a cube (colour function, box,
+        quality; Advanced: projection, curves, light, voxels)."""
+        scroll, layout = self.scrollPage()
+        layout.addWidget(self.renderingWidget)
+        self.renderingEmpty = self.emptyLabel("RenderingEmpty", layout)
+        layout.addStretch(1)
+        return scroll
+
+    def buildContours(self):
+        """The Contours tab: contour levels over the data (of the data or of
+        other data reprojected on them)."""
+        scroll, layout = self.scrollPage()
+        layout.addWidget(self.contoursWidget)
+        self.contoursEmpty = self.emptyLabel("ContoursEmpty", layout)
         layout.addStretch(1)
         return scroll
 
@@ -458,11 +504,13 @@ class Inspector(qt.QFrame):
 
         # the markups of the views, then the values of the chosen one and what
         # is measured (Slicer's measurements panel, without its list)
+        layout.addSpacing(theme().sectionGap())
         layout.addWidget(overline("Measurements"))
         self.measureList = Measure.MeasureList(self.onMeasureSelected, self.updateMeasureValues)
         layout.addWidget(self.measureList)
         # the values of the chosen markup (also a velocity difference of zero)
         self.measureValuesTitle = overline("Values")
+        layout.addSpacing(theme().sectionGap())
         layout.addWidget(self.measureValuesTitle)
         self.measureValues = qt.QLabel()
         self.measureValues.setObjectName("MeasureValues")
@@ -589,24 +637,32 @@ class Inspector(qt.QFrame):
 
     def fitTabs(self):
         """Icon and name on every tab when they all fit in the width of the
-        bar; else the icon only, but on the open tab (its name in the tooltip
+        bar: the long names (2D Display, 3D Display), else the short ones (2D,
+        3D); else the icon only, but on the open tab (its name in the tooltip
         of each)."""
-        buttons = list(self.tabs.values())
-        if not buttons:
+        if not self.tabs:
             return
         layout = self.tabBar.layout()
         margins = layout.contentsMargins
         available = self.tabBar.width - margins.left() - margins.right()
-        for button in buttons:
-            button.toolButtonStyle = qt.Qt.ToolButtonTextBesideIcon
-        needed = sum(button.sizeHint.width() for button in buttons) + layout.spacing * (len(buttons) - 1)
-        if needed > available:
-            for button in buttons:
-                if not button.checked:
-                    button.toolButtonStyle = qt.Qt.ToolButtonIconOnly
+
+        def fits(long, iconsOnly):
+            for name, button in self.tabs.items():
+                names = self.TAB_NAMES.get(name, (name, name))
+                button.text = names[0] if long else names[1]
+                button.toolButtonStyle = (qt.Qt.ToolButtonIconOnly if iconsOnly and not button.checked
+                                          else qt.Qt.ToolButtonTextBesideIcon)
+            needed = sum(button.sizeHint.width() for button in self.tabs.values())
+            return needed + layout.spacing * (len(self.tabs) - 1) <= available
+
+        for long, iconsOnly in ((True, False), (False, False), (True, True)):
+            if fits(long, iconsOnly):
+                return
+        fits(False, True)
 
     def showTab(self, index):
         self.stack.setCurrentIndex(index)
+        self.updateInspectHeader()
         # leaving the Mask tab ends the editing of the mask
         if index != 3:
             self.masksWidget.setEditing(False)
@@ -712,9 +768,15 @@ class Inspector(qt.QFrame):
         """The dataset and its products that are data (volumes)."""
         if volume is None:
             return []
-        products = [node for productID, name, detail, icon, node in Astro.productsOf(volume, slicer.mrmlScene)
+        products = [node for (productID, name, detail, icon, node), depth, parent
+                    in Astro.productTree(volume, slicer.mrmlScene, profiles=False)
                     if node.IsA("vtkMRMLAstroVolumeNode")]
         return [volume] + products
+
+    def updateInspectHeader(self):
+        """The selector of the inspected data: on the pages of the data, when
+        the dataset has products."""
+        self.inspectHeader.visible = self.stack.currentIndex in self.INSPECT_PAGES and self.inspectFamily > 1
 
     def onInspectedChanged(self, node):
         if node is None or node is self.inspected:
@@ -725,16 +787,23 @@ class Inspector(qt.QFrame):
         """The sections of Inspect show a volume (the dataset or a product)."""
         self.inspected = volume
         self.infoWidget.setVolumeNode(volume)
-        self.infoFold.visible = volume is not None
+        self.infoWidget.visible = volume is not None
+        self.infoEmpty.visible = volume is None
         self.displayWidget.setVolumeNode(volume)
-        self.displayFold.visible = volume is not None
+        self.displayWidget.visible = volume is not None
+        self.displayEmpty.visible = volume is None
         self.contoursWidget.setVolumeNode(volume)
-        self.contoursFold.visible = volume is not None
+        self.contoursWidget.visible = volume is not None
+        self.contoursEmpty.visible = volume is None
         self.masksWidget.setVolumeNode(volume)
         self.masksWidget.visible = volume is not None
         self.maskEmpty.visible = volume is None
         self.renderingWidget.setVolumeNode(volume)
-        self.renderingFold.visible = volume is not None and Astro.dimensions(volume) >= 3
+        cube = volume is not None and Astro.dimensions(volume) >= 3
+        self.renderingWidget.visible = cube
+        self.renderingEmpty.visible = not cube
+        self.renderingEmpty.text = ("No data: load or choose a dataset." if volume is None else
+                                    "The 3D rendering is for data cubes: choose a cube, e.g. the dataset.")
         self.sourcesWidget.setVolumeNode(volume)
         self.sourcesWidget.visible = volume is not None
         self.sourcesEmpty.visible = volume is None
@@ -746,7 +815,8 @@ class Inspector(qt.QFrame):
         # selector (kept while it is a product of the active dataset)
         family = self.familyOf(volume)
         self.inspectSelector.setNodeIDFilter([node.GetID() for node in family])
-        self.inspectSelector.visible = len(family) > 1
+        self.inspectFamily = len(family)
+        self.updateInspectHeader()
         inspected = self.inspected if self.inspected in family else volume
         self.inspectSelector.blockSignals(True)
         self.inspectSelector.setCurrentNode(inspected)

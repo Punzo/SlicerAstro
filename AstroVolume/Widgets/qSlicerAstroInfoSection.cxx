@@ -159,6 +159,23 @@ QToolButton* ConventionLabel(const QString& text, const QString& iconName, const
   label->setToolTip(toolTip);
   return label;
 }
+
+//-----------------------------------------------------------------------------
+// a row of a list of lines and its Apply button; with "Other …" the field of
+// the value and the Apply button go on a line below the list (on one line
+// the three do not fit the panel)
+void PlaceLineRow(QWidget* row, QComboBox* list, QWidget* field, QWidget* apply)
+{
+  QGridLayout* grid = qobject_cast<QGridLayout*>(row->layout());
+  const bool other = list->currentData().toDouble() <= 0.;
+  grid->removeWidget(list);
+  grid->removeWidget(field);
+  grid->removeWidget(apply);
+  grid->addWidget(list, 0, 0, 1, other ? 2 : 1);
+  grid->addWidget(field, 1, 0);
+  grid->addWidget(apply, other ? 1 : 0, 1);
+  field->setVisible(other);
+}
 } // end of anonymous namespace
 
 //-----------------------------------------------------------------------------
@@ -206,7 +223,6 @@ public:
   QString EstimateToolTip;
   QPushButton* ApplyButton{nullptr};
   QLabel* BeamStatus{nullptr};
-  QToolButton* HeaderToggle{nullptr};
   QLineEdit* Filter{nullptr};
   QTableWidget* Table{nullptr};
   QWidget* FileRow{nullptr};
@@ -289,7 +305,7 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   coordinatesTitle->setToolTip(tr("How the coordinates of this dataset are shown (saved with the scene; by "
                                   "default as in the file). To see datasets in the same frame, reproject "
                                   "them."));
-  layout->addSpacing(4);
+  layout->addSpacing(qSlicerAstroTheme::SectionGap);
   layout->addWidget(coordinatesTitle);
   QGridLayout* conventions = new QGridLayout();
   conventions->setHorizontalSpacing(6);
@@ -386,9 +402,10 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
                                  "(RESTFRQ).");
   d->RestFrequencyLabel = ConventionLabel(tr("Line"), "spectrum", restToolTip, this);
   d->RestFrequencyRow = new QWidget(this);
-  QHBoxLayout* restLayout = new QHBoxLayout(d->RestFrequencyRow);
+  QGridLayout* restLayout = new QGridLayout(d->RestFrequencyRow);
   restLayout->setContentsMargins(0, 0, 0, 0);
   restLayout->setSpacing(6);
+  restLayout->setColumnStretch(0, 1);
   d->RestFrequency = new QComboBox(d->RestFrequencyRow);
   d->RestFrequency->setObjectName("InfoRestFrequency");
   d->RestFrequency->setToolTip(restToolTip);
@@ -419,9 +436,7 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   d->RestFrequencyApply->setIcon(qSlicerAstroTheme::instance()->icon("check", "text"));
   d->RestFrequencyApply->setToolTip(tr("Set this rest frequency: the velocities are computed again."));
   QObject::connect(d->RestFrequencyApply, SIGNAL(clicked()), this, SLOT(applyRestFrequency()));
-  restLayout->addWidget(d->RestFrequency, 1);
-  restLayout->addWidget(d->RestFrequencyValue, 1);
-  restLayout->addWidget(d->RestFrequencyApply);
+  PlaceLineRow(d->RestFrequencyRow, d->RestFrequency, d->RestFrequencyValue, d->RestFrequencyApply);
   conventions->addWidget(d->RestFrequencyLabel, 2, 0);
   conventions->addWidget(d->RestFrequencyRow, 2, 1, 1, 2);
 
@@ -432,9 +447,10 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
                                  "is saved in the file (RESTFRQ).");
   d->LineLabel = ConventionLabel(tr("Line"), "spectrum", lineToolTip, this);
   d->LineRow = new QWidget(this);
-  QHBoxLayout* lineLayout = new QHBoxLayout(d->LineRow);
+  QGridLayout* lineLayout = new QGridLayout(d->LineRow);
   lineLayout->setContentsMargins(0, 0, 0, 0);
   lineLayout->setSpacing(6);
+  lineLayout->setColumnStretch(0, 1);
   d->Line = new QComboBox(d->LineRow);
   d->Line->setObjectName("InfoLine");
   d->Line->setToolTip(tr("Emission line (rest wavelength in vacuum)."));
@@ -461,9 +477,7 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   d->LineApply->setIcon(qSlicerAstroTheme::instance()->icon("check", "text"));
   d->LineApply->setToolTip(tr("Set this line: the spectral axis becomes an optical velocity."));
   QObject::connect(d->LineApply, SIGNAL(clicked()), this, SLOT(applyLine()));
-  lineLayout->addWidget(d->Line, 1);
-  lineLayout->addWidget(d->LineWavelength, 1);
-  lineLayout->addWidget(d->LineApply);
+  PlaceLineRow(d->LineRow, d->Line, d->LineWavelength, d->LineApply);
   conventions->addWidget(d->LineLabel, 3, 0);
   conventions->addWidget(d->LineRow, 3, 1, 1, 2);
   conventions->setColumnStretch(1, 1);
@@ -525,7 +539,7 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   QLabel* beamTitle = new QLabel(tr("Beam"), this);
   qSlicerAstroTheme::setLabelRole(beamTitle, "overline");
   beamTitle->setToolTip(beamToolTip);
-  layout->addSpacing(4);
+  layout->addSpacing(qSlicerAstroTheme::SectionGap);
   layout->addWidget(beamTitle);
   const char* beamNames[3] = {"BMAJ", "BMIN", "BPA"};
   const QString beamUnits[3] = {QString::fromUtf8("″"), QString::fromUtf8("″"), QString::fromUtf8("°")};
@@ -569,15 +583,12 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   layout->addWidget(d->BeamStatus);
 
   // FITS header
-  d->HeaderToggle = new QToolButton(this);
-  d->HeaderToggle->setObjectName("InfoHeaderToggle");
-  d->HeaderToggle->setCheckable(true);
-  d->HeaderToggle->setAutoRaise(true);
-  d->HeaderToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  d->HeaderToggle->setIcon(qSlicerAstroTheme::instance()->icon("table", "muted"));
-  d->HeaderToggle->setToolTip(tr("Show or hide the FITS keywords of the data."));
-  QObject::connect(d->HeaderToggle, SIGNAL(toggled(bool)), this, SLOT(setHeaderVisible(bool)));
-  layout->addWidget(d->HeaderToggle, 0, Qt::AlignLeft);
+  QLabel* headerTitle = new QLabel(tr("Header"), this);
+  qSlicerAstroTheme::setLabelRole(headerTitle, "overline");
+  headerTitle->setObjectName("InfoHeaderTitle");
+  headerTitle->setToolTip(tr("FITS keywords of the data."));
+  layout->addSpacing(qSlicerAstroTheme::SectionGap);
+  layout->addWidget(headerTitle);
   d->Filter = new QLineEdit(this);
   d->Filter->setObjectName("InfoHeaderFilter");
   d->Filter->setPlaceholderText(tr("Filter keywords"));
@@ -600,7 +611,6 @@ qSlicerAstroInfoSection::qSlicerAstroInfoSection(QWidget* parent)
   d->Table->setToolTip(tr("FITS keywords of the data (as read, with the values used by SlicerAstro)."));
   layout->addWidget(d->Table);
   layout->addStretch(1);
-  this->setHeaderVisible(false);
   this->setEnabled(false);
 }
 
@@ -1239,7 +1249,7 @@ void qSlicerAstroInfoSection::preselectRestFrequency()
       }
     }
   d->RestFrequency->setCurrentIndex(choice);
-  d->RestFrequencyValue->setVisible(d->RestFrequency->itemData(choice).toDouble() <= 0.);
+  PlaceLineRow(d->RestFrequencyRow, d->RestFrequency, d->RestFrequencyValue, d->RestFrequencyApply);
   if (restFrequency > 0.)
     {
     d->RestFrequencyValue->setValue(restFrequency * 1.e-6);
@@ -1250,8 +1260,9 @@ void qSlicerAstroInfoSection::preselectRestFrequency()
 void qSlicerAstroInfoSection::onRestFrequencyChanged(int index)
 {
   Q_D(qSlicerAstroInfoSection);
+  Q_UNUSED(index);
   // "Other frequency…": a field for the frequency
-  d->RestFrequencyValue->setVisible(d->RestFrequency->itemData(index).toDouble() <= 0.);
+  PlaceLineRow(d->RestFrequencyRow, d->RestFrequency, d->RestFrequencyValue, d->RestFrequencyApply);
 }
 
 //-----------------------------------------------------------------------------
@@ -1348,18 +1359,6 @@ void qSlicerAstroInfoSection::setKeywordFilter(const QString& text)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroInfoSection::setHeaderVisible(bool visible)
-{
-  Q_D(qSlicerAstroInfoSection);
-    {
-    const QSignalBlocker blocker(d->HeaderToggle);
-    d->HeaderToggle->setChecked(visible);
-    }
-  d->Filter->setVisible(visible);
-  d->Table->setVisible(visible);
-}
-
-//-----------------------------------------------------------------------------
 void qSlicerAstroInfoSection::fillKeywords()
 {
   Q_D(qSlicerAstroInfoSection);
@@ -1378,7 +1377,7 @@ void qSlicerAstroInfoSection::fillKeywords()
       }
     }
   std::sort(keywords.begin(), keywords.end());
-  d->HeaderToggle->setText(tr("FITS header (%1 keywords)").arg(keywords.size()));
+  d->Filter->setPlaceholderText(tr("Filter the %n keywords", nullptr, keywords.size()));
   const QString filter = d->Filter->text().trimmed();
   QList<QPair<QString, QString> > shown;
   for (const QPair<QString, QString>& keyword : keywords)
@@ -1440,7 +1439,7 @@ void qSlicerAstroInfoSection::preselectLine()
     {
     const QSignalBlocker blocker(d->Line);
     d->Line->setCurrentIndex(choice);
-    d->LineWavelength->hide();
+    PlaceLineRow(d->LineRow, d->Line, d->LineWavelength, d->LineApply);
     }
 }
 
@@ -1448,8 +1447,9 @@ void qSlicerAstroInfoSection::preselectLine()
 void qSlicerAstroInfoSection::onLineChanged(int index)
 {
   Q_D(qSlicerAstroInfoSection);
+  Q_UNUSED(index);
   // "Other wavelength…": a field for the wavelength
-  d->LineWavelength->setVisible(d->Line->itemData(index).toDouble() <= 0.);
+  PlaceLineRow(d->LineRow, d->Line, d->LineWavelength, d->LineApply);
 }
 
 //-----------------------------------------------------------------------------

@@ -219,8 +219,8 @@ class VRSession:
 
     def syncRendering(self):
         """The headset view renders as its 3D view: the volumes (quality,
-        surface smoothing, oversampling; not the frame rate: the headset has
-        its own), the markups (the screen scale factor: the size of the
+        projection, surface smoothing, oversampling; not the frame rate: the
+        headset has its own), the markups (the screen scale factor: the size of the
         control points and of the text). (The sample distance of
         Slicer comes from the first view of a volume, the desktop one: with
         different qualities the headset would not get the samples of
@@ -229,7 +229,7 @@ class VRSession:
         vrViewNode = logic.GetVirtualRealityViewNode() if logic is not None else None
         if vrViewNode is None or self.viewNode is None:
             return
-        for name in ("VolumeRenderingQuality", "VolumeRenderingSurfaceSmoothing",
+        for name in ("VolumeRenderingQuality", "RaycastTechnique", "VolumeRenderingSurfaceSmoothing",
                      "VolumeRenderingOversamplingFactor", "ScreenScaleFactor"):
             value = getattr(self.viewNode, "Get" + name)()
             if getattr(vrViewNode, "Get" + name)() != value:

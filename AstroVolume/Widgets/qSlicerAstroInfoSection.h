@@ -76,8 +76,6 @@ public slots:
   bool applyBeam();
   /// Show only the keywords (or values) containing the text
   void setKeywordFilter(const QString& text);
-  /// Show or hide the FITS header table
-  void setHeaderVisible(bool visible);
   /// Updates the widgets from the volume
   void updateFromVolume();
   /// Data in wavelengths: sets the chosen line (the spectral axis becomes an

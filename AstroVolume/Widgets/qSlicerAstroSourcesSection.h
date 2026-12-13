@@ -39,7 +39,10 @@ class vtkObject;
 /// or other catalogues with positions), their table, load, points, labels
 /// and 2D display of the sources, their colours and size; a click on a
 /// source centres the views on it, selects its point and its segment in the
-/// mask; several sources can be selected (Ctrl/Shift) and deleted.
+/// mask; several sources can be selected (Ctrl/Shift) and deleted. A click
+/// on a point selects its source. The points moved and the cells edited
+/// update each other (the changed cells marked), sources are added with a
+/// click in a view, the catalogue is exported with its changes.
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSourcesSection : public QWidget
 {
   Q_OBJECT
@@ -58,6 +61,10 @@ public:
   Q_INVOKABLE QString selectedSegmentID() const;
   /// Rows of the sources selected in the table
   Q_INVOKABLE QList<int> selectedRows() const;
+  /// Sources changed since the import (moved, edited or added)
+  Q_INVOKABLE int modifiedSourceCount() const;
+  /// A source being placed in the views (Add source)
+  Q_INVOKABLE bool isAddingSource() const;
 
 public slots:
   /// The volume whose catalogues are shown (nullptr: none)
@@ -85,11 +92,27 @@ public slots:
   void removeCatalogue(bool ask = true);
   /// Updates the list of the catalogues and the buttons
   void updateFromScene();
+  /// Write the catalogue shown, with its changes (CSV or VOTable; fileName
+  /// empty: asks for it); returns true on success
+  bool exportCatalogue(const QString& fileName = QString());
+  /// Place a new source with a click in a view (its row is added)
+  void setAddingSource(bool adding);
+  /// Select the source of a row: the row in the table, its point
+  void selectRow(int row);
+  /// The catalogue follows its points (moved, placed), the points follow
+  /// the catalogue (cells edited); the changed cells are marked
+  void syncFromPoints();
+  void syncFromTable();
+  /// The Show chips (3D, 2D, Labels, Move) as the points are displayed
+  void updateShowButtons();
 
 protected slots:
   void onCatalogueChanged(int index);
   void onCurrentRowChanged(const QModelIndex& current, const QModelIndex& previous);
   void onSelectionChanged();
+  void onInteractionModeChanged();
+  void onJumpToPoint(vtkObject* caller, void* callData);
+  void updateSummary();
 
 protected:
   QScopedPointer<qSlicerAstroSourcesSectionPrivate> d_ptr;

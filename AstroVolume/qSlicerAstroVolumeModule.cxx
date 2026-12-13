@@ -48,6 +48,7 @@
 
 //CTK includes
 #include <ctkCollapsibleButton.h>
+#include <ctkSettingsDialog.h>
 
 // Slicer includes
 #include <vtkSlicerConfigure.h>
@@ -472,6 +473,25 @@ void qSlicerAstroVolumeModule::setup()
         action->setChecked(action->data().toString() == theme->mode());
         }
       });
+    }
+
+  // smoothed surfaces in the 3D views by default (no wood-grain artifacts on
+  // the surfaces of the presets): the setting of Slicer's Volume rendering
+  // panel (applied by the panel to the views and saved), switched on once;
+  // the choice of the user afterwards is kept
+  QSettings settings;
+  const QString smoothingApplied = "SlicerAstro/DefaultSurfaceSmoothingApplied";
+  if (!settings.value(smoothingApplied, false).toBool() && d->app->settingsDialog())
+    {
+    for (QWidget* panel : d->app->settingsDialog()->findChildren<QWidget*>())
+      {
+      if (panel->inherits("qSlicerVolumeRenderingSettingsPanel"))
+        {
+        panel->setProperty("defaultSurfaceSmoothing", true);
+        settings.setValue(smoothingApplied, true);
+        break;
+        }
+      }
     }
 
   // mouse moves of the views: no duplicated hover moves (Qt 6), compressed
