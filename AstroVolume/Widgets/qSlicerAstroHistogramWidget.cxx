@@ -582,11 +582,7 @@ void qSlicerAstroHistogramWidget::wheelEvent(QWheelEvent* event)
     {
     return;
     }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   const double x = event->position().x();
-#else
-  const double x = event->posF().x();
-#endif
   const int delta = event->angleDelta().y();
   if (delta == 0)
     {
