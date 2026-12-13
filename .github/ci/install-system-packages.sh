@@ -5,6 +5,9 @@
 set -euo pipefail
 SUDO=$([ "$(id -u)" = 0 ] && echo "" || echo sudo)
 export DEBIAN_FRONTEND=noninteractive
+# the Microsoft packages of the GitHub runners are not used, and an outage of
+# their source fails apt-get update
+$SUDO rm -f /etc/apt/sources.list.d/microsoft-prod.*
 $SUDO apt-get update -q
 $SUDO apt-get install -y -q --no-install-recommends \
   build-essential cmake git ca-certificates ccache curl patch perl python3 python3-venv python3-pip \

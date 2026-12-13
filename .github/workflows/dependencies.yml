@@ -37,7 +37,11 @@ jobs:
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build zlib1g-dev
+        # (the Microsoft packages of the runner are not used, and an outage of
+        # their source fails apt-get update)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update && sudo apt-get install -y ninja-build zlib1g-dev
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
