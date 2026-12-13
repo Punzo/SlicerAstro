@@ -103,12 +103,19 @@ notice "3D Slicer" "built in $(( (SECONDS - start) / 60 )) min"
   -r "$SOURCE/AstroVO/Resources/requirements.txt"
 
 echo "== SlicerAstro"
-# As on the macOS machines of the Slicer factory: the compilers given to the
-# top-level CMake only, the default ones of the environment unusable
+# As on the macOS machines of the Slicer factory: the compilers of 3D Slicer
+# (SlicerConfig.cmake: find_package(Slicer) accepts no other path) given to
+# the top-level CMake only, the default ones of the environment unusable
 # (CC=CXX=/dev/null), so a third-party library (SuperBuild/External_*.cmake)
 # not given the compilers of SlicerAstro fails here too
-cc_path=$(command -v cc)
-cxx_path=$(command -v c++)
+slicer_config="$WORK/Slicer-build/Slicer-build/SlicerConfig.cmake"
+cc_path=$(sed -n 's/^set(Slicer_CMAKE_C_COMPILER *"\(.*\)")$/\1/p' "$slicer_config")
+cxx_path=$(sed -n 's/^set(Slicer_CMAKE_CXX_COMPILER *"\(.*\)")$/\1/p' "$slicer_config")
+if [ -z "$cc_path" ] || [ -z "$cxx_path" ]; then
+  echo "The compilers of 3D Slicer are not in $slicer_config" >&2
+  exit 1
+fi
+echo "Compilers of 3D Slicer: $cc_path, $cxx_path"
 CC=/dev/null CXX=/dev/null cmake -S "$SOURCE" -B SlicerAstro-build \
   -DCMAKE_BUILD_TYPE:STRING=Release \
   -DCMAKE_C_COMPILER:FILEPATH="$cc_path" \
