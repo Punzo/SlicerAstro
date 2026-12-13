@@ -16,6 +16,7 @@ $SUDO apt-get install -y -q --no-install-recommends \
   xvfb xauth
 QT_ROOT=${1:-$HOME/Qt}
 python3 -m venv "$HOME/aqt-venv"
-"$HOME/aqt-venv/bin/pip" install -q aqtinstall==3.3.0
-"$HOME/aqt-venv/bin/aqt" install-qt linux desktop 6.11.3 linux_gcc_64 -m qt5compat qtscxml qtmultimedia --outputdir "$QT_ROOT"
-echo "Qt6_DIR=$QT_ROOT/6.11.3/gcc_64/lib/cmake/Qt6"
+# Qt 6.12: aqtinstall 3.3.0 does not find it; its development version
+"$HOME/aqt-venv/bin/pip" install -q "git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
+"$HOME/aqt-venv/bin/aqt" install-qt linux desktop 6.12.1 linux_gcc_64 -m qt5compat qtscxml qtmultimedia --outputdir "$QT_ROOT"
+echo "Qt6_DIR=$QT_ROOT/6.12.1/gcc_64/lib/cmake/Qt6"
