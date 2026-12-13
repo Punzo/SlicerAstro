@@ -103,11 +103,19 @@ notice "3D Slicer" "built in $(( (SECONDS - start) / 60 )) min"
   -r "$SOURCE/AstroVO/Resources/requirements.txt"
 
 echo "== SlicerAstro"
-cmake -S "$SOURCE" -B SlicerAstro-build \
+# As on the macOS machines of the Slicer factory: the compilers given to the
+# top-level CMake only, the default ones of the environment unusable
+# (CC=CXX=/dev/null), so a third-party library (SuperBuild/External_*.cmake)
+# not given the compilers of SlicerAstro fails here too
+cc_path=$(command -v cc)
+cxx_path=$(command -v c++)
+CC=/dev/null CXX=/dev/null cmake -S "$SOURCE" -B SlicerAstro-build \
   -DCMAKE_BUILD_TYPE:STRING=Release \
+  -DCMAKE_C_COMPILER:FILEPATH="$cc_path" \
+  -DCMAKE_CXX_COMPILER:FILEPATH="$cxx_path" \
   -DSlicer_DIR:PATH="$WORK/Slicer-build/Slicer-build" \
   -DBUILD_TESTING:BOOL=ON
-cmake --build SlicerAstro-build -j "$JOBS"
+CC=/dev/null CXX=/dev/null cmake --build SlicerAstro-build -j "$JOBS"
 notice "SlicerAstro" "built, $(( (SECONDS - start) / 60 )) min since the start"
 
 if command -v ccache > /dev/null; then
