@@ -138,6 +138,12 @@
         <file alias="Icons/pointer.svg">Icons/Astro/pointer.svg</file>
         <file alias="Icons/hand.svg">Icons/Astro/hand.svg</file>
         <file alias="Icons/room.svg">Icons/Astro/room.svg</file>
+        <file alias="Icons/tabInspect.svg">Icons/Astro/tabInspect.svg</file>
+        <file alias="Icons/tabMask.svg">Icons/Astro/tabMask.svg</file>
+        <file alias="Icons/tabSources.svg">Icons/Astro/tabSources.svg</file>
+        <file alias="Icons/tabMeasure.svg">Icons/Astro/tabMeasure.svg</file>
+        <file alias="Icons/tabProcess.svg">Icons/Astro/tabProcess.svg</file>
+        <file alias="Icons/tabModel.svg">Icons/Astro/tabModel.svg</file>
         <file>Logo/SlicerAstroLogo.svg</file>
         <file>Logo/SlicerAstroBadge.svg</file>
     </qresource>

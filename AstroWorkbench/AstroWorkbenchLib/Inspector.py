@@ -181,7 +181,26 @@ class StepButton(qt.QToolButton):
         self.dot.setStyleSheet(f"background: {theme().color(color).name()}; border-radius: 5px;")
 
 
+class InspectorTabBar(qt.QFrame):
+    """The bar of the tabs of the Inspector: fits its tabs to its width
+    (fit, called when it is resized)."""
+
+    def __init__(self, fit, parent=None):
+        qt.QFrame.__init__(self, parent)
+        self.fit = fit
+        # its width given by the Inspector, not by its tabs (which fit it)
+        self.setSizePolicy(qt.QSizePolicy.Ignored, qt.QSizePolicy.Preferred)
+
+    def resizeEvent(self, event):
+        qt.QFrame.resizeEvent(self, event)
+        self.fit()
+
+
 class Inspector(qt.QFrame):
+
+    # theme icons of the tabs (two colours: the amber part stays amber)
+    TAB_ICONS = {"Inspect": "tabInspect", "Mask": "tabMask", "Sources": "tabSources", "Measure": "tabMeasure",
+                 "Process": "tabProcess", "Model": "tabModel"}
 
     def __init__(self, workbench, parent=None):
         qt.QFrame.__init__(self, parent)
@@ -190,28 +209,31 @@ class Inspector(qt.QFrame):
         self.shownPanel = None
         self.setProperty("astroRole", "inspector")
         self.setObjectName("WorkbenchInspector")
-        # the six tabs fit (Inspect, Mask, Sources, Measure, Process, Model)
+        # the six tabs fit (Inspect, Mask, Sources, Measure, Process, Model):
+        # with their icons when it is wide enough, else the icons only, but
+        # the open tab (fitTabs)
         self.setMinimumWidth(432)
         self.setMaximumWidth(640)
         layout = qt.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        tabs = qt.QFrame()
+        self.tabs = {}
+        tabs = InspectorTabBar(self.fitTabs)
+        self.tabBar = tabs
         tabs.setProperty("astroRole", "bar")
         tabsLayout = qt.QHBoxLayout(tabs)
         tabsLayout.setContentsMargins(8, 10, 8, 10)
         tabsLayout.setSpacing(2)
         self.tabGroup = qt.QButtonGroup(self)
         self.stack = qt.QStackedWidget()
-        self.tabs = {}
         # the Mask (stack page 3) and Sources (4) tabs after Inspect
         for index, name in ((0, "Inspect"), (3, "Mask"), (4, "Sources"), (5, "Measure"), (1, "Process"),
                             (2, "Model")):
             button = qt.QToolButton()
             button.setProperty("astroRole", "tab")
             button.setObjectName(f"InspectorTab_{name}")
-            button.toolTip = {
+            description = {
                 "Inspect": "Facts of the active dataset, its colours, contours, 3D and header.",
                 "Process": "Processing steps of the active dataset: smoothing, masking, moments, profiles, "
                            "position-velocity, reprojection.",
@@ -223,12 +245,21 @@ class Inspector(qt.QFrame):
                 "Measure": "Measurements on the sky: distances (angular separation, velocity difference), angles, "
                            "points, paths, regions (perimeter, area) and boxes, with their values.",
             }[name]
+            # the name first: the tab may show its icon only (fitTabs)
+            button.toolTip = f"{name}: {description}"
             button.text = name
             button.checkable = True
+            button.setIconSize(qt.QSize(20, 20))
+            # (auto-raise: the icon of the tab under the mouse in its Active mode)
+            button.autoRaise = True
+            button.toolButtonStyle = qt.Qt.ToolButtonTextBesideIcon
+            button.connect("toggled(bool)", lambda checked: self.fitTabs())
             self.tabGroup.addButton(button, index)
             tabsLayout.addWidget(button)
             self.tabs[name] = button
         tabsLayout.addStretch(1)
+        self.updateTabIcons()
+        theme().connect("themeChanged()", self.updateTabIcons)
         layout.addWidget(tabs)
         layout.addWidget(self.stack, 1)
         self.tabGroup.connect("idClicked(int)", self.showTab)
@@ -543,6 +574,37 @@ class Inspector(qt.QFrame):
             self.sourcesWidget.setCatalogueNode(catalogue)
 
     # ------------------------------------------------------------------
+    def updateTabIcons(self):
+        """The icons of the tabs, in the colours of their text: muted, in the
+        colour of the text on the open tab and under the mouse."""
+        for name, button in self.tabs.items():
+            icon = qt.QIcon()
+            muted = theme().icon(self.TAB_ICONS[name], "muted").pixmap(20, 20)
+            text = theme().icon(self.TAB_ICONS[name], "text").pixmap(20, 20)
+            for mode, state, pixmap in ((qt.QIcon.Normal, qt.QIcon.Off, muted), (qt.QIcon.Normal, qt.QIcon.On, text),
+                                        (qt.QIcon.Active, qt.QIcon.Off, text), (qt.QIcon.Active, qt.QIcon.On, text)):
+                icon.addPixmap(pixmap, mode, state)
+            button.setIcon(icon)
+        self.fitTabs()
+
+    def fitTabs(self):
+        """Icon and name on every tab when they all fit in the width of the
+        bar; else the icon only, but on the open tab (its name in the tooltip
+        of each)."""
+        buttons = list(self.tabs.values())
+        if not buttons:
+            return
+        layout = self.tabBar.layout()
+        margins = layout.contentsMargins
+        available = self.tabBar.width - margins.left() - margins.right()
+        for button in buttons:
+            button.toolButtonStyle = qt.Qt.ToolButtonTextBesideIcon
+        needed = sum(button.sizeHint.width() for button in buttons) + layout.spacing * (len(buttons) - 1)
+        if needed > available:
+            for button in buttons:
+                if not button.checked:
+                    button.toolButtonStyle = qt.Qt.ToolButtonIconOnly
+
     def showTab(self, index):
         self.stack.setCurrentIndex(index)
         # leaving the Mask tab ends the editing of the mask

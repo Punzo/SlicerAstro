@@ -436,7 +436,7 @@ QToolButton[astroRole="tab"] {
   font-weight: 600;
   color: @muted@;
 }
-QToolButton[astroRole="tab"]:hover { color: @text@; background: transparent; }
+QToolButton[astroRole="tab"]:hover { color: @text@; background: @hover@; }
 QToolButton[astroRole="tab"]:checked { background: @raised@; color: @text@; border-color: @line-strong@; }
 
 /* Dataset cards */
