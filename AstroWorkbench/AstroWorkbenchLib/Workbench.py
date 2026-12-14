@@ -279,10 +279,12 @@ class LayoutSwitch(qt.QWidget):
     the layout changes."""
 
     LAYOUTS = (("layout1", "One view: the channel map"),
-               ("layout3", "Three views: channel map, moment 0 and 3D"),
-               ("layout4", "Four views: channel map, 3D, position-velocity and moment 0"),
+               ("layout3", "Three views: channel map, position-velocity along declination and 3D"),
+               ("layout4", "Four views: channel map, 3D and the two position-velocity views"),
                ("layoutPlot", "Views and a plot: channel map and 3D above, the spectrum of the data below "
-                              "(or the profiles made in Process)"))
+                              "(or the profiles made in Process)"),
+               ("layout3DAbove", "3D above three views: the channel map and the two position-velocity "
+                                 "views below the 3D view"))
 
     def __init__(self, onChanged, parent=None):
         qt.QWidget.__init__(self, parent)
@@ -1738,17 +1740,23 @@ class Workbench:
 
     def layouts(self):
         """Layouts of the switch: one view, three views (channel map,
-        moment 0, 3D), four views, and views with a plot."""
+        position-velocity along declination, 3D), four views, views with a
+        plot, and the 3D view above three slice views (the layout of the
+        Moment maps module)."""
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
         if not layoutNode.IsLayoutDescription(self.THREE_VIEWS):
             layoutNode.AddLayoutDescription(self.THREE_VIEWS, self.THREE_VIEWS_LAYOUT)
         slicer.vtkSlicerAstroVolumeLogic.AddPlotLayout(layoutNode)
         return (slicer.vtkMRMLLayoutNode.SlicerLayoutOneUpRedSliceView, self.THREE_VIEWS,
-                slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView, self.PLOT_VIEWS)
+                slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView, self.PLOT_VIEWS,
+                slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
 
     def fourViews(self):
+        """A layout with the three slice views (red, yellow, green) and 3D:
+        four views, or the 3D view above three slice views."""
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
-        return layoutNode.GetViewArrangement() == slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView
+        return layoutNode.GetViewArrangement() in (slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView,
+                                                   slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
 
     def layoutIndex(self):
         arrangement = slicer.app.layoutManager().layoutLogic().GetLayoutNode().GetViewArrangement()

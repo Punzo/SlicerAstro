@@ -28,8 +28,11 @@ go back.
 From left to right:
 
 - the **title** and the name of the active dataset;
-- the **layouts** of the views: one view, three views (channel map, moment
-  0 and 3D), four views, and views with a plot (spectra, rotation curves);
+- the **layouts** of the views: one view, three views (channel map,
+  position-velocity along declination and 3D), four views, views with a
+  plot (spectra, rotation curves), and the 3D view above three slice views
+  (the channel map and the two position-velocity views). The button of the
+  layout shown is selected, also when another module changed it;
 - the **tools** of the views (one at a time):
 
   | Tool | |

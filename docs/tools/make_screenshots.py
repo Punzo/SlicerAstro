@@ -590,12 +590,15 @@ def hidePVLine():
 
 def computeMoments(wb, cube, mask=None):
     """Process > Moments: moment 0, 1 and 2 of the cube, of the voxels of the
-    SoFiA mask if given (otherwise above the threshold)."""
+    SoFiA mask if given (otherwise above the threshold). With the panel of
+    the Workbench, as a user: the maps are shown in its views (not with the
+    panel of the Moment maps module, which arranges the views its own way)."""
     wb.inspector.tabs["Process"].click()
     wb.inspector.showStep(2)
     wait(1.0)
-    panel = slicer.modules.astromomentmaps.widgetRepresentation()
-    parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroMomentMapsParametersNode")
+    panel = find("PipelinePanel_AstroMomentMaps")
+    parameters = (find("ParametersNodeComboBox", panel).currentNode()
+                  or slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroMomentMapsParametersNode"))
     parameters.SetInputVolumeNodeID(cube.GetID())
     parameters.SetGenerateZero(True)
     parameters.SetGenerateFirst(True)

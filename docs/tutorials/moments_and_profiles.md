@@ -25,7 +25,7 @@ place of the channel map, the velocity field in place of the cut along
 declination (ZY) and the velocity dispersion in place of the cut along right
 ascension (XZ):
 
-![The moment-0 map, the velocity dispersion and the velocity field of WEIN069, below its 3D view](../images/workbench_moments.webp)
+![The moment-0 map (top left), the velocity dispersion (bottom left) and the velocity field (bottom right) of WEIN069, beside its 3D view](../images/workbench_moments.webp)
 
 The velocity field goes from blue (approaching) to red (receding): the gas
 of the galaxy rotates in a disk. Move the cursor over it: the status

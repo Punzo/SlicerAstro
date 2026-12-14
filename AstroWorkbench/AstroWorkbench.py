@@ -840,7 +840,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         switch = workbench().header.layoutButton
         layoutManager = slicer.app.layoutManager()
         layouts = workbench().layouts()
-        self.assertEqual(switch.count(), 4)
+        self.assertEqual(switch.count(), 5)
+        self.assertEqual(layouts[4], slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
         for index in range(switch.count()):
             switch.button(index).click()
             self.process(20)
@@ -848,6 +849,24 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(switch.currentIndex, index)
             self.assertEqual([button.checked for button in switch.buttons],
                              [i == index for i in range(switch.count())])
+        # a layout changed by another module (e.g. the 3D view above three
+        # slice views of Moment maps): its button is checked; a layout not
+        # in the switch: none
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        self.process(20)
+        self.assertEqual(switch.currentIndex, 2)
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
+        self.process(20)
+        self.assertEqual(switch.currentIndex, 4)
+        self.assertTrue(switch.button(4).checked)
+        self.assertTrue(workbench().fourViews())
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUpGreenSliceView)
+        self.process(20)
+        self.assertEqual(switch.currentIndex, -1)
+        self.assertFalse(any(button.checked for button in switch.buttons))
+        switch.button(3).click()
+        self.process(20)
+        self.assertEqual(layoutManager.layoutLogic().GetLayoutNode().GetViewArrangement(), layouts[3])
         # the plot: empty (the view colour of the theme) until a profile of
         # the cube is computed
         plotWidget = layoutManager.plotWidget(0)
