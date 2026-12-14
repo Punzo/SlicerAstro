@@ -21,7 +21,7 @@ Install SlicerAstro, load a data cube and explore it.
 :::{grid-item-card} Tutorials
 :link: tutorials/index
 :link-type: doc
-Step by step on WEIN069: from the first cube to 3DBarolo and virtual reality.
+Step by step on WEIN069 (and NGC 2403): from the first cube to 3DBarolo and virtual reality.
 :::
 
 :::{grid-item-card} Python scripting

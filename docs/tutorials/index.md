@@ -53,7 +53,7 @@ NGC 2403 over the DSS image.
 :::{grid-item-card} 6. Kinematics: PV slices and 3DBarolo
 :link: kinematics
 :link-type: doc
-A position-velocity slice and a tilted-ring model of the largest galaxy.
+A position-velocity slice through WEIN069 and a tilted-ring model of NGC 2403.
 :::
 
 :::{grid-item-card} 7. WEIN069 in virtual reality

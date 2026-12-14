@@ -701,14 +701,11 @@ def shot_pvslice():
     save("workbench_pvslice")
 
 
-MODEL_RINGS = 8
-
-
 def shot_model():
-    """Model: a tilted-ring fit with 3DBarolo of the disk of the largest
-    galaxy of WEIN069 (its tidal tail left out)."""
+    """Model: a tilted-ring fit with 3DBarolo of the disk of NGC 2403 (a
+    regular disk: the rings of the estimate of 3DBarolo)."""
     wb = fresh()
-    cube, = openDataset(wb, "WEIN069")
+    cube, = openDataset(wb, "NGC2403")
     wb.inspector.tabs["Model"].click()
     wait(2.0)
     # the panel of the Model tab (embedded: it keeps the layout of the
@@ -718,19 +715,25 @@ def shot_model():
     logic = slicer.modules.astromodeling.logic()
     parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroModelingParametersNode")
     for operation in (widget.estimate, widget.fit):
-        if operation == widget.fit:
-            # the central body only: 3DBarolo's estimate has 15 rings, out
-            # to 110" through the tidal tail; 8 rings (to about 59", within
-            # the disk) give a clean rotation curve
-            parameters.SetNumberOfRings(MODEL_RINGS)
-            wait(0.5)
         operation()
         begin = time.time()
-        while logic.IsOperationRunning() and time.time() < begin + 1200:
+        while logic.IsOperationRunning() and time.time() < begin + 1800:
             slicer.app.processEvents()
             time.sleep(0.05)
         wait(1.0)
         print("ASTRO-SHOT-MODEL", operation.__name__, logic.GetLastOperationResult(), logic.GetLastError())
+        print("ASTRO-SHOT-MODEL-PARAMS", operation.__name__,
+              "rings", parameters.GetNumberOfRings(), "radsep", parameters.GetRadSep(),
+              "vsys", parameters.GetSystemicVelocity(), "inc", parameters.GetInclination(),
+              "pa", parameters.GetPositionAngle(), "vrot", parameters.GetRotationVelocity(),
+              "disp", parameters.GetVelocityDispersion(), "distance", parameters.GetDistance())
+    table = parameters.GetParamsTableNode()
+    if table is not None and table.GetTable() is not None:
+        data = table.GetTable()
+        names = [data.GetColumnName(c) for c in range(data.GetNumberOfColumns())]
+        print("ASTRO-SHOT-MODEL-RINGS", names)
+        for r in range(data.GetNumberOfRows()):
+            print("ASTRO-SHOT-MODEL-RING", [data.GetValue(r, c).ToString() for c in range(data.GetNumberOfColumns())])
     # Show in views, in the four views: the channel map, the 3D view, and
     # the PV slices along the major and minor axes with the rotation curve
     # (the yellow and green views; the layout set before, as it would reset
@@ -739,8 +742,9 @@ def shot_model():
     wait(2.0)
     find("ShowResultsButton", widget).click()
     wait(2.0)
-    wb.scrubberBar.scrubber.currentIndex = 46
-    zoom3D(2.2, azimuth=0, elevation=0)
+    # the middle channel (near the systemic velocity of the disk)
+    wb.scrubberBar.scrubber.currentIndex = cube.GetImageData().GetDimensions()[2] // 2
+    zoom3D(1.2, azimuth=0, elevation=0)
     area = wb.inspector.stack.currentWidget()
     area.verticalScrollBar().setValue(area.verticalScrollBar().maximum)
     render(3.0)

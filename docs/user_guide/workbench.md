@@ -350,7 +350,7 @@ the panel. Their products appear under the dataset in Datasets. Tutorials:
 
 ### Model
 
-![Model: a tilted-ring model of the largest galaxy of WEIN069](../images/workbench_model.webp)
+![Model: a tilted-ring model of NGC 2403](../images/workbench_model.webp)
 
 **Model** fits tilted-ring models of disk galaxies with 3DBarolo:
 **Estimate** the galaxy and its geometry, check the rings and the free
