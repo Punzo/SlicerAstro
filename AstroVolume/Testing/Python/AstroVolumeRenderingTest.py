@@ -664,6 +664,13 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         # surface smoothing of the views: not an edit of the color function
         # (on by default in the 3D views)
         smoothing = slicer.util.findChild(section, "RenderingSurfaceSmoothing")
+        # (the default reaches the views through the events of the settings
+        # panel: later on a busy machine)
+        import time
+        end = time.time() + 5.0
+        while not all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes) and time.time() < end:
+            slicer.app.processEvents()
+            time.sleep(0.05)
         self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))
         self.assertTrue(smoothing.checked)
         smoothing.click()

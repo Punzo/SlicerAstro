@@ -884,6 +884,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # a 2D map: no 3D rendering, a note
         image = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", "map_tabs")
         image.SetAttribute("SlicerAstro.NAXIS", "2")
+        # the refresh scheduled by the new node first: it inspects the dataset
+        # again (on a slow machine it came after the map was inspected)
+        self.waitUntil(lambda: not workbench().refreshTimer.isActive())
+        self.process(5)
         inspector.inspect(image)
         inspector.tabs["3D"].click()
         self.process(5)
