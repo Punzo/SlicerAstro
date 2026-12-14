@@ -49,7 +49,7 @@ Quest 3 has been tried, in the two setups marked as tested):
 
 The SlicerAstro application includes everything AstroVR needs. With the
 SlicerAstro extension in 3D Slicer, also install the **SlicerVirtualReality**
-extension (the Extensions Manager installs it with SlicerAstro). The hand
+extension from the Extensions Manager. The hand
 gestures (bare hands, without controllers) need the SlicerAstro application,
 which includes the versions of SlicerVirtualReality and VTK that track the
 hands.

@@ -77,8 +77,8 @@ extension:
 
 The extension depends on the release cycle of 3D Slicer and on the
 extensions built for it. It runs in the interface of 3D Slicer, with the
-medical modules alongside. The Extensions Manager also installs
-**SlicerVirtualReality**, which SlicerAstro uses for the headset. Prefer
+medical modules alongside. For a headset, also install
+**SlicerVirtualReality** from the Extensions Manager. Prefer
 the application unless you need SlicerAstro together with other 3D Slicer
 extensions.
 

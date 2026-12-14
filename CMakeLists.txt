@@ -18,7 +18,6 @@ set(EXTENSION_ICONURL "https://raw.githubusercontent.com/Punzo/SlicerAstro/main/
 # screenshots of the Extensions Manager (PNG: the catalog does not take WebP)
 set(EXTENSION_SCREENSHOTURLS "https://raw.githubusercontent.com/Punzo/SlicerAstro/main/docs/_static/AstroWorkbench.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/workbench_moments.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/workbench_model.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/hero_3d.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/workbench_contours_dss.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/workbench_reproject_mosaic.png https://raw.githubusercontent.com/Punzo/SlicerAstro/main/Screenshots/sky_results.png")
 set(EXTENSION_STATUS "Release")
-set(EXTENSION_DEPENDS SlicerVirtualReality) # immersive view of the 3D rendering (installed with SlicerAstro)
 set(EXTENSION_BUILD_SUBDIRECTORY inner-build)
 
 set(SUPERBUILD_TOPLEVEL_PROJECT inner)
