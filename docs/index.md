@@ -50,13 +50,6 @@ References to cite when you use SlicerAstro.
 ::::
 
 ```{toctree}
-:caption: Tutorials
-:maxdepth: 2
-
-tutorials/index
-```
-
-```{toctree}
 :caption: User guide
 :maxdepth: 2
 
@@ -70,6 +63,13 @@ user_guide/modules/index
 user_guide/measurements
 user_guide/scripting
 user_guide/troubleshooting
+```
+
+```{toctree}
+:caption: Tutorials
+:maxdepth: 2
+
+tutorials/index
 ```
 
 ```{toctree}
