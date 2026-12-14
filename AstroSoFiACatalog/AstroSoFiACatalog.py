@@ -1161,7 +1161,7 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
         packagePage = host.currentPage()
         self.assertEqual(packagePage.objectName, "AstroPackagePage")
         self.assertIn("zipped.zip", packagePage.title)
-        self.assertEqual([os.path.relpath(path, self.directory) for path in packagePage.files()],
+        self.assertEqual([os.path.relpath(os.path.realpath(path), os.path.realpath(self.directory)) for path in packagePage.files()],
                          [os.path.join("zipped_files", "data", "test.fits")])
         packagePage.closePage()
         self.assertEqual(slicer.app.coreIOManager().fileType(packagePath), "AstroPackageFile")

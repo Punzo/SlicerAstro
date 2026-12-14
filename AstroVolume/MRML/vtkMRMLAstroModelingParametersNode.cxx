@@ -187,7 +187,7 @@ namespace
 template <typename T> T StringToNumber(const char* num)
 {
   std::stringstream ss;
-  ss << num;
+  ss << (num ? num : "");
   T result;
   return ss >> result ? result : 0;
 }
