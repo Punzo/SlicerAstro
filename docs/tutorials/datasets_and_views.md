@@ -13,7 +13,7 @@ it there. It takes about ten minutes.
    gradient) and click **Smooth**. `WEIN069_Filtered_Gradient_1` is added.
 3. **Process › Moments**: choose **Mask** in **Which voxels** (the SoFiA
    mask, all its segments) and click **Compute 3 maps**. `WEIN069_mom0`, `_mom1`
-   and `_mom2` are added, each in a view of the layout with four views.
+   and `_mom2` are added, each shown in a slice view.
 4. Click the card of WEIN069: the cube is back in every view.
 
 ![The card of WEIN069 and its products](../images/workbench_cards.webp)

@@ -132,7 +132,8 @@ datasets by name, object or line.
 The **Show** buttons of the result cards in the Process panels do the same
 as a click on the product; they say **Hide** while the product is in a
 view, however it got there, as the dot of its row. Two or three moment maps
-computed are each shown in a view of the four views. Tutorial:
+computed are each shown in a slice view (the layout changes to the four
+views if it has fewer slice views). Tutorial:
 [Datasets, products and views](../tutorials/datasets_and_views.md), each
 case on WEIN069.
 

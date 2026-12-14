@@ -20,10 +20,12 @@ Load **WEIN069** and **WEIN069_MASK** from the Home page (see
 
 The maps are added under WEIN069 in **Datasets** (`WEIN069_mom0` in
 Jy/beam km/s, `WEIN069_mom1` and `WEIN069_mom2` in km/s), and each is shown
-in a view of the four views: the moment-0 map top left, the velocity field
-bottom right and the velocity dispersion bottom left, beside the 3D view:
+in a slice view, beside the 3D view: the moment-0 map in
+place of the channel map, the velocity field in place of the cut along
+declination (ZY) and the velocity dispersion in place of the cut along right
+ascension (XZ):
 
-![The moment-0 map (top left), the velocity field (bottom right) and the velocity dispersion (bottom left) of WEIN069](../images/workbench_moments.webp)
+![The moment-0 map, the velocity dispersion and the velocity field of WEIN069, below its 3D view](../images/workbench_moments.webp)
 
 The velocity field goes from blue (approaching) to red (receding): the gas
 of the galaxy rotates in a disk. Move the cursor over it: the status

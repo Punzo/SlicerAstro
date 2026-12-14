@@ -19,6 +19,8 @@ import os
 import time
 import traceback
 
+import numpy as np
+
 import qt
 import vtk
 
@@ -137,7 +139,45 @@ def arrange(wb, channel=44):
     layoutManager = slicer.app.layoutManager()
     for name in layoutManager.sliceViewNames():
         wb.fitSliceView(layoutManager.sliceWidget(name).mrmlSliceNode())
+    throughEmission()
     wait(0.5)
+
+
+def throughEmission():
+    """The position-velocity views of a cube cut through its emission, not
+    through the centre (often empty sky, only noise): along declination
+    (ZY) at the right ascension, along right ascension (XZ) at the
+    declination with the most signal (above 4 times the noise)."""
+    layoutManager = slicer.app.layoutManager()
+    for name in layoutManager.sliceViewNames():
+        sliceNode = layoutManager.sliceWidget(name).mrmlSliceNode()
+        composite = layoutManager.sliceWidget(name).mrmlSliceCompositeNode()
+        volume = slicer.mrmlScene.GetNodeByID(composite.GetBackgroundVolumeID() or "")
+        orientation = sliceNode.GetOrientation()
+        if orientation not in ("ZY", "XZ") or volume is None or volume.GetImageData() is None:
+            continue
+        from vtk.util.numpy_support import vtk_to_numpy
+        image = volume.GetImageData()
+        dims = image.GetDimensions()
+        if dims[2] < 2 or image.GetPointData().GetScalars() is None:
+            continue
+        data = vtk_to_numpy(image.GetPointData().GetScalars()).astype(np.float64).reshape(dims[2], dims[1], dims[0])
+        noise = float(volume.GetAttribute("SlicerAstro.RMS") or 0) or float(np.nanstd(data))
+        bright = np.where(data > 4 * noise, data, 0.0)
+        ijk = [data.shape[2] * 0.5, data.shape[1] * 0.5, data.shape[0] * 0.5]
+        if orientation == "ZY":
+            signal = np.nansum(bright, axis=(0, 1))
+            ijk[0] = int(np.argmax(signal))
+        else:
+            signal = np.nansum(bright, axis=(0, 2))
+            ijk[1] = int(np.argmax(signal))
+        if not np.any(signal > 0):
+            continue
+        ijkToRAS = vtk.vtkMatrix4x4()
+        volume.GetIJKToRASMatrix(ijkToRAS)
+        ras = ijkToRAS.MultiplyPoint(ijk + [1.0])
+        sliceNode.JumpSliceByOffsetting(ras[0], ras[1], ras[2])
+    wait(0.3)
 
 
 def save(name, widget=None):
