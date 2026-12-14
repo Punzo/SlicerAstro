@@ -15,6 +15,15 @@ The full extension is built only on Linux. On Windows and macOS it is built by
 the 3D Slicer extensions factory once SlicerAstro is in the
 [ExtensionsIndex](https://github.com/Slicer/ExtensionsIndex).
 
+The tests of SlicerAstro also run on Linux, Windows and macOS (arm64 and
+Intel) in the CI of [SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp),
+in the build tree of the application: in the CI of every release, before its
+packages are published, and on demand
+(`gh workflow run app.yml -R Punzo/SlicerAstroApp -f tests=true`). A failed
+test does not stop a release: it is an error in the summary of the run, with
+the CTest logs as the `test-logs-<platform>` artifact. See *Release* in the
+`BUILD.md` of SlicerAstroApp.
+
 The two Linux jobs match the configurations of the factory
 ([SlicerPreview dashboard](https://slicer.cdash.org/index.php?project=SlicerPreview)):
 the Linux packages are built with Qt 5.15.2 in the
