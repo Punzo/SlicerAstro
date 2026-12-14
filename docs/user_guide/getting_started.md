@@ -35,10 +35,8 @@ a tidal tail. The Workbench shows it at once:
   world coordinates (WCS) along its borders, the compass and a scale bar;
 - the **3D view**: the volume rendering of the cube, with surfaces at 3σ, 7σ
   and 15σ of the noise;
-- a **position-velocity** view (bottom left): the cube cut along right
-  ascension (XZ);
-- the **moment-0 map** (bottom right) once it is computed, until then a
-  second position-velocity view: the cube cut along declination (ZY);
+- two **position-velocity** views: the cube cut along right ascension (XZ,
+  bottom left) and along declination (ZY, bottom right);
 - the **channel scrubber** below the views: the integrated spectrum of the
   cube. Click or drag on it, or press `Space`, to move through the channels;
 - the **status bar** at the bottom: the data under the cursor (the dataset

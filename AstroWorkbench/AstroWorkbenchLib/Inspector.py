@@ -79,7 +79,9 @@ class ProductStep(PipelineStep):
     """Done when the dataset has a product of one of the data models, a
     product named after the step (e.g. <cube>_Crop_..., <cube>_Blank_...),
     or a 3D product (e.g. a smoothed cube). A mask is not a product of a
-    step: loaded with the cube, it does not mark one done."""
+    step: loaded with the cube, it does not mark one done; nor is a moment
+    map computed by another module for its own use (the moment-0 map of
+    the line of PV slice): Moments is done by Moment maps only."""
 
     def __init__(self, name, icon, moduleName, datamodels=(), cubeProduct=False, nameTokens=()):
         PipelineStep.__init__(self, name, icon, moduleName)
@@ -92,6 +94,9 @@ class ProductStep(PipelineStep):
         # maps of its smoothed copy)
         for (productID, name, detail, icon, node), depth, parent in Astro.productTree(volume, slicer.mrmlScene):
             if node.IsA("vtkMRMLAstroVolumeNode"):
+                madeBy = node.GetAttribute(slicer.vtkSlicerAstroVolumeLogic.GetMomentMapMadeByAttributeName())
+                if madeBy and madeBy != self.moduleName:
+                    continue
                 if Astro.attribute(node, "DATAMODEL", "") in self.datamodels:
                     return True
                 if any(Astro.hasProductToken(node, parent, token) for token in self.nameTokens):

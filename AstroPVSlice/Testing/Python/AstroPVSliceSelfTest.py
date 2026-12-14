@@ -79,6 +79,9 @@ class AstroPVSliceSelfTestTest(ScriptedLoadableModuleTest):
         self.assertIsNotNone(moment)
         self.assertEqual(moment.GetName(), cube.GetName() + "_mom0")
         self.assertIs(slicer.vtkSlicerAstroVolumeLogic.GetMomentMap(cube, 0), moment)
+        # computed for the line (the Moments step of the Workbench not done)
+        self.assertEqual(moment.GetAttribute(
+            slicer.vtkSlicerAstroVolumeLogic.GetMomentMapMadeByAttributeName()), "AstroPVSlice")
         line = slicer.mrmlScene.GetNodeByID(parameters.GetLineNodeID())
         self.assertIsNotNone(line)
         self.assertEqual(line.GetNumberOfDefinedControlPoints(), 2)

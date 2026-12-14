@@ -331,6 +331,8 @@ bool vtkSlicerAstroPVSliceLogic::Calculate0thMomentMap(vtkMRMLAstroPVSliceParame
     return false;
     }
 
+  // computed for the line, not in Moment maps
+  MomentMapNode->SetAttribute(vtkSlicerAstroVolumeLogic::GetMomentMapMadeByAttributeName(), "AstroPVSlice");
   vtkSlicerAstroVolumeLogic::SetMomentMap(inputVolume, 0, MomentMapNode);
   pnode->SetMomentMapNodeID(MomentMapNode->GetID());
 

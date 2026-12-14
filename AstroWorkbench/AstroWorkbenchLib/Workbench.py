@@ -1828,20 +1828,17 @@ class Workbench:
         return chart
 
     def arrangeViews(self):
-        """Red: channel map (XY) of the active cube; yellow: its moment-0
-        map, until it is computed position-velocity along declination (ZY);
-        green: position-velocity along right ascension (XZ); 3D. An image:
-        the sky plane in each view."""
+        """The active dataset in every view. A cube: red the channel map
+        (XY), yellow position-velocity along declination (ZY), green
+        position-velocity along right ascension (XZ), and the 3D view. An
+        image: the sky plane in each view. Its products (moment maps, ...)
+        go in a view when clicked, dragged there or computed."""
         volume = self.activeVolume()
         if volume is None:
             return
-        zero = None
-        for productID, name, detail, icon, node in Astro.productsOf(volume, slicer.mrmlScene):
-            if node.IsA("vtkMRMLAstroVolumeNode") and Astro.attribute(node, "DATAMODEL", "") == "ZEROMOMENTMAP":
-                zero = node
         cube = Astro.dimensions(volume) >= 3
         views = (("Red", volume, "XY"),
-                 ("Yellow", zero, "XY") if zero is not None else ("Yellow", volume, "ZY" if cube else "XY"),
+                 ("Yellow", volume, "ZY" if cube else "XY"),
                  ("Green", volume, "XZ" if cube else "XY"))
         for name, node, orientation in views:
             composite = slicer.mrmlScene.GetNodeByID(f"vtkMRMLSliceCompositeNode{name}")

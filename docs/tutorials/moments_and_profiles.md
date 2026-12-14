@@ -19,15 +19,16 @@ Load **WEIN069** and **WEIN069_MASK** from the Home page (see
 4. Click **Compute 3 maps**.
 
 The maps are added under WEIN069 in **Datasets** (`WEIN069_mom0` in
-Jy/beam km/s, `WEIN069_mom1` and `WEIN069_mom2` in km/s). The moment-0 map
-replaces the second channel map. Drag `WEIN069_mom1` from Datasets onto the
-channel map to see the velocity field:
+Jy/beam km/s, `WEIN069_mom1` and `WEIN069_mom2` in km/s), and each is shown
+in a view of the four views: the moment-0 map top left, the velocity field
+bottom right and the velocity dispersion bottom left, beside the 3D view:
 
-![The velocity field (left) and the moment-0 map (top right) of WEIN069](../images/workbench_moments.webp)
+![The moment-0 map (top left), the velocity field (bottom right) and the velocity dispersion (bottom left) of WEIN069](../images/workbench_moments.webp)
 
 The velocity field goes from blue (approaching) to red (receding): the gas
 of the galaxy rotates in a disk. Move the cursor over it: the status
-bar shows the velocity of each pixel.
+bar shows the velocity of each pixel. A click on a map in **Datasets**, or
+its **Hide** in the panel, puts the cube back in its view.
 
 ## The integrated spectrum
 

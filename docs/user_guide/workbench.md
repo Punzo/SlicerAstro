@@ -109,9 +109,10 @@ removes the dataset (and its products if you choose). The **active**
 dataset, the one shown in the views, has an amber outline. Under the card
 are its **products**: masks, catalogues, moment maps, smoothed or blanked
 cubes, PV diagrams, reprojected data, models. A **dot** says where each is
-shown (amber: the active view, green: another view), and **HI contours**
-chips show or hide the contours of another dataset drawn over this one. The
-filter at the top finds datasets by name, object or line.
+shown (amber: the active view, green: another view). The contours drawn
+over the dataset are products too, one per source (e.g. **HI contours ·
+NGC2403**, the contours of another dataset). The filter at the top finds
+datasets by name, object or line.
 
 ### Show data in the views
 
@@ -120,15 +121,18 @@ filter at the top finds datasets by name, object or line.
 | click a card | the dataset active, in all the views, fitted (data on the same sky grid keep the channel) |
 | click the active card | the dataset back in every view: the products shown in its place and the data dropped on single views go away |
 | click a cube product | in place of the dataset in all its views, the dataset still active; click again: the dataset back |
-| click a map product | in one map view (the one showing a map, otherwise the yellow view, otherwise the red one); click again: the dataset back |
+| click a map product | in one view (the one already showing a map, otherwise the bottom right view, otherwise the top left one); already in a view (e.g. dragged there, or after Compute): the dataset back |
 | click a mask, a catalogue | shown in all the views, or hidden |
+| click contours | shown in the views showing their dataset, or hidden |
 | click a profile | in the plot, or out of it |
 | right-click a product | rename or delete it (with the products made from it) |
 | the arrow of a card | its products shown or hidden, the dataset not opened |
-| drag a card or a product onto a view | shown in that view only (3D view: a cube rendered; plot view: the spectrum of a cube) |
+| drag a card or a product onto a view | shown in that view only (3D view: a cube rendered; plot view: the spectrum of a cube; a mask or contours: in that view too, if it shows their dataset) |
 
 The **Show** buttons of the result cards in the Process panels do the same
-as a click on the product. Tutorial:
+as a click on the product; they say **Hide** while the product is in a
+view, however it got there, as the dot of its row. Two or three moment maps
+computed are each shown in a view of the four views. Tutorial:
 [Datasets, products and views](../tutorials/datasets_and_views.md), each
 case on WEIN069.
 
@@ -137,7 +141,6 @@ case on WEIN069.
 The views show the active dataset:
 
 - **Channel map** (XY): the sky plane at one channel;
-- **Moment-0 map**, once computed (until then position-velocity along declination, ZY);
 - **Position-velocity** slices (XZ along right ascension, ZY along
   declination), and the PV slices and diagrams of Process;
 - **3D**: the volume rendering of the cube, its masks and markups;
@@ -321,7 +324,9 @@ and the [tutorial](../tutorials/sources_and_masks.md#measure-on-the-sky).
 ![Process: the Moments step](../images/workbench_moments.webp)
 
 **Process** is the pipeline of the dataset. Each step is ready, or done when
-the dataset has its product, and a click opens its panel:
+the dataset has its product, and a click opens its panel. The moment-0 map
+that PV slice or PV diagram computes for its line is a product of the
+dataset too, but **Moments** is done only by maps computed in its panel:
 
 | Step | | Module |
 |---|---|---|

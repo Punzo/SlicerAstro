@@ -477,6 +477,28 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                          volume.GetID())
         self.assertEqual(layoutManager.sliceWidget("Green").mrmlSliceNode().GetOrientation(), "XZ")
 
+        # Process › PV slice: its line on the moment-0 map, computed for it: a
+        # product of the cube, but the Moments step stays ready (done by
+        # Moment maps only)
+        products = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}").productCount()
+        inspector.tabs["Process"].click()
+        inspector.stepGroup.button(4).click()
+        self.process(30)
+        self.assertTrue(slicer.util.findChild(inspector, "PipelinePanel_AstroPVSlice").visible)
+        workbench().refresh()
+        self.process()
+        pvMap = slicer.vtkSlicerAstroVolumeLogic.GetMomentMap(volume, 0)
+        self.assertIsNotNone(pvMap)
+        self.assertEqual(pvMap.GetAttribute(
+            slicer.vtkSlicerAstroVolumeLogic.GetMomentMapMadeByAttributeName()), "AstroPVSlice")
+        card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
+        self.assertEqual(card.productCount(), products + 1)
+        self.assertIsNotNone(slicer.util.findChild(card, f"Product_{pvMap.GetID()}"))
+        self.assertEqual(slicer.util.findChild(inspector, "StepState_Moments").text, "ready")
+        self.assertEqual(slicer.util.findChild(inspector, "StepState_PV slice").text, "ready")
+        workbench().onDatasetClicked(volume)
+        self.process()
+
         # Process: moment maps from the pipeline panel, listed as products
         inspector.tabs["Process"].click()
         inspector.stepGroup.button(2).click()
@@ -551,6 +573,16 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(results[1].showButton().text, "Show")
         card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
         self.assertFalse(card.isProductShown(maps[1].GetID()))
+        # the card clicked: the cube in every view (no moment map), the
+        # bottom right view position-velocity along declination
+        wb.onDatasetClicked(volume)
+        self.process()
+        self.assertEqual(backgrounds(), {key: volume.GetID() for key in ("Red", "Yellow", "Green")})
+        self.assertEqual(layoutManager.sliceWidget("Yellow").mrmlSliceNode().GetOrientation(), "ZY")
+        self.assertEqual(layoutManager.sliceWidget("Green").mrmlSliceNode().GetOrientation(), "XZ")
+        self.waitUntil(lambda: not any(slicer.util.findChild(
+            mainWindow, f"DatasetCard_{volume.GetID()}").isProductShown(node.GetID()) for node in maps))
+        self.assertEqual([result.showButton().text for result in results], ["Show"] * 3)
 
         # Reproject step: done once data reprojected from the dataset exist
         # (not counted as smoothed data)

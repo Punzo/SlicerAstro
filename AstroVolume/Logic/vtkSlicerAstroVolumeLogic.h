@@ -776,6 +776,11 @@ public:
   static void SetFreeProfileColor(vtkMRMLPlotChartNode* chart, vtkMRMLPlotSeriesNode* series);
   /// The moment map of the cube (nullptr if none, or without data)
   static vtkMRMLAstroVolumeNode* GetMomentMap(vtkMRMLAstroVolumeNode* cube, int order);
+  /// Attribute of a moment map computed by another module for its own use
+  /// (the module name, e.g. AstroPVSlice for the map of its line): a
+  /// product of the cube as the others, but the Moments step of the
+  /// Workbench is done only by maps computed in Moment maps
+  static const char* GetMomentMapMadeByAttributeName() { return "SlicerAstro.MomentMapMadeBy"; }
   /// The new moment map of the cube: the previous one (if another node) is
   /// removed from the scene with its display and storage nodes
   static void SetMomentMap(vtkMRMLAstroVolumeNode* cube, int order, vtkMRMLAstroVolumeNode* map);

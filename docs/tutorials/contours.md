@@ -25,9 +25,10 @@ shown, so the two need not have the same pixels, only overlapping sky.
 
 The contours are drawn in 3D through the cube: move through the channels
 (the scrubber, or the mouse wheel in the view) and they follow the emission
-from channel to channel. A chip **HI contours · self** on the card of
-WEIN069 shows or hides them, and the list below **Draw contours** has an eye
-per source.
+from channel to channel. They are a product of WEIN069 in **Datasets**,
+**HI contours · self** (3 levels): a click shows or hides them, a drag onto
+a view showing WEIN069 shows them there, and the list below **Draw
+contours** has an eye per source.
 
 Other settings of the section:
 
@@ -68,8 +69,9 @@ Digitized Sky Survey of the same field.
 
 The HI map is reprojected on the grid of the image (a message in the error
 log says so). The HI disk extends well beyond the stars: the lowest
-contours, at 2.5 × 10²⁰ cm⁻², reach the edges of the optical image. The card
-of the image has a chip **HI contours · NGC2403** to show or hide them.
+contours, at 2.5 × 10²⁰ cm⁻², reach the edges of the optical image. Under
+the card of the image, the product **HI contours · NGC2403** shows or hides
+them.
 
 **One channel of the cube over the image.** Choose the cube **NGC2403 ·
 cube** as the source instead of the map: a **Channel** slider appears, and

@@ -582,15 +582,12 @@ def theMask(cube):
 
 
 def shot_moments():
-    """Process > Moments on WEIN069 (voxels of the SoFiA mask): moment 0 and
-    the velocity field."""
+    """Process > Moments on WEIN069 (voxels of the SoFiA mask): the three
+    maps, each in a view of the four views (as after Compute)."""
     wb = fresh()
     cube, _ = openDataset(wb, "WEIN069", "WEIN069_MASK")
-    moments = computeMoments(wb, cube, theMask(cube))
-    wb.setViewLayout(1)
+    computeMoments(wb, cube, theMask(cube))
     wait(1.0)
-    if "FIRSTMOMENTMAP" in moments:
-        wb.dropNode("Red", moments["FIRSTMOMENTMAP"].GetID())
     arrange(wb)
     zoom3D(1.8, azimuth=20, elevation=25)
     render(3.0)
@@ -715,6 +712,7 @@ def shot_contours():
     wb = fresh()
     cube, = openDataset(wb, "WEIN069")
     moments = computeMoments(wb, cube)
+    wb.onDatasetClicked(cube)
     greyData(cube, *moments.values())
     wb.inspector.tabs["Contours"].click()
     section = wb.inspector.contoursWidget
@@ -840,7 +838,6 @@ def shot_scenes():
     wb = fresh()
     cube, = openDataset(wb, "WEIN069")
     computeMoments(wb, cube)
-    wb.setViewLayout(1)
     arrange(wb)
     zoom3D(1.8, azimuth=-20, elevation=30)
     render(2.0)

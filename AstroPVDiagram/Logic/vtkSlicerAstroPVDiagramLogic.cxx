@@ -596,6 +596,8 @@ bool vtkSlicerAstroPVDiagramLogic::CalculateMomentMap(vtkMRMLAstroPVDiagramParam
     }
 
   momentMapNode->SetName(vtkSlicerAstroVolumeLogic::GetMomentMapName(inputVolume, order).c_str());
+  // computed for the path, not in Moment maps
+  momentMapNode->SetAttribute(vtkSlicerAstroVolumeLogic::GetMomentMapMadeByAttributeName(), "AstroPVDiagram");
   vtkSlicerAstroVolumeLogic::SetMomentMap(inputVolume, order, momentMapNode);
   if (order == 0)
     {
