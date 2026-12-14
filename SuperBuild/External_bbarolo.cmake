@@ -28,7 +28,7 @@ if((NOT DEFINED BBAROLO_INCLUDE_DIR OR NOT DEFINED BBAROLO_LIBRARY_DIR)
 
   ExternalProject_SetIfNotDefined(
     ${SUPERBUILD_TOPLEVEL_PROJECT}_${proj}_GIT_TAG
-    "61483aebba11bae5ed30c9b4b42c47216095e53b" # branch slicerastro-1.8 (BBarolo 1.8 + master fixes)
+    "97dfde3d5de87c6faffb0d4c908bdeaf22a39ccc" # branch slicerastro-1.8 (BBarolo 1.8 + master fixes)
     QUIET
     )
 
