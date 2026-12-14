@@ -22,6 +22,8 @@
 #define __qSlicerAstroMomentMapsModuleWidget_h
 
 // SlicerQt includes
+#include <QStringList>
+
 #include "qSlicerAbstractModuleWidget.h"
 
 #include "qSlicerAstroMomentMapsModuleExport.h"
@@ -59,6 +61,11 @@ public slots:
   /// the views, or the message of the failure
   void finishCalculation(bool success, const QString& zeroID, const QString& firstID, const QString& secondID,
                          bool generateZero, bool generateFirst, bool generateSecond);
+
+signals:
+  /// The maps of a computation created (IDs: 0th, 1st, 2nd moment, those
+  /// asked for), e.g. for the Workbench to show them in its views
+  void mapsComputed(const QStringList& volumeIDs);
 
 protected:
   QScopedPointer<qSlicerAstroMomentMapsModuleWidgetPrivate> d_ptr;

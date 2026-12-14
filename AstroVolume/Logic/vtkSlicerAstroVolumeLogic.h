@@ -262,12 +262,25 @@ public:
   /// The dataset (or what the view showed before a map) back in place of a
   /// product shown by ShowProductInViews.
   bool HideProductInViews(vtkMRMLAstroVolumeNode* product);
-  /// ShowProductInViews, or HideProductInViews if the product is shown.
+  /// ShowProductInViews; HideProductInViews if the product is shown in place
+  /// of its dataset; RemoveProductFromViews if it is shown in views
+  /// otherwise (e.g. dragged onto a view): the Show and Hide of the panels
+  /// and the click on a product of a card.
   bool ToggleProductInViews(vtkMRMLAstroVolumeNode* product, vtkMRMLAstroVolumeNode* dataset);
+  /// The dataset back in the views showing a product not shown in place of
+  /// it (e.g. dragged onto a view, or each moment map in a view): slice
+  /// views show the dataset (a cube: at the channel of its other channel
+  /// maps), 3D views render the dataset instead. Returns false if the
+  /// product is in no view.
+  bool RemoveProductFromViews(vtkMRMLAstroVolumeNode* product, vtkMRMLAstroVolumeNode* dataset);
   /// Every product of a dataset shown by ShowProductInViews: the dataset back.
   void HideProductsInViews(vtkMRMLAstroVolumeNode* dataset);
   /// True if a product is shown in place of its dataset (ShowProductInViews)
   static bool IsProductShownInViews(vtkMRMLAstroVolumeNode* product);
+  /// True if a volume is in a view of the layout: in a slice view
+  /// (background or foreground) or rendered in a 3D view, however it got
+  /// there (shown in place of its dataset, dragged onto the view...)
+  static bool IsVolumeInViews(vtkMRMLVolumeNode* volume);
   /// Products shown in place of their dataset but in no view any more (e.g.
   /// the dataset dragged back onto each view): no more shown in place (the
   /// views are not changed). Returns the number of products released.

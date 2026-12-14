@@ -21,6 +21,7 @@
 
 // Qt includes
 #include <QFrame>
+#include <QPixmap>
 #include <QStringList>
 
 // CTK includes
@@ -99,6 +100,10 @@ public:
   Q_INVOKABLE void setProductShown(const QString& id, int state);
   Q_INVOKABLE int productShownState(const QString& id) const;
   Q_INVOKABLE bool isProductShown(const QString& id) const;
+  /// The image of the dataset or of a product dragged to a view: the
+  /// preview of data, the icon of their row on a tile for a mask, a
+  /// catalogue, contours, a profile
+  Q_INVOKABLE QPixmap dragPixmap(const QString& nodeID) const;
   /// Right-click on a product: Rename (inline, in its row: Enter renames,
   /// Escape cancels; productRenameRequested) and Delete (confirmed inline
   /// below its row; productDeleteRequested)
@@ -148,6 +153,9 @@ protected:
   /// The dot shown, amber or green (ShownState)
   static void setDotState(QLabel* dot, int state);
   static int dotState(const QLabel* dot);
+  /// The image dragged for a mask, a catalogue, contours, a profile: the
+  /// icon of its row on a tile
+  static QPixmap productDragPixmap(const QString& iconName, double devicePixelRatio);
   /// Product name elided to the width of its button (detail kept)
   static void elideProductText(QToolButton* button);
   /// The products shown or hidden (productsExpanded), the arrow

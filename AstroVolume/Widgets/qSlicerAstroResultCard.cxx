@@ -250,11 +250,14 @@ void qSlicerAstroResultCard::setCardsVisible(const QList<qSlicerAstroResultCard*
 //-----------------------------------------------------------------------------
 void qSlicerAstroResultCard::updateShowButton()
 {
-  const bool shown = vtkSlicerAstroVolumeLogic::IsProductShownInViews(
-    vtkMRMLAstroVolumeNode::SafeDownCast(this->Volume));
+  // shown in a view (in place of its dataset, dragged onto a view...): Hide,
+  // as the dot of its row on the dataset card
+  vtkMRMLAstroVolumeNode* product = vtkMRMLAstroVolumeNode::SafeDownCast(this->Volume);
+  const bool shown = vtkSlicerAstroVolumeLogic::IsProductShownInViews(product) ||
+                     vtkSlicerAstroVolumeLogic::IsVolumeInViews(product);
   this->ShowButton->setText(shown ? tr("Hide") : tr("Show"));
   this->ShowButton->setToolTip(shown ?
-    tr("Shown in place of its dataset: click to show the dataset again in the views.") :
+    tr("Shown in the views: click to show the dataset again in its place.") :
     tr("Show in place of its dataset in the views showing the dataset (a cube: the channel maps, position-velocity "
        "and 3D views; a map: one channel-map view). Zoom, channel and 3D camera are kept; the dataset stays "
        "active. Clicked again: the dataset back. The same as clicking the product in the dataset card."));

@@ -598,6 +598,11 @@ void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name,
     usage = tr("Click: show or hide its sources in the views, with their names. Drag onto a view: show them "
                "there too.");
     }
+  else if (iconName == "contour")
+    {
+    usage = tr("Click: show or hide these contours in the views showing %1. Drag onto a view showing %1: show "
+               "them there too.").arg(dataset);
+    }
   else if (iconName == "module-profiles")
     {
     usage = tr("Click: shown in the plot of the views (the views with the plot), or hidden from it.");
@@ -610,7 +615,11 @@ void qSlicerAstroDatasetCard::addProduct(const QString& id, const QString& name,
                "Drag onto a view: shown in that view only.\n"
                "The Show buttons of the panels do the same.").arg(dataset);
     }
-  usage += tr("\nRight-click: rename or delete.");
+  // contours: named after the data they are made of (deleted, not renamed)
+  const bool renamable = iconName != "contour";
+  button->setProperty("productRenamable", renamable);
+  button->setProperty("productIcon", iconName);
+  usage += renamable ? tr("\nRight-click: rename or delete.") : tr("\nRight-click: delete.");
   button->setToolTip(QString("%1\n%2").arg(title, usage));
   button->setContextMenuPolicy(Qt::CustomContextMenu);
   QObject::connect(button, &QWidget::customContextMenuRequested, this, [this, id, button](const QPoint& position)
@@ -658,10 +667,15 @@ void qSlicerAstroDatasetCard::showProductMenu(const QString& id, const QPoint& g
 {
   QMenu menu(this);
   qSlicerAstroTheme::instance()->applyTo(&menu);
-  QAction* rename = menu.addAction(qSlicerAstroTheme::instance()->icon("rename", "muted"), tr("Rename"));
+  QToolButton* button = this->productButton(id);
+  QAction* rename = nullptr;
+  if (!button || button->property("productRenamable").toBool())
+    {
+    rename = menu.addAction(qSlicerAstroTheme::instance()->icon("rename", "muted"), tr("Rename"));
+    }
   QAction* remove = menu.addAction(qSlicerAstroTheme::instance()->icon("trash", "muted"), tr("Delete"));
   QAction* chosen = menu.exec(globalPosition);
-  if (chosen == rename)
+  if (chosen && chosen == rename)
     {
     this->startProductRename(id);
     }
@@ -963,18 +977,61 @@ void qSlicerAstroDatasetCard::startDrag(const QString& nodeID)
   mimeData->setText(nodeID);
   QDrag* drag = new QDrag(this);
   drag->setMimeData(mimeData);
+  const QPixmap pixmap = this->dragPixmap(nodeID);
+  if (!pixmap.isNull())
+    {
+    drag->setPixmap(pixmap);
+    drag->setHotSpot(QPoint(qRound(pixmap.width() / (2. * pixmap.devicePixelRatio())),
+                            qRound(pixmap.height() / (2. * pixmap.devicePixelRatio()))));
+    }
+  drag->exec(Qt::CopyAction);
+}
+
+//-----------------------------------------------------------------------------
+QPixmap qSlicerAstroDatasetCard::dragPixmap(const QString& nodeID) const
+{
   vtkMRMLVolumeNode* node = nullptr;
-  if (this->Volume && this->Volume->GetScene())
+  if (this->Volume && this->Volume->GetScene() && !nodeID.isEmpty())
     {
     node = vtkMRMLVolumeNode::SafeDownCast(this->Volume->GetScene()->GetNodeByID(nodeID.toUtf8().constData()));
     }
-  if (node)
+  // data: their preview (a profile: a spectrum, the icon of its row)
+  const char* dataModel = node ? node->GetAttribute("SlicerAstro.DATAMODEL") : nullptr;
+  if (node && !(dataModel && QString(dataModel) == "PROFILE"))
     {
-    QPixmap pixmap = qSlicerAstroThumbnails::instance()->roundedPixmap(node, 76, 58, 7., this->devicePixelRatioF());
-    drag->setPixmap(pixmap);
-    drag->setHotSpot(QPoint(38, 29));
+    QPixmap preview = qSlicerAstroThumbnails::instance()->roundedPixmap(node, 76, 58, 7., this->devicePixelRatioF());
+    if (!preview.isNull())
+      {
+      return preview;
+      }
     }
-  drag->exec(Qt::CopyAction);
+  // a mask, a catalogue, contours, a profile: the icon of their row
+  QToolButton* product = this->productButton(nodeID);
+  const QString iconName = product ? product->property("productIcon").toString() : QString();
+  return iconName.isEmpty() ? QPixmap()
+                            : qSlicerAstroDatasetCard::productDragPixmap(iconName, this->devicePixelRatioF());
+}
+
+//-----------------------------------------------------------------------------
+QPixmap qSlicerAstroDatasetCard::productDragPixmap(const QString& iconName, double devicePixelRatio)
+{
+  qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
+  const int size = 58;
+  QPixmap pixmap(qRound(size * devicePixelRatio), qRound(size * devicePixelRatio));
+  pixmap.setDevicePixelRatio(devicePixelRatio);
+  pixmap.fill(Qt::transparent);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  QPainterPath tile;
+  tile.addRoundedRect(QRectF(0.5, 0.5, size - 1., size - 1.), 7., 7.);
+  painter.fillPath(tile, theme->color("raised"));
+  painter.setPen(QPen(theme->color("line-strong"), 1.));
+  painter.drawPath(tile);
+  const int iconSize = 30;
+  const QRect iconRect((size - iconSize) / 2, (size - iconSize) / 2, iconSize, iconSize);
+  theme->icon(iconName, "text").paint(&painter, iconRect);
+  painter.end();
+  return pixmap;
 }
 
 //-----------------------------------------------------------------------------

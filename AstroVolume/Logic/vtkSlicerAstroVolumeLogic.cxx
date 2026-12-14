@@ -4112,46 +4112,14 @@ int vtkSlicerAstroVolumeLogic::ReleaseProductsNotInViews()
     {
     return 0;
     }
-  std::vector<vtkMRMLNode*> composites;
-  scene->GetNodesByClass("vtkMRMLSliceCompositeNode", composites);
   std::vector<vtkMRMLNode*> volumes;
   scene->GetNodesByClass("vtkMRMLAstroVolumeNode", volumes);
   int released = 0;
   for (vtkMRMLNode* node : volumes)
     {
     vtkMRMLAstroVolumeNode* product = vtkMRMLAstroVolumeNode::SafeDownCast(node);
-    if (!product || !product->GetID() || !vtkSlicerAstroVolumeLogic::IsProductShownInViews(product))
-      {
-      continue;
-      }
-    bool shown = false;
-    for (vtkMRMLNode* compositeNode : composites)
-      {
-      vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(compositeNode);
-      vtkMRMLSliceNode* sliceNode = composite ? SliceNodeOf(scene, composite) : nullptr;
-      if (!sliceNode || !sliceNode->IsMappedInLayout())
-        {
-        continue;
-        }
-      for (const char* volumeID : {composite->GetBackgroundVolumeID(), composite->GetForegroundVolumeID()})
-        {
-        shown = shown || (volumeID && !strcmp(volumeID, product->GetID()));
-        }
-      }
-    // rendered in a 3D view of the layout (a rendering without views is
-    // rendered nowhere: e.g. the dataset dropped on its 3D view)
-    vtkMRMLVolumeRenderingDisplayNode* rendering = this->GetVolumeRenderingDisplayNode(product, false);
-    if (!shown && rendering && rendering->GetVisibility())
-      {
-      std::vector<vtkMRMLNode*> viewNodes;
-      scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
-      for (vtkMRMLNode* viewNode : viewNodes)
-        {
-        vtkMRMLAbstractViewNode* view = vtkMRMLAbstractViewNode::SafeDownCast(viewNode);
-        shown = shown || (view && view->IsMappedInLayout() && rendering->IsDisplayableInView(view->GetID()));
-        }
-      }
-    if (shown)
+    if (!product || !product->GetID() || !vtkSlicerAstroVolumeLogic::IsProductShownInViews(product) ||
+        vtkSlicerAstroVolumeLogic::IsVolumeInViews(product))
       {
       continue;
       }
@@ -4169,10 +4137,195 @@ int vtkSlicerAstroVolumeLogic::ReleaseProductsNotInViews()
 }
 
 //----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsVolumeInViews(vtkMRMLVolumeNode* volume)
+{
+  vtkMRMLScene* scene = volume ? volume->GetScene() : nullptr;
+  if (!scene || !volume->GetID())
+    {
+    return false;
+    }
+  std::vector<vtkMRMLNode*> composites;
+  scene->GetNodesByClass("vtkMRMLSliceCompositeNode", composites);
+  for (vtkMRMLNode* compositeNode : composites)
+    {
+    vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(compositeNode);
+    vtkMRMLSliceNode* sliceNode = composite ? SliceNodeOf(scene, composite) : nullptr;
+    if (!sliceNode || !sliceNode->IsMappedInLayout())
+      {
+      continue;
+      }
+    for (const char* volumeID : {composite->GetBackgroundVolumeID(), composite->GetForegroundVolumeID()})
+      {
+      if (volumeID && !strcmp(volumeID, volume->GetID()))
+        {
+        return true;
+        }
+      }
+    }
+  // rendered in a 3D view of the layout (a rendering without views is
+  // rendered nowhere: e.g. the dataset dropped on its 3D view)
+  std::vector<vtkMRMLNode*> viewNodes;
+  scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
+  for (int i = 0; i < volume->GetNumberOfDisplayNodes(); i++)
+    {
+    vtkMRMLVolumeRenderingDisplayNode* rendering =
+      vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(volume->GetNthDisplayNode(i));
+    if (!rendering || !rendering->GetVisibility())
+      {
+      continue;
+      }
+    for (vtkMRMLNode* viewNode : viewNodes)
+      {
+      vtkMRMLAbstractViewNode* view = vtkMRMLAbstractViewNode::SafeDownCast(viewNode);
+      if (view && view->IsMappedInLayout() && rendering->IsDisplayableInView(view->GetID()))
+        {
+        return true;
+        }
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::RemoveProductFromViews(vtkMRMLAstroVolumeNode* product,
+                                                       vtkMRMLAstroVolumeNode* dataset)
+{
+  vtkMRMLScene* scene = product ? product->GetScene() : nullptr;
+  if (!scene || !product->GetID() || product == dataset)
+    {
+    return false;
+    }
+  if (dataset && !dataset->GetID())
+    {
+    dataset = nullptr;
+    }
+  vtkMRMLApplicationLogic* appLogic = this->GetMRMLApplicationLogic();
+  std::vector<vtkMRMLNode*> composites;
+  scene->GetNodesByClass("vtkMRMLSliceCompositeNode", composites);
+  // a cube: the channel of its channel maps (another view showing it)
+  bool channelKnown = false;
+  double channelOffset = 0.;
+  if (dataset && VolumeDimensions(dataset) >= 3)
+    {
+    for (vtkMRMLNode* node : composites)
+      {
+      vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(node);
+      vtkMRMLSliceNode* sliceNode = composite ? SliceNodeOf(scene, composite) : nullptr;
+      if (sliceNode && composite->GetBackgroundVolumeID() && !strcmp(composite->GetBackgroundVolumeID(), dataset->GetID()) &&
+          sliceNode->GetOrientation() == "XY")
+        {
+        channelOffset = sliceNode->GetSliceOffset();
+        channelKnown = true;
+        break;
+        }
+      }
+    }
+  bool removed = false;
+  for (vtkMRMLNode* node : composites)
+    {
+    vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(node);
+    if (!composite)
+      {
+      continue;
+      }
+    if (composite->GetForegroundVolumeID() && !strcmp(composite->GetForegroundVolumeID(), product->GetID()))
+      {
+      composite->SetForegroundVolumeID(nullptr);
+      removed = true;
+      }
+    if (!composite->GetBackgroundVolumeID() || strcmp(composite->GetBackgroundVolumeID(), product->GetID()))
+      {
+      continue;
+      }
+    removed = true;
+    composite->SetBackgroundVolumeID(dataset ? dataset->GetID() : nullptr);
+    vtkMRMLSliceNode* sliceNode = SliceNodeOf(scene, composite);
+    vtkMRMLSliceLogic* sliceLogic = appLogic && sliceNode ? appLogic->GetSliceLogic(sliceNode) : nullptr;
+    if (!sliceLogic || !dataset)
+      {
+      continue;
+      }
+    const bool sameSky = vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(dataset, product);
+    if (sliceNode->GetOrientation() != "XY")
+      {
+      // e.g. a position-velocity view: the same orientation
+      if (!sameSky)
+        {
+        sliceLogic->FitSliceToAll();
+        }
+      continue;
+      }
+    if (!sameSky)
+      {
+      // another orientation first: the slice is recomputed for the new data
+      sliceNode->SetOrientation("XZ");
+      sliceNode->SetOrientation("XY");
+      sliceLogic->FitSliceToAll();
+      }
+    if (channelKnown)
+      {
+      sliceLogic->SetSliceOffset(channelOffset);
+      }
+    else
+      {
+      // its plane (a map), its central channel (a cube)
+      double bounds[6] = {0., 0., 0., 0., 0., 0.};
+      sliceLogic->GetVolumeSliceBounds(dataset, bounds);
+      sliceLogic->SetSliceOffset(0.5 * (bounds[4] + bounds[5]));
+      }
+    }
+  // 3D views rendering the product: the dataset (a cube) rendered there
+  std::vector<vtkMRMLNode*> viewNodes;
+  scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
+  vtkMRMLVolumeRenderingDisplayNode* rendering = this->GetVolumeRenderingDisplayNode(product, false);
+  std::vector<std::string> renderedViews;
+  if (rendering && rendering->GetVisibility())
+    {
+    for (vtkMRMLNode* viewNode : viewNodes)
+      {
+      if (viewNode->GetID() && rendering->IsDisplayableInView(viewNode->GetID()))
+        {
+        renderedViews.push_back(viewNode->GetID());
+        }
+      }
+    }
+  if (!renderedViews.empty())
+    {
+    removed = true;
+    this->SetVolumeRenderingVisibility(product, false, false);
+    if (dataset && VolumeDimensions(dataset) >= 3 && this->PrepareVolumeRendering(dataset))
+      {
+      vtkMRMLVolumeRenderingDisplayNode* datasetRendering = this->GetVolumeRenderingDisplayNode(dataset, false);
+      if (datasetRendering)
+        {
+        for (const std::string& viewID : renderedViews)
+          {
+          datasetRendering->AddViewNodeID(viewID.c_str());
+          }
+        }
+      this->SetVolumeRenderingVisibility(dataset, true, !vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(dataset, product));
+      }
+    }
+  if (removed)
+    {
+    // the Show buttons of the panels follow
+    product->Modified();
+    }
+  return removed;
+}
+
+//----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::ToggleProductInViews(vtkMRMLAstroVolumeNode* product, vtkMRMLAstroVolumeNode* dataset)
 {
-  return vtkSlicerAstroVolumeLogic::IsProductShownInViews(product) ? this->HideProductInViews(product) :
-                                                                      this->ShowProductInViews(product, dataset);
+  if (vtkSlicerAstroVolumeLogic::IsProductShownInViews(product))
+    {
+    return this->HideProductInViews(product);
+    }
+  if (vtkSlicerAstroVolumeLogic::IsVolumeInViews(product))
+    {
+    return this->RemoveProductFromViews(product, dataset);
+    }
+  return this->ShowProductInViews(product, dataset);
 }
 
 //----------------------------------------------------------------------------

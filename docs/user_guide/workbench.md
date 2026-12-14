@@ -137,7 +137,7 @@ case on WEIN069.
 The views show the active dataset:
 
 - **Channel map** (XY): the sky plane at one channel;
-- **Moment-0 map**, once computed (otherwise the sky plane again);
+- **Moment-0 map**, once computed (until then position-velocity along declination, ZY);
 - **Position-velocity** slices (XZ along right ascension, ZY along
   declination), and the PV slices and diagrams of Process;
 - **3D**: the volume rendering of the cube, its masks and markups;

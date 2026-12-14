@@ -692,6 +692,10 @@ class Inspector(qt.QFrame):
                     item.widget().hide()
             self.stepLayout.addWidget(panel)
             theme().applyTo(panel)
+            # the moment maps computed: in the views (more than one: each in
+            # a 2D view)
+            if STEPS[index].moduleName == "AstroMomentMaps":
+                panel.connect("mapsComputed(QStringList)", self.workbench.showComputedMaps)
         for i in range(self.stepLayout.count()):
             widget = self.stepLayout.itemAt(i).widget()
             if widget is not None:

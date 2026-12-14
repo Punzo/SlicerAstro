@@ -467,6 +467,16 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(slicer.vtkSlicerAstroVolumeLogic.GetColorFunctionOption(displayNode.GetColorNode(), "Reverse"))
         self.assertGreater(slicer.util.findChild(inspector, "DisplayColourTable").count, 1)
 
+        # four views, no moment-0 map yet: position-velocity along
+        # declination in the yellow view (along right ascension in green)
+        workbench().setViewLayout(2)
+        self.process()
+        layoutManager = slicer.app.layoutManager()
+        self.assertEqual(layoutManager.sliceWidget("Yellow").mrmlSliceNode().GetOrientation(), "ZY")
+        self.assertEqual(layoutManager.sliceWidget("Yellow").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                         volume.GetID())
+        self.assertEqual(layoutManager.sliceWidget("Green").mrmlSliceNode().GetOrientation(), "XZ")
+
         # Process: moment maps from the pipeline panel, listed as products
         inspector.tabs["Process"].click()
         inspector.stepGroup.button(2).click()
@@ -497,6 +507,50 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(card.productCount(), products)
         self.assertEqual(len([node for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
                               if node.GetName() == volume.GetName() + "_mom0"]), 1)
+
+        # the three maps computed: each in a 2D view of the four views; the
+        # Show buttons of the panel and the rows of the card follow the views
+        wb = workbench()
+        maps = [logic.GetMomentMap(volume, order) for order in range(3)]
+        self.assertTrue(all(maps))
+        layoutManager = slicer.app.layoutManager()
+        self.assertTrue(wb.fourViews())
+        backgrounds = lambda: {key: layoutManager.sliceWidget(key).mrmlSliceCompositeNode().GetBackgroundVolumeID()
+                               for key in ("Red", "Yellow", "Green")}
+        self.assertEqual(backgrounds(), {"Red": maps[0].GetID(), "Yellow": maps[1].GetID(),
+                                         "Green": maps[2].GetID()})
+        results = [slicer.util.findChild(momentsPanel, name)
+                   for name in ("ZeroMomentResult", "FirstMomentResult", "SecondMomentResult")]
+        self.waitUntil(lambda: all(result.showButton().text == "Hide" for result in results))
+        self.assertEqual([result.showButton().text for result in results], ["Hide"] * 3)
+        card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
+        self.waitUntil(lambda: all(card.isProductShown(node.GetID()) for node in maps))
+        self.assertTrue(all(card.isProductShown(node.GetID()) for node in maps))
+        # its row on the card clicked: the cube back in its view, the panel
+        # says Show
+        slicer.util.findChild(card, f"Product_{maps[1].GetID()}").click()
+        self.waitUntil(lambda: results[1].showButton().text == "Show")
+        self.assertEqual(results[1].showButton().text, "Show")
+        self.assertEqual(backgrounds()["Yellow"], volume.GetID())
+        card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
+        self.waitUntil(lambda: not card.isProductShown(maps[1].GetID()))
+        self.assertFalse(card.isProductShown(maps[1].GetID()))
+        # Show of the panel: in place of the cube, the row of the card follows
+        results[1].showButton().click()
+        self.process()
+        self.assertEqual(results[1].showButton().text, "Hide")
+        self.waitUntil(lambda: slicer.util.findChild(
+            mainWindow, f"DatasetCard_{volume.GetID()}").isProductShown(maps[1].GetID()))
+        card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
+        self.assertTrue(card.isProductShown(maps[1].GetID()))
+        # Hide of the panel: hidden, the row of the card follows
+        results[1].showButton().click()
+        self.process()
+        self.waitUntil(lambda: not slicer.util.findChild(
+            mainWindow, f"DatasetCard_{volume.GetID()}").isProductShown(maps[1].GetID()))
+        self.assertEqual(results[1].showButton().text, "Show")
+        card = slicer.util.findChild(mainWindow, f"DatasetCard_{volume.GetID()}")
+        self.assertFalse(card.isProductShown(maps[1].GetID()))
 
         # Reproject step: done once data reprojected from the dataset exist
         # (not counted as smoothed data)
@@ -1434,6 +1488,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertIn(f"Made from {smoothed.GetName()}", mom0Button.toolTip)
         profileButton = slicer.util.findChild(card, f"Product_{profile.GetID()}")
         self.assertEqual(profileButton.property("productName"), "Profile_1")
+        # dragged: a map its preview, the profile the icon of its row (a tile
+        # of 58 x 58)
+        ratio = card.devicePixelRatioF()
+        self.assertEqual(card.dragPixmap(mom0.GetID()).width(), round(76 * ratio))
+        self.assertEqual(card.dragPixmap(profile.GetID()).width(), round(58 * ratio))
         smoothedButton = slicer.util.findChild(card, f"Product_{smoothed.GetID()}")
         self.assertEqual(smoothedButton.property("productName"), smoothed.GetName())
         # the pipeline of the dataset: smoothed, blanked, moments and profile
@@ -2394,9 +2453,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     def test_HIContours(self):
         """HI contours over an optical image: nothing is computed when the
         two are loaded (no moment map, no contours); the user draws them
-        from the Contours section of the image (source: the HI cube); the
-        chip of the image card toggles them; contours in units of the noise
-        of a cube over itself."""
+        from the Contours section of the image (source: the HI cube); they
+        are a product of the image card (click, drag onto a view, dot that
+        follows the Contours tab, delete); contours in units of the noise of
+        a cube over itself."""
         import AstroSampleData
         from AstroWorkbenchLib import Contours
 
@@ -2432,17 +2492,76 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         source = slicer.mrmlScene.GetNodeByID(sourceID)
         self.assertTrue(Contours.isHIMap(source) or Contours.isHICube(source))
 
-        # the chip of the image card toggles them
-        workbench().refresh()
+        # a product of the image card (a row, as its other products): a
+        # click hides them, the dot of the row follows
+        wb = workbench()
+        wb.refresh()
         self.process()
-        card = slicer.util.findChild(workbench().drawer, f"DatasetCard_{image.GetID()}")
-        self.assertEqual(card.actionChipCount(), 1)
-        chip = slicer.util.findChild(card, f"ActionChip_{sourceID}")
-        self.assertIn("HI contours", chip.text)
-        self.assertTrue(chip.checked)
-        chip.click()
+        visible = lambda: slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(contours, sourceID)
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+        self.assertEqual(card.actionChipCount(), 0)
+        productID = Contours.productID(image, sourceID)
+        row = slicer.util.findChild(card, f"Product_{productID}")
+        self.assertIn("HI contours", row.property("productFullName"))
+        self.assertEqual(row.property("productDetail"), "2 levels")
+        self.assertFalse(row.property("productRenamable"))
+        self.assertTrue(visible())
+        wb.updateShownProducts()
+        self.assertNotEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
+        row.click()
         self.process()
-        self.assertFalse(slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(contours, sourceID))
+        self.assertFalse(visible())
+        self.waitUntil(lambda: card.productShownState(productID) == wb.SHOWN_NOWHERE)
+        self.assertEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
+
+        # the eye of the Contours tab: the row of the card follows
+        eye = slicer.util.findChild(section, f"ContoursSourceShow_{sourceID}")
+        self.assertFalse(eye.checked)
+        eye.click()
+        self.assertTrue(visible())
+        self.waitUntil(lambda: card.productShownState(productID) != wb.SHOWN_NOWHERE)
+        self.assertNotEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
+
+        # dragged onto a view showing the image (hidden: in that view only),
+        # a click: in all its views again; not on a view without the image
+        row.click()
+        self.process()
+        self.assertFalse(visible())
+        keys = sorted(wb.shownViews().get(image.GetID(), set()))
+        self.assertTrue(keys)
+        viewNodeID = wb.viewNodeID(keys[0])
+        wb.dropNode(keys[0], productID)
+        self.process()
+        self.assertTrue(visible())
+        self.assertIn(viewNodeID, contours.GetDisplayNode().GetViewNodeIDs())
+        if len(keys) > 1:
+            self.assertEqual(wb.visibility.only.get(contours.GetID()), {viewNodeID})
+        # (the cards made again meanwhile)
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+        row = slicer.util.findChild(card, f"Product_{productID}")
+        row.click()
+        self.process()
+        self.assertTrue(visible())
+        self.assertNotIn(contours.GetID(), wb.visibility.only)
+        others = [key for key in wb.mappedViewKeys() if key not in wb.shownViews().get(image.GetID(), set())
+                  and not key.startswith("Plot")]
+        if others:
+            wb.dropNode(others[0], productID)
+            self.assertNotIn(wb.viewNodeID(others[0]), contours.GetDisplayNode().GetViewNodeIDs())
+
+        # dragged: the icon of its row (the data: their preview)
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+        pixmap = card.dragPixmap(productID)
+        self.assertFalse(pixmap.isNull())
+        self.assertEqual(pixmap.width(), round(58 * pixmap.devicePixelRatio()))
+        self.assertFalse(card.dragPixmap(image.GetID()).isNull())
+
+        # deleted from its row (right-click): the contours of the cube go
+        wb.deleteProduct(productID)
+        self.process()
+        self.assertEqual(Contours.contourSources(contours), {})
+        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+        self.assertIsNone(slicer.util.findChildren(card, f"Product_{productID}") or None)
 
         # Contours section: 3, 6 sigma of the cube over itself
         workbench().activate(cube)

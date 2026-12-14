@@ -1622,6 +1622,17 @@ void qSlicerAstroMomentMapsModuleWidget::finishCalculation(bool success, const Q
   d->parametersNode->SetStatus(0);
   const int maps = (generateZero ? 1 : 0) + (generateFirst ? 1 : 0) + (generateSecond ? 1 : 0);
   d->Message->showMessage("success", maps == 1 ? tr("1 map created") : tr("%1 maps created").arg(maps));
+  QStringList computed;
+  for (const char* id : {generateZero ? d->parametersNode->GetZeroMomentVolumeNodeID() : nullptr,
+                         generateFirst ? d->parametersNode->GetFirstMomentVolumeNodeID() : nullptr,
+                         generateSecond ? d->parametersNode->GetSecondMomentVolumeNodeID() : nullptr})
+    {
+    if (id && scene->GetNodeByID(id))
+      {
+      computed << QString::fromUtf8(id);
+      }
+    }
+  emit this->mapsComputed(computed);
 }
 
 //-----------------------------------------------------------------------------

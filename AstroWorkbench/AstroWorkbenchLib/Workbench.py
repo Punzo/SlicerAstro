@@ -546,13 +546,16 @@ class DatasetDrawer(qt.QFrame):
                                   parent.GetName() or "")
                 card.addProduct(productID, name, detail, icon, parentName, depth)
                 productIDs.append(productID)
+            # the contours drawn over the dataset, one product per source data
+            for productID, name, detail in Contours.products(volume):
+                card.addProduct(productID, name, detail, "contour", "", 0)
+                productIDs.append(productID)
             self.cardProducts.append((card, productIDs))
             card.setActive(volume.GetID() == activeID)
             if volume.GetID() in self.productsExpanded:
                 card.setProductsExpanded(self.productsExpanded[volume.GetID()])
             card.connect("productsToggled(bool)",
                          lambda expanded, v=volume: self.productsExpanded.__setitem__(v.GetID(), expanded))
-            self.addContourChips(card, volume)
             card.connect("clicked()", lambda v=volume: self.workbench.onDatasetClicked(v))
             card.connect("productClicked(QString)", self.workbench.showProduct)
             card.connect("productRenameRequested(QString,QString)", self.workbench.renameProduct)
@@ -600,30 +603,6 @@ class DatasetDrawer(qt.QFrame):
                 slicer.mrmlScene.RemoveNode(node)
         self.refresh()
         return True
-
-    def addContourChips(self, card, volume):
-        """A toggle chip per dataset whose contours are drawn over this one
-        (e.g. "HI contours · NGC2403")."""
-        contours = slicer.modules.astrovolume.logic().GetContoursSegmentationForVolume(volume, False)
-        for sourceID, levels in Contours.contourSources(contours).items():
-            source = slicer.mrmlScene.GetNodeByID(sourceID)
-            if source is None:
-                continue
-            root = Astro.parentOf(source, Astro.astroVolumes(slicer.mrmlScene)) or source
-            kind = "HI contours" if Contours.isHIMap(source) or Contours.isHICube(source) else "contours"
-            name = root.GetName() if root is not volume else "self"
-            visible = slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(contours, sourceID)
-            card.addActionChip(sourceID, f"{kind} · {name}", visible, "contour",
-                               f"Show or hide the contours of {source.GetName()} ({levels} levels) "
-                               f"over {volume.GetName()}.")
-        card.connect("actionChipToggled(QString,bool)",
-                     lambda sourceID, on, v=volume: self.toggleContours(v, sourceID, on))
-
-    def toggleContours(self, volume, sourceID, on):
-        contours = slicer.modules.astrovolume.logic().GetContoursSegmentationForVolume(volume, False)
-        slicer.vtkSlicerAstroVolumeLogic.SetContourSourceVisibility(contours, sourceID, on)
-        if self.workbench.inspector is not None and self.workbench.inspector.volume is volume:
-            self.workbench.inspector.contoursWidget.updateSources()
 
     def openPart(self, path):
         """The page to open data with a FITS file chosen: its extension and
@@ -958,6 +937,16 @@ class Workbench:
         self.refresh3DViewBars()
         self.syncScrubber()
         self.updateShownProducts()
+        self.updateShowButtons()
+
+    def updateShowButtons(self):
+        """The Show and Hide buttons of the results of the panels (e.g. the
+        moment maps) follow the views, as the dots of the cards: a result
+        dragged onto a view or shown there by the Workbench is shown too."""
+        if self.inspector is None:
+            return
+        for card in slicer.util.findChildren(self.inspector, className="qSlicerAstroResultCard"):
+            card.updateShowButton()
 
     def shownViews(self):
         """Where the data are shown in the views of the layout: {node ID: set
@@ -1002,6 +991,16 @@ class Workbench:
             if displayNode is not None and self.isMaskShown(segmentation):
                 addDisplayed(segmentation.GetID(), displayNode, displayNode.GetVisibility2D(),
                              displayNode.GetVisibility3D())
+        # the contours of each source data over a dataset (its products):
+        # where its contours segmentation is shown, if they are shown
+        logic = slicer.modules.astrovolume.logic()
+        for volume in Astro.rootDatasets(slicer.mrmlScene):
+            contours = logic.GetContoursSegmentationForVolume(volume, False)
+            if contours is None or contours.GetID() not in shown:
+                continue
+            for sourceID in Contours.contourSources(contours):
+                if slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(contours, sourceID):
+                    shown[Contours.productID(volume, sourceID)] = set(shown[contours.GetID()])
         for index in range(layoutManager.plotViewCount):
             widget = layoutManager.plotWidget(index)
             viewNode = widget.mrmlPlotViewNode() if widget is not None else None
@@ -1233,6 +1232,9 @@ class Workbench:
         """Data dragged from the Datasets drawer onto a view: shown in that
         view only."""
         self.setHomeVisible(False)
+        if Contours.isProductID(nodeID):
+            self.dropContours(key, nodeID)
+            return
         node = slicer.mrmlScene.GetNodeByID(nodeID)
         viewNodeID = self.viewNodeID(key)
         if node is None or viewNodeID is None:
@@ -1293,6 +1295,77 @@ class Workbench:
             slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(Astro.sourceOf(node).GetID())
         self.visibility.update()
         self.setActiveView(key)
+
+    def showComputedMaps(self, volumeIDs):
+        """Moment maps computed in the Moments panel: more than one, each in a
+        2D view of the four views (three maps: red, yellow and green; two:
+        yellow and green, the channel map stays in the red view); one map:
+        the views as they are."""
+        maps = [node for node in (slicer.mrmlScene.GetNodeByID(volumeID) for volumeID in volumeIDs)
+                if node is not None]
+        if len(maps) < 2 or slicer.app.layoutManager() is None:
+            return
+        self.setHomeVisible(False)
+        if not self.fourViews():
+            self.setViewLayout(self.layouts().index(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView))
+        logic = slicer.modules.astrovolume.logic()
+        for key, node in zip(("Red", "Yellow", "Green")[-len(maps):], maps):
+            # (no more shown in place of the dataset elsewhere)
+            if logic.IsProductShownInViews(node):
+                logic.HideProductInViews(node)
+            sliceNode = slicer.mrmlScene.GetNodeByID(f"vtkMRMLSliceNode{key}")
+            composite = slicer.mrmlScene.GetNodeByID(f"vtkMRMLSliceCompositeNode{key}")
+            if sliceNode is not None and composite is not None:
+                self.showInSliceView(sliceNode, composite, node, "XY")
+        self.visibility.update()
+        self.views.refresh()
+        self.updateShownProducts()
+        self.updateShowButtons()
+
+    def dropContours(self, key, productID):
+        """Contours (a product of a card) dragged onto a view: as a mask,
+        also in that view if it shows their dataset; the contours of the
+        dataset hidden: in that view only; shown in all the views: as they
+        are. The contours of a dataset share their views."""
+        volume, contours, sourceID = Contours.fromProductID(productID)
+        viewNodeID = self.viewNodeID(key)
+        if contours is None or viewNodeID is None or key.startswith("Plot"):
+            return
+        if not self.visibility.isAllowedIn(contours, viewNodeID):
+            self.statusBar.showMessage(f"Contours over {volume.GetName()}: drop them on a view showing "
+                                       f"{volume.GetName()}.")
+            return
+        shown = self.isMaskShown(contours)
+        if not shown or contours.GetID() in self.visibility.only:
+            self.visibility.showOnlyIn(contours, viewNodeID, add=shown)
+            # dragged onto every view they can be shown in: in all of them
+            mapped = {self.viewNodeID(key) for key in self.mappedViewKeys()}
+            if self.visibility.only.get(contours.GetID(), set()) >= self.visibility.allowedViews(contours) & mapped:
+                self.visibility.showEverywhere(contours)
+        slicer.vtkSlicerAstroVolumeLogic.SetContourSourceVisibility(contours, sourceID, True)
+        self.visibility.update()
+        self.updateContoursPanel(volume)
+        self.setActiveView(key)
+
+    def toggleContours(self, productID):
+        """Contours (a product of a card) shown in all the views showing their
+        dataset, or hidden if they are shown (shown only in some views,
+        dragged there: in all of them)."""
+        volume, contours, sourceID = Contours.fromProductID(productID)
+        if contours is None:
+            return
+        onlyInSomeViews = contours.GetID() in self.visibility.only
+        self.visibility.showEverywhere(contours)
+        visible = onlyInSomeViews or not slicer.vtkSlicerAstroVolumeLogic.GetContourSourceVisibility(contours, sourceID)
+        slicer.vtkSlicerAstroVolumeLogic.SetContourSourceVisibility(contours, sourceID, visible)
+        self.visibility.update()
+        self.updateContoursPanel(volume)
+        self.updateShownProducts()
+
+    def updateContoursPanel(self, volume):
+        """The Contours tab shows the contours of the dataset: its eyes follow."""
+        if self.inspector is not None and self.inspector.volume is volume:
+            self.inspector.contoursWidget.updateSources()
 
     def showInSliceView(self, sliceNode, composite, node, orientation=None, clearForeground=True):
         """Data shown in a slice view. Data on the sky grid of what the view
@@ -1411,6 +1484,9 @@ class Workbench:
             console.raise_()
 
     def showProduct(self, nodeID):
+        if Contours.isProductID(nodeID):
+            self.toggleContours(nodeID)
+            return
         node = slicer.mrmlScene.GetNodeByID(nodeID)
         if node is None:
             return
@@ -1556,7 +1632,7 @@ class Workbench:
     def renameProduct(self, nodeID, name):
         """A product renamed from its row on the card (Astro.renameProduct:
         still a product of its data for the Workbench and the panels)."""
-        node = slicer.mrmlScene.GetNodeByID(nodeID)
+        node = slicer.mrmlScene.GetNodeByID(nodeID) if not Contours.isProductID(nodeID) else None
         if node is None or not Astro.renameProduct(node, name):
             return False
         self.refresh()
@@ -1566,7 +1642,17 @@ class Workbench:
     def deleteProduct(self, nodeID):
         """A product deleted from its row on the card (confirmed there), with
         everything made from it (its maps, profiles, masks...). Products
-        shown in place of their dataset: the dataset back first."""
+        shown in place of their dataset: the dataset back first. Contours:
+        those of their source data over the dataset."""
+        if Contours.isProductID(nodeID):
+            volume, contours, sourceID = Contours.fromProductID(nodeID)
+            if contours is None:
+                return False
+            Contours.removeSource(contours, sourceID)
+            self.updateContoursPanel(volume)
+            self.refresh()
+            self.views.refresh()
+            return True
         node = slicer.mrmlScene.GetNodeByID(nodeID)
         if node is None:
             return False
@@ -1743,7 +1829,9 @@ class Workbench:
 
     def arrangeViews(self):
         """Red: channel map (XY) of the active cube; yellow: its moment-0
-        map (or the sky plane); green: position-velocity (XZ); 3D."""
+        map, until it is computed position-velocity along declination (ZY);
+        green: position-velocity along right ascension (XZ); 3D. An image:
+        the sky plane in each view."""
         volume = self.activeVolume()
         if volume is None:
             return
@@ -1752,7 +1840,8 @@ class Workbench:
             if node.IsA("vtkMRMLAstroVolumeNode") and Astro.attribute(node, "DATAMODEL", "") == "ZEROMOMENTMAP":
                 zero = node
         cube = Astro.dimensions(volume) >= 3
-        views = (("Red", volume, "XY"), ("Yellow", zero if zero is not None else volume, "XY"),
+        views = (("Red", volume, "XY"),
+                 ("Yellow", zero, "XY") if zero is not None else ("Yellow", volume, "ZY" if cube else "XY"),
                  ("Green", volume, "XZ" if cube else "XY"))
         for name, node, orientation in views:
             composite = slicer.mrmlScene.GetNodeByID(f"vtkMRMLSliceCompositeNode{name}")

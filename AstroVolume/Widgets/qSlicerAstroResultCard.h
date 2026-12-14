@@ -76,8 +76,9 @@ public:
   static void setCardsVisible(const QList<qSlicerAstroResultCard*>& cards, const QList<bool>& visible);
 
 public slots:
-  /// "Show" or "Hide": the result shown in place of its dataset or not
-  /// (vtkSlicerAstroVolumeLogic::IsProductShownInViews)
+  /// "Show" or "Hide": the result shown in a view or not (in place of its
+  /// dataset or otherwise, e.g. dragged onto a view; IsProductShownInViews,
+  /// IsVolumeInViews of vtkSlicerAstroVolumeLogic)
   void updateShowButton();
   /// Show or hide the mask of the result in the views
   void setMaskVisible(bool visible);
