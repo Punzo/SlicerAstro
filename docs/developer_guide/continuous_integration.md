@@ -11,9 +11,10 @@ scripts can also be run on your own computer.
 | `vo-services.yml` (VO services) | Asks the archives of the sky search (`AstroVO/Resources/services.json`) as the sky browser does (an ObsCore query of one row, a search around NGC 4636), and the name resolvers, hips2fits and the IVOA registry (`python -m AstroVOLib.network`, no Slicer needed); fails if an archive searched by default does not answer, the others are reported; a table in the summary of the run. In Slicer: `SLICERASTRO_VO_NETWORK_TESTS=1 ctest -R test_Network` | Ubuntu | weekly (Monday 05:17 UTC), changes to the worker, `network.py` or `services.json`, on demand |
 | `docs.yml` (Documentation) | Builds this documentation with Sphinx, with warnings as errors (published by Read the Docs, configured by `.readthedocs.yaml`: the default branch as *latest*, release tags as versions, pull request previews) | Ubuntu | changes to `docs/` |
 
-The full extension is built only on Linux. On Windows and macOS it is built by
-the 3D Slicer extensions factory once SlicerAstro is in the
-[ExtensionsIndex](https://github.com/Slicer/ExtensionsIndex).
+The full extension is built here only on Linux. SlicerAstro is in the
+[ExtensionsIndex](https://github.com/Slicer/ExtensionsIndex) (since
+2026-12-12): the 3D Slicer extensions factory builds and tests it every night
+on Linux, Windows and macOS, against the 3D Slicer Preview of the day.
 
 The tests of SlicerAstro also run on Linux, Windows and macOS (arm64 and
 Intel) in the CI of [SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp),
