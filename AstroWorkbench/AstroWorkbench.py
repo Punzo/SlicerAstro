@@ -2534,29 +2534,52 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(card.actionChipCount(), 0)
         productID = Contours.productID(image, sourceID)
         row = slicer.util.findChild(card, f"Product_{productID}")
+
+        # the cards are made again when the views change: the state of the
+        # row read on the card of now
+        def currentCard():
+            for _ in range(20):
+                try:
+                    current = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+                    current.objectName  # raises if destroyed meanwhile
+                    return current
+                except ValueError:
+                    self.process()
+            return slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
+
+        def shownState():
+            try:
+                return currentCard().productShownState(productID)
+            except ValueError:
+                return None
+
+        def currentRow():
+            return slicer.util.findChild(currentCard(), f"Product_{productID}")
+
         self.assertIn("HI contours", row.property("productFullName"))
         self.assertEqual(row.property("productDetail"), "2 levels")
         self.assertFalse(row.property("productRenamable"))
         self.assertTrue(visible())
         wb.updateShownProducts()
-        self.assertNotEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
-        row.click()
+        self.waitUntil(lambda: shownState() not in (None, wb.SHOWN_NOWHERE))
+        self.assertNotEqual(shownState(), wb.SHOWN_NOWHERE)
+        currentRow().click()
         self.process()
         self.assertFalse(visible())
-        self.waitUntil(lambda: card.productShownState(productID) == wb.SHOWN_NOWHERE)
-        self.assertEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
+        self.waitUntil(lambda: shownState() == wb.SHOWN_NOWHERE)
+        self.assertEqual(shownState(), wb.SHOWN_NOWHERE)
 
         # the eye of the Contours tab: the row of the card follows
         eye = slicer.util.findChild(section, f"ContoursSourceShow_{sourceID}")
         self.assertFalse(eye.checked)
         eye.click()
         self.assertTrue(visible())
-        self.waitUntil(lambda: card.productShownState(productID) != wb.SHOWN_NOWHERE)
-        self.assertNotEqual(card.productShownState(productID), wb.SHOWN_NOWHERE)
+        self.waitUntil(lambda: shownState() != wb.SHOWN_NOWHERE)
+        self.assertNotEqual(shownState(), wb.SHOWN_NOWHERE)
 
         # dragged onto a view showing the image (hidden: in that view only),
         # a click: in all its views again; not on a view without the image
-        row.click()
+        currentRow().click()
         self.process()
         self.assertFalse(visible())
         keys = sorted(wb.shownViews().get(image.GetID(), set()))
@@ -2568,10 +2591,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertIn(viewNodeID, contours.GetDisplayNode().GetViewNodeIDs())
         if len(keys) > 1:
             self.assertEqual(wb.visibility.only.get(contours.GetID()), {viewNodeID})
-        # (the cards made again meanwhile)
-        card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
-        row = slicer.util.findChild(card, f"Product_{productID}")
-        row.click()
+        currentRow().click()
         self.process()
         self.assertTrue(visible())
         self.assertNotIn(contours.GetID(), wb.visibility.only)

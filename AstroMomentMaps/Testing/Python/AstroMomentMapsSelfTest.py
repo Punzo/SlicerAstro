@@ -259,23 +259,31 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(all(c > 0.85 for c in rgb))  # systemic velocity: light grey
         self.assertFalse(slicer.vtkSlicerAstroVolumeLogic.GetColorMapColor("NoSuchMap", 0.5, rgb))
 
-        # Show of a result: the map in place of the cube in a channel-map
-        # view (the cube stays active); Show again (now Hide): the cube back
+        # the computed maps are shown in the views (moment 1 in yellow): its
+        # result says Hide; Hide: the cube back in its view; Show: the map in
+        # place of the cube in a view (the cube stays active); Hide again
         selection = slicer.app.applicationLogic().GetSelectionNode()
         selection.SetActiveVolumeID(volumeNode.GetID())
         layoutManager = slicer.app.layoutManager()
         composites = [layoutManager.sliceWidget(name).mrmlSliceCompositeNode()
                       for name in layoutManager.sliceViewNames()]
-        before = [composite.GetBackgroundVolumeID() for composite in composites]
+        backgrounds = lambda: [composite.GetBackgroundVolumeID() for composite in composites]
         card = slicer.util.findChild(widget, "FirstMomentResult")
+        self.assertIn(nodes[1].GetID(), backgrounds())
+        self.assertEqual(card.showButton().text, "Hide")
         card.showButton().click()
         slicer.app.processEvents()
-        self.assertIn(nodes[1].GetID(), [composite.GetBackgroundVolumeID() for composite in composites])
+        self.assertNotIn(nodes[1].GetID(), backgrounds())
+        self.assertIn(volumeNode.GetID(), backgrounds())
+        self.assertEqual(card.showButton().text, "Show")
+        card.showButton().click()
+        slicer.app.processEvents()
+        self.assertIn(nodes[1].GetID(), backgrounds())
         self.assertEqual(selection.GetActiveVolumeID(), volumeNode.GetID())
         self.assertEqual(card.showButton().text, "Hide")
         card.showButton().click()
         slicer.app.processEvents()
-        self.assertEqual([composite.GetBackgroundVolumeID() for composite in composites], before)
+        self.assertNotIn(nodes[1].GetID(), backgrounds())
         self.assertEqual(card.showButton().text, "Show")
 
         velocities, zmin, zmax = channelRange(volumeNode, parametersNode)
