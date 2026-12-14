@@ -29,12 +29,25 @@ ExternalProject_Include_Dependencies(${proj}
   SUPERBUILD_VAR ${EXTENSION_NAME}_SUPERBUILD
   )
 
+# macOS: the packaging of 3D Slicer (SlicerExtensionCPack.cmake) configures,
+# while the inner build is configured, a project of its own with a plain
+# cmake, which takes the compilers from CC and CXX: unusable on the macOS
+# machines of the Slicer factory (/dev/null). The inner build is configured
+# with the compilers of this build in CC and CXX.
+set(${proj}_CMAKE_COMMAND)
+if(APPLE)
+  set(${proj}_CMAKE_COMMAND
+    CMAKE_COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER} CXX=${CMAKE_CXX_COMPILER} ${CMAKE_COMMAND}
+    )
+endif()
+
 ExternalProject_Add(${proj}
   ${${proj}_EP_ARGS}
   DOWNLOAD_COMMAND ""
   INSTALL_COMMAND ""
   SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}
   BINARY_DIR ${EXTENSION_BUILD_SUBDIRECTORY}
+  ${${proj}_CMAKE_COMMAND}
   CMAKE_CACHE_ARGS
     # Compiler settings
     -DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}
