@@ -1,7 +1,9 @@
 # Third-party libraries of SlicerAstro (CFITSIO, WCSLIB, FFTW, BBarolo) built on
 # Linux, Windows and macOS with the versions pinned in SuperBuild/External_*.cmake,
 # and a smoke test using them (no Slicer needed). The full extension is built
-# against a Slicer build tree.
+# against a Slicer build tree. The superbuild job builds them with the
+# SuperBuild/External_*.cmake files themselves and Visual Studio, as the Windows
+# machine of the Slicer factory.
 name: Dependencies
 
 on:
@@ -9,12 +11,14 @@ on:
     paths:
       - "SuperBuild/**"
       - ".github/ci/dependencies/**"
+      - ".github/ci/superbuild/**"
       - ".github/ci/annotate-errors.sh"
       - ".github/workflows/dependencies.yml"
   pull_request:
     paths:
       - "SuperBuild/**"
       - ".github/ci/dependencies/**"
+      - ".github/ci/superbuild/**"
       - ".github/ci/annotate-errors.sh"
       - ".github/workflows/dependencies.yml"
   workflow_dispatch:
@@ -75,3 +79,35 @@ jobs:
         run: |
           $env:PATH = "$PWD\build\install\bin;$env:PATH"
           build\smoke-prefix\src\smoke-build\smoke.exe smoke.fits
+
+  superbuild:
+    # the SuperBuild/External_*.cmake files with the multi-configuration
+    # Visual Studio generator of the Windows factory: the libraries must stay
+    # in bin and lib (not bin/Release), where the next projects look for them
+    name: windows-2022 (superbuild, Visual Studio)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S .github/ci/superbuild -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build --config Release --parallel 2>&1 | tee build.log
+
+      - name: Build errors
+        if: failure()
+        shell: bash
+        run: bash .github/ci/annotate-errors.sh build.log "Build errors (superbuild, Visual Studio)"
+
+      - name: Libraries in bin and lib
+        shell: bash
+        run: |
+          ls build/bin build/lib
+          for name in cfitsio wcslib fftw3 erfa bbarolo; do
+            ls build/bin | grep -qi "$name.*\.dll$" || { echo "::error::$name: no DLL in build/bin"; exit 1; }
+            ls build/lib | grep -qi "$name.*\.lib$" || { echo "::error::$name: no import library in build/lib"; exit 1; }
+          done
