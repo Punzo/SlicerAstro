@@ -105,6 +105,29 @@ void Compare(vtkImageData* gpu, vtkImageData* cpu, double tolerance, const char*
               << maxAt / (Dims[0] * Dims[1]) << ") gpu " << g[maxAt] << " cpu " << c[maxAt];
     }
   std::cout << std::endl;
+  if (nanMismatch)
+    {
+    // where the blanks differ: whole slices left unwritten by the GPU, or
+    // the neighbours of the blanks
+    int gpuOnly = 0, cpuOnly = 0;
+    std::vector<int> perSlice(Dims[2], 0);
+    for (size_t i = 0; i < c.size(); ++i)
+      {
+      if (std::isnan(g[i]) != std::isnan(c[i]))
+        {
+        ++(std::isnan(g[i]) ? gpuOnly : cpuOnly);
+        ++perSlice[i / (Dims[0] * Dims[1])];
+        }
+      }
+    std::cout << "        blank only on the GPU " << gpuOnly << ", only on the CPU " << cpuOnly
+              << "; per slice (of " << Dims[0] * Dims[1] << " voxels):";
+    for (int z = 0; z < Dims[2]; ++z)
+      {
+      if (perSlice[z])
+        std::cout << " z" << z << "=" << perSlice[z];
+      }
+    std::cout << std::endl;
+    }
   if (!ok)
     ++failures;
 }

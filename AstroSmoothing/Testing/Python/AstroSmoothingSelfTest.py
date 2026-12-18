@@ -165,7 +165,14 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
 
     def assertClose(self, computed, expected, scale, name, relativeTolerance=1e-5):
         self.assertEqual(computed.shape, expected.shape, name)
-        self.assertFalse(np.any(np.isnan(computed) != np.isnan(expected)), name + ": blank voxels differ")
+        differ = np.isnan(computed) != np.isnan(expected)
+        if np.any(differ):
+            # where: whole slices left unwritten, or the neighbours of the blanks
+            computedOnly = int(np.count_nonzero(differ & np.isnan(computed)))
+            perSlice = {int(z): int(n) for z, n in enumerate(differ.reshape(differ.shape[0], -1).sum(axis=1)) if n}
+            self.fail(f"{name}: blank voxels differ: {computedOnly} blank only in the result, "
+                      f"{int(np.count_nonzero(differ)) - computedOnly} only in the reference; "
+                      f"per slice (of {differ[0].size} voxels): {perSlice}")
         maxDiff = np.nanmax(np.abs(computed - expected))
         print(f"{name}: max difference {maxDiff:.3g} (scale {scale:.3g})")
         self.assertLess(maxDiff, relativeTolerance * scale, name)
@@ -195,6 +202,8 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
             p.SetParameterY(5)
             p.SetParameterZ(7)
         computed = self.smooth(parametersNode, anisotropicBox)
+        # the CPU results, reused for the comparisons with the GPU below
+        cpuResults = {anisotropicBox: computed}
         sizes = (oddSize(7), oddSize(5), oddSize(3))  # z, y, x
         expected = referenceKernel(cube, np.full(sizes, 1.0 / np.prod(sizes)))
         self.assertClose(computed, expected, scale, "anisotropic box")
@@ -236,6 +245,7 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
             p.SetRy(20)
             p.SetRz(30)
         computed = self.smooth(parametersNode, anisotropicGaussian)
+        cpuResults[anisotropicGaussian] = computed
         kernel3D = vtk_to_numpy(parametersNode.GetGaussianKernel3D()).astype(np.float64).reshape(
             int(parametersNode.GetKernelLengthZ()), int(parametersNode.GetKernelLengthY()),
             int(parametersNode.GetKernelLengthX()))
@@ -251,6 +261,7 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
             p.SetParameterZ(0.3)
             p.SetAccuracy(10)
         computed = self.smooth(parametersNode, gradient)
+        cpuResults[gradient] = computed
         expected = referenceGradient(cube, (0.5, 0.5, 0.3), parametersNode.GetTimeStep(), parametersNode.GetK(),
                                      float(volumeNode.GetAttribute("SlicerAstro.DisplayThreshold")),
                                      parametersNode.GetAccuracy())
@@ -278,7 +289,7 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
                                            ("gradient (odd iterations)", gradientOddIterations, 1e-5)):
             if not runGPU:
                 break
-            cpu = self.smooth(parametersNode, configure, hardware=0)
+            cpu = cpuResults[configure] if configure in cpuResults else self.smooth(parametersNode, configure, hardware=0)
             gpu = self.smooth(parametersNode, configure, hardware=1)
             self.assertClose(gpu, cpu, scale, "GPU " + name, relativeTolerance=tolerance)
 

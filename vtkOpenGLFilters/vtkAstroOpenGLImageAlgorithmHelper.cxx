@@ -245,6 +245,16 @@ void SetNearestFilter(vtkTextureObject* texture)
   texture->SetMinificationFilter(vtkTextureObject::Nearest);
   texture->SetMagnificationFilter(vtkTextureObject::Nearest);
 }
+
+//----------------------------------------------------------------------------
+/// Waits until the rendering of the filter is complete. The read back and
+/// a pass that samples the result of the previous one must see every texel:
+/// the Apple Software Renderer (macOS without a GPU) returned texels still
+/// unwritten (NaN, the fill of a new texture) in some slices without it.
+void FinishRendering()
+{
+  glFinish();
+}
 } // end of anonymous namespace
 
 vtkStandardNewMacro(vtkAstroOpenGLImageAlgorithmHelper);
@@ -393,6 +403,7 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
       0, outDims[1] - 1,
       this->Quad.Program, this->Quad.VAO);
 
+    FinishRendering();
     vtkPixelBufferObject *outPBO = outputTex->Download();
 
     vtkPixelTransfer::Blit<float, float>(
@@ -554,6 +565,7 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
       0, outDims[1] - 1,
       this->Quad.Program, this->Quad.VAO);
     }
+  FinishRendering();
 
   // Run Filter along Y (reads the X result in outputTex, writes tempTex)
   prog = this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -584,6 +596,7 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
       0, outDims[1] - 1,
       this->Quad.Program, this->Quad.VAO);
     }
+  FinishRendering();
 
   // Run Filter along Z (reads the Y result in tempTex, writes outputTex)
   prog = this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -614,6 +627,7 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
       0, outDims[1] - 1,
       this->Quad.Program, this->Quad.VAO);
     }
+  FinishRendering();
 
   vtkPixelBufferObject *outPBO = outputTex->Download();
 
@@ -818,6 +832,8 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
         0, outDims[1] - 1,
         this->Quad.Program, this->Quad.VAO);
       }
+    // the next iteration samples this one
+    FinishRendering();
     }
 
   // Ping-pong: even iterations write outputTex, odd ones inputTex. Download
