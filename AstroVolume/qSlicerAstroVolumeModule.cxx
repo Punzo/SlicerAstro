@@ -477,18 +477,22 @@ void qSlicerAstroVolumeModule::setup()
 
   // smoothed surfaces in the 3D views by default (no wood-grain artifacts on
   // the surfaces of the presets): the setting of Slicer's Volume rendering
-  // panel (applied by the panel to the views and saved), switched on once;
-  // the choice of the user afterwards is kept
-  QSettings settings;
-  const QString smoothingApplied = "SlicerAstro/DefaultSurfaceSmoothingApplied";
-  if (!settings.value(smoothingApplied, false).toBool() && d->app->settingsDialog())
+  // panel (applied by the panel to the views). On while the setting is not
+  // saved: here the panel has no scene yet, its change handler returns
+  // before it emits the signal that saves the setting (the panel saves and
+  // applies it once it has the scene, updateDefaultViewNodeFromWidget). A
+  // flag of our own, saved at once, skipped the default in the later
+  // sessions while the setting was never saved: the views had no smoothing.
+  // The saved setting is the choice of the user.
+  const QString smoothingKey = "VolumeRendering/DefaultSurfaceSmoothing";
+  QSettings* userSettings = d->app->userSettings();
+  if (d->app->settingsDialog() && !(userSettings && userSettings->contains(smoothingKey)))
     {
     for (QWidget* panel : d->app->settingsDialog()->findChildren<QWidget*>())
       {
       if (panel->inherits("qSlicerVolumeRenderingSettingsPanel"))
         {
         panel->setProperty("defaultSurfaceSmoothing", true);
-        settings.setValue(smoothingApplied, true);
         break;
         }
       }
