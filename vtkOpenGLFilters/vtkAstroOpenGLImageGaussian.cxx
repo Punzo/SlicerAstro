@@ -221,7 +221,7 @@ void vtkAstroOpenGLImageGaussian::ThreadedRequestData(
     "        vec3 offset = vec3(offsetX, 0., 0.) * spacing; \n"
     "        float expA = offsetX * offsetX / StandardDev.x; \n"
     "        float kernel = exp(-(expA)); \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value * kernel; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value * kernel; \n"
     "        sum = sum + kernel; \n"
     "  } \n";
 
@@ -230,7 +230,7 @@ void vtkAstroOpenGLImageGaussian::ThreadedRequestData(
     "        vec3 offset = vec3(0., offsetY, 0.) * spacing; \n"
     "        float expA = offsetY * offsetY / StandardDev.y; \n"
     "        float kernel = exp(-(expA)); \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value * kernel; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value * kernel; \n"
     "        sum = sum + kernel; \n"
     "  } \n";
 
@@ -240,7 +240,7 @@ void vtkAstroOpenGLImageGaussian::ThreadedRequestData(
     "        vec3 offset = vec3(0., 0., offsetZ) * spacing; \n"
     "        float expA = offsetZ * offsetZ / StandardDev.z; \n"
     "        float kernel = exp(-(expA)); \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value * kernel; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value * kernel; \n"
     "        sum = sum + kernel; \n"
     "  } \n";
 
@@ -297,7 +297,7 @@ void vtkAstroOpenGLImageGaussian::ThreadedRequestData(
       "        float expB = offsetY * offsetY / StandardDev.y; \n"
       "        float expC = offsetZ * offsetZ / StandardDev.z; \n"
       "        float kernel = exp(-(expA + expB + expC)); \n"
-      "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value * kernel; } \n"
+      "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value * kernel; \n"
       "        sum = sum + kernel; \n"
       "      } \n"
       "    } \n"
@@ -349,7 +349,7 @@ void vtkAstroOpenGLImageGaussian::ThreadedRequestData(
       "        float expB = y * y / StandardDev.y; \n"
       "        float expC = z * z / StandardDev.z; \n"
       "        float kernel = exp(-(expA + expB + expC)); \n"
-      "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value * kernel; } \n"
+      "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value * kernel; \n"
       "        sum = sum + kernel; \n"
       "      } \n"
       "    } \n"

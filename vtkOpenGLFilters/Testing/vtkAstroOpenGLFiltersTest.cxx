@@ -33,8 +33,13 @@
 #include <vtkSmartPointer.h>
 
 // STD includes
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <limits>
 #include <random>
 #include <vector>
@@ -254,17 +259,97 @@ void RunAll(int scalarType, bool withBlanks, vtkRenderWindow* renderWindow)
     CheckUnchanged(cube, before, "gradient");
     }
 }
+//----------------------------------------------------------------------------
+// GPU or not: the renderer of the OpenGL context (vtkRenderWindow::ReportCapabilities)
+const int SkipReturnCode = 77; // SKIP_RETURN_CODE of the test (CMakeLists.txt)
+
+std::string ToLower(std::string text)
+{
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return text;
+}
+
+/// The value of a line "key value" of vtkRenderWindow::ReportCapabilities
+std::string Capability(const std::string& capabilities, const std::string& key)
+{
+  const std::size_t start = capabilities.find(key);
+  if (start == std::string::npos)
+    {
+    return "";
+    }
+  std::size_t end = capabilities.find('\n', start);
+  std::string value = capabilities.substr(start + key.size(), end == std::string::npos ? std::string::npos : end - start - key.size());
+  value.erase(0, value.find_first_not_of(" \t"));
+  return value;
+}
+
+/// The GPU filters need OpenGL 3.2 (3D float textures rendered into): the
+/// tests are skipped on older contexts (e.g. "GDI Generic", OpenGL 1.1, a
+/// Windows without an OpenGL driver). Everywhere else the GPU results are
+/// compared with the CPU (as AstroSmoothingSelfTest.py), the software OpenGL
+/// of Mesa (llvmpipe) and Apple's OpenGL included: the shaders get no NaN
+/// (blanks), GLSL does not require NaN support.
+bool HasOpenGL32(const std::string& version)
+{
+  int major = 0, minor = 0;
+  if (std::sscanf(version.c_str(), "%d.%d", &major, &minor) != 2)
+    {
+    return true; // unknown: tried
+    }
+  return major > 3 || (major == 3 && minor >= 2);
+}
+
+// SLICERASTRO_TEST_GPU: 1/ON runs the GPU tests, 0/OFF skips them, unset
+// (auto) runs them with OpenGL 3.2 or later (reason: why they are skipped)
+bool RunGPUTests(const std::string& renderer, const std::string& version, std::string& reason)
+{
+  const char* value = std::getenv("SLICERASTRO_TEST_GPU");
+  const std::string choice = value ? ToLower(value) : "";
+  if (choice == "1" || choice == "on" || choice == "yes" || choice == "true")
+    {
+    return true;
+    }
+  if (choice == "0" || choice == "off" || choice == "no" || choice == "false")
+    {
+    reason = "SLICERASTRO_TEST_GPU=" + choice;
+    return false;
+    }
+  if (renderer.empty())
+    {
+    reason = "OpenGL renderer unknown";
+    return false;
+    }
+  if (!HasOpenGL32(version))
+    {
+    reason = "OpenGL " + version + ", the GPU filters need 3.2 (SLICERASTRO_TEST_GPU=1 runs the comparisons anyway)";
+    return false;
+    }
+  return true;
+}
 } // namespace
 
 //----------------------------------------------------------------------------
 int main(int, char*[])
 {
+  vtkNew<vtkRenderWindow> renderWindow;
+  renderWindow->SetShowWindow(false);
+  renderWindow->Initialize();
+  const std::string capabilities = renderWindow->ReportCapabilities() ? renderWindow->ReportCapabilities() : "";
+  const std::string renderer = Capability(capabilities, "OpenGL renderer string:");
+  const std::string version = Capability(capabilities, "OpenGL version string:");
+  std::cout << "OpenGL renderer: " << (renderer.empty() ? "(unknown)" : renderer)
+            << ", version: " << (version.empty() ? "(unknown)" : version) << std::endl;
+  std::string reason;
+  if (!RunGPUTests(renderer, version, reason))
+    {
+    std::cout << "vtkAstroOpenGLFiltersTest skipped: " << reason << std::endl;
+    return SkipReturnCode;
+    }
+
   // Filters with their own offscreen context, and with a shared render window
   RunAll(VTK_FLOAT, false, nullptr);
   RunAll(VTK_FLOAT, true, nullptr);
   RunAll(VTK_DOUBLE, true, nullptr);
-  vtkNew<vtkRenderWindow> renderWindow;
-  renderWindow->SetShowWindow(false);
   RunAll(VTK_FLOAT, true, renderWindow);
 
   if (failures)

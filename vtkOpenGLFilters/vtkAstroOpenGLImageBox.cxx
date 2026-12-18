@@ -217,19 +217,19 @@ void vtkAstroOpenGLImageBox::ThreadedRequestData(
     std::string fragShaderX =
     "  for (int offsetX = -kernelLengthX; offsetX <= kernelLengthX; offsetX++){ \n"
     "        vec3 offset = vec3(offsetX, 0., 0.) * spacing; \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value; \n"
     "  } \n";
 
     std::string fragShaderY =
     "  for (int offsetY = -kernelLengthY; offsetY <= kernelLengthY; offsetY++){ \n"
     "        vec3 offset = vec3(0., offsetY, 0.) * spacing; \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value; \n"
     "  } \n";
 
     std::string fragShaderZ =
     "  for (int offsetZ = -kernelLengthZ; offsetZ <= kernelLengthZ; offsetZ++){ \n"
     "        vec3 offset = vec3(0., 0., offsetZ) * spacing; \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value; \n"
     "  } \n";
 
     fragShaderX = fragShaderBegin + fragShaderX + fragShaderEnd;
@@ -275,7 +275,7 @@ void vtkAstroOpenGLImageBox::ThreadedRequestData(
     "    for (int offsetY = -kernelLengthY; offsetY <= kernelLengthY; offsetY++){ \n"
     "      for (int offsetZ = -kernelLengthZ; offsetZ <= kernelLengthZ; offsetZ++){ \n"
     "        vec3 offset = vec3(offsetX, offsetY, offsetZ) * spacing; \n"
-    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; if (!isnan(value)) { data = data + value; } \n"
+    "        float value = texture3D(inputTex1, vec3(tcoordVSOutput, zPos) + offset).r; data = data + value; \n"
     "      } \n"
     "    } \n"
     "  } \n"

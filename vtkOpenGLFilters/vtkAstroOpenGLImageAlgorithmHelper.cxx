@@ -49,7 +49,11 @@
 #endif
 #endif
 
+#include <cmath>
 #include <cstdlib>
+#include <limits>
+#include <string>
+#include <vector>
 #if defined(SLICERASTRO_OPENGL_FILTERS_EGL)
 #include <dlfcn.h>
 #endif
@@ -149,6 +153,98 @@ struct ReleaseContextOnExit
     }
   vtkRenderWindow* Window;
 };
+
+//----------------------------------------------------------------------------
+/// The values of an array for a texture, in float, with the blanks (NaN) as 0:
+/// GLSL does not require NaN support (isnan may answer false, and a NaN in a
+/// sum is not certain to give NaN, e.g. with Apple's OpenGL), so the shaders
+/// never get a NaN. The array is never modified: the values are copied into
+/// buffer when the array is not float or has blanks. With recordBlanks,
+/// blanks gets 1 for each blank value; it stays empty otherwise or when there
+/// are no blanks.
+void* TextureValues(vtkDataArray* array, vtkFloatArray* buffer, bool recordBlanks,
+                    std::vector<unsigned char>& blanks)
+{
+  blanks.clear();
+  const vtkIdType count = array->GetNumberOfValues();
+  if (array->GetDataType() == VTK_FLOAT)
+    {
+    float* values = static_cast<float*>(array->GetVoidPointer(0));
+    vtkIdType first = 0;
+    while (first < count && !std::isnan(values[first]))
+      {
+      first++;
+      }
+    if (first == count)
+      {
+      return values;
+      }
+    }
+  buffer->DeepCopy(array);
+  float* values = buffer->GetPointer(0);
+  for (vtkIdType i = 0; i < count; i++)
+    {
+    if (std::isnan(values[i]))
+      {
+      if (recordBlanks)
+        {
+        if (blanks.empty())
+          {
+          blanks.assign(count, 0);
+          }
+        blanks[i] = 1;
+        }
+      values[i] = 0.f;
+      }
+    }
+  return values;
+}
+
+//----------------------------------------------------------------------------
+/// 255 (1 in a normalized texture) for the voxels that are blank or have a
+/// blank among their 6 neighbours (a neighbour outside the image is the voxel
+/// itself), 0 otherwise
+std::vector<unsigned char> FrozenVoxels(const std::vector<unsigned char>& blanks, const int dims[3])
+{
+  std::vector<unsigned char> frozen(blanks.size(), 0);
+  const vtkIdType steps[3] = {1, dims[0], static_cast<vtkIdType>(dims[0]) * dims[1]};
+  vtkIdType index = 0;
+  for (int k = 0; k < dims[2]; k++)
+    {
+    for (int j = 0; j < dims[1]; j++)
+      {
+      for (int i = 0; i < dims[0]; i++, index++)
+        {
+        if (!blanks[index])
+          {
+          continue;
+          }
+        frozen[index] = 255;
+        const int position[3] = {i, j, k};
+        for (int axis = 0; axis < 3; axis++)
+          {
+          if (position[axis] > 0)
+            {
+            frozen[index - steps[axis]] = 255;
+            }
+          if (position[axis] < dims[axis] - 1)
+            {
+            frozen[index + steps[axis]] = 255;
+            }
+          }
+        }
+      }
+    }
+  return frozen;
+}
+
+//----------------------------------------------------------------------------
+/// A texture sampled at the voxel centers: nearest voxel, no interpolation
+void SetNearestFilter(vtkTextureObject* texture)
+{
+  texture->SetMinificationFilter(vtkTextureObject::Nearest);
+  texture->SetMagnificationFilter(vtkTextureObject::Nearest);
+}
 } // end of anonymous namespace
 
 vtkStandardNewMacro(vtkAstroOpenGLImageAlgorithmHelper);
@@ -225,22 +321,21 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   inImage->GetExtent(inputExt);
   void *inPtr = inArray->GetVoidPointer(0);
 
-  // The GPU filters work in float: a non-float input is converted into a
-  // temporary buffer (the input image is never modified)
+  // The GPU filters work in float and without NaN: a temporary buffer when
+  // needed (the input image is never modified)
   vtkNew<vtkFloatArray> floatInput;
-  if (inArray->GetDataType() != VTK_FLOAT)
-    {
-    floatInput->DeepCopy(inArray);
-    inPtr = floatInput->GetVoidPointer(0);
-    }
+  std::vector<unsigned char> blanks;
+  inPtr = TextureValues(inArray, floatInput, false, blanks);
 
   vtkNew<vtkTextureObject> inputTex;
   inputTex->SetContext(this->RenderWindow);
+  inputTex->SetInternalFormat(GL_R32F);
   inputTex->Create3DFromRaw(
     dims[0], dims[1], dims[2],
     inArray->GetNumberOfComponents(),
     VTK_FLOAT, inPtr);
   this->ConfigureBorder(inputTex);
+  SetNearestFilter(inputTex);
 
   // now create the framebuffer for the output
   int outDims[3];
@@ -257,6 +352,7 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   ostate->PushFramebufferBindings();
   fbo->Bind();
 
+  outputTex->SetInternalFormat(GL_R32F);
   outputTex->Create2D(outDims[0], outDims[1], 1, VTK_FLOAT, false);
 
   fbo->AddColorAttachment(0, outputTex.GetPointer());
@@ -285,8 +381,6 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   inputTex->Activate();
   int inputTexId = inputTex->GetTextureUnit();
   this->Quad.Program->SetUniformi("inputTex1", inputTexId);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
   // for each zslice in the output
   vtkPixelExtent outputPixelExt(outExt);
@@ -375,22 +469,21 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   inImage->GetExtent(inputExt);
   void *inPtr = inArray->GetVoidPointer(0);
 
-  // The GPU filters work in float: a non-float input is converted into a
-  // temporary buffer (the input image is never modified)
+  // The GPU filters work in float and without NaN: a temporary buffer when
+  // needed (the input image is never modified)
   vtkNew<vtkFloatArray> floatInput;
-  if (inArray->GetDataType() != VTK_FLOAT)
-    {
-    floatInput->DeepCopy(inArray);
-    inPtr = floatInput->GetVoidPointer(0);
-    }
+  std::vector<unsigned char> blanks;
+  inPtr = TextureValues(inArray, floatInput, false, blanks);
 
   vtkNew<vtkTextureObject> inputTex;
   inputTex->SetContext(this->RenderWindow);
+  inputTex->SetInternalFormat(GL_R32F);
   inputTex->Create3DFromRaw(
     dims[0], dims[1], dims[2],
     inArray->GetNumberOfComponents(),
     VTK_FLOAT, inPtr);
   this->ConfigureBorder(inputTex);
+  SetNearestFilter(inputTex);
 
   // Create the TextureObject for the output
   int outDims[3];
@@ -400,14 +493,18 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   vtkNew<vtkTextureObject> outputTex;
   outputTex->SetContext(this->RenderWindow);
+  outputTex->SetInternalFormat(GL_R32F);
   outputTex->Create3D(outDims[0], outDims[1], outDims[2], 1, VTK_FLOAT, false);
   this->ConfigureBorder(outputTex);
+  SetNearestFilter(outputTex);
   // Intermediate texture for the Y pass (the input texture is not reused as
   // render target: X: input -> output, Y: output -> temp, Z: temp -> output)
   vtkNew<vtkTextureObject> tempTex;
   tempTex->SetContext(this->RenderWindow);
+  tempTex->SetInternalFormat(GL_R32F);
   tempTex->Create3D(outDims[0], outDims[1], outDims[2], 1, VTK_FLOAT, false);
   this->ConfigureBorder(tempTex);
+  SetNearestFilter(tempTex);
 
   // Create the Framebuffer for the output
   vtkNew<vtkOpenGLFramebufferObject> fbo;
@@ -438,8 +535,6 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   int inputTexId = inputTex->GetTextureUnit();
   this->Quad.Program->SetUniformi("inputTex1", inputTexId);
-  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
   // for each zslice in the output
   for (int i = outExt[4]; i <= outExt[5]; i++)
@@ -594,14 +689,11 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   inImage->GetExtent(inputExt);
   void *inPtr = inArray->GetVoidPointer(0);
 
-  // The GPU filters work in float: a non-float input is converted into a
-  // temporary buffer (the input image is never modified)
+  // The GPU filters work in float and without NaN: a temporary buffer when
+  // needed (the input image is never modified)
   vtkNew<vtkFloatArray> floatInput;
-  if (inArray->GetDataType() != VTK_FLOAT)
-    {
-    floatInput->DeepCopy(inArray);
-    inPtr = floatInput->GetVoidPointer(0);
-    }
+  std::vector<unsigned char> blanks;
+  inPtr = TextureValues(inArray, floatInput, this->KeepBlanks, blanks);
 
   vtkNew<vtkTextureObject> inputTex;
   inputTex->SetContext(this->RenderWindow);
@@ -611,6 +703,37 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
     inArray->GetNumberOfComponents(),
     VTK_FLOAT, inPtr);
   this->ConfigureBorder(inputTex);
+  SetNearestFilter(inputTex);
+
+  // The voxels that keep their value, next to a blank (KeepBlanks)
+  const bool keepBlanks = this->KeepBlanks && !blanks.empty() && inArray->GetNumberOfComponents() == 1;
+  vtkNew<vtkTextureObject> frozenTex;
+  std::string fragmentCodeWithBlanks;
+  if (keepBlanks)
+    {
+    const std::vector<unsigned char> frozen = FrozenVoxels(blanks, dims);
+    frozenTex->SetContext(this->RenderWindow);
+    frozenTex->Create3DFromRaw(
+      dims[0], dims[1], dims[2], 1,
+      VTK_UNSIGNED_CHAR, const_cast<unsigned char*>(frozen.data()));
+    frozenTex->SetWrapS(vtkTextureObject::ClampToEdge);
+    frozenTex->SetWrapT(vtkTextureObject::ClampToEdge);
+    frozenTex->SetWrapR(vtkTextureObject::ClampToEdge);
+    SetNearestFilter(frozenTex);
+
+    fragmentCodeWithBlanks = fragmentCode;
+    const std::string token = "//ASTRO::Blanks::Dec";
+    const std::string::size_type position = fragmentCodeWithBlanks.find(token);
+    if (position == std::string::npos)
+      {
+      vtkErrorMacro("KeepBlanks: no " << token << " in the fragment code");
+      return;
+      }
+    fragmentCodeWithBlanks.replace(position, token.size(),
+      "#define ASTRO_BLANKS 1\n"
+      "uniform sampler3D frozenTex;");
+    fragmentCode = fragmentCodeWithBlanks.c_str();
+    }
 
   // now create the framebuffer for the output
   int outDims[3];
@@ -620,8 +743,10 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   vtkNew<vtkTextureObject> outputTex;
   outputTex->SetContext(this->RenderWindow);
+  outputTex->SetInternalFormat(GL_R32F);
   outputTex->Create3D(outDims[0], outDims[1], outDims[2], 1, VTK_FLOAT, false);
   this->ConfigureBorder(outputTex);
+  SetNearestFilter(outputTex);
 
   vtkNew<vtkOpenGLFramebufferObject> fbo;
   fbo->SetContext(this->RenderWindow);
@@ -647,6 +772,11 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   inputTex->Activate();
   outputTex->Activate();
+  if (keepBlanks)
+    {
+    frozenTex->Activate();
+    this->Quad.Program->SetUniformi("frozenTex", frozenTex->GetTextureUnit());
+    }
 
   for (int ii = 0; ii < n; ii++)
     {
@@ -662,8 +792,6 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
       }
 
     this->Quad.Program->SetUniformi("inputTex1", inputTexId);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
     // for each zslice in the output
     for (int i = outExt[4]; i <= outExt[5]; i++)
@@ -709,9 +837,27 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
                      newDims, 1, increments);
   outPBO->Delete();
 
+  // the blanks again (0 in the textures)
+  if (keepBlanks)
+    {
+    float* output = static_cast<float*>(outImage->GetScalarPointer());
+    const vtkIdType count = static_cast<vtkIdType>(blanks.size());
+    for (vtkIdType i = 0; i < count; i++)
+      {
+      if (blanks[i])
+        {
+        output[i] = std::numeric_limits<float>::quiet_NaN();
+        }
+      }
+    }
+
   fbo->RemoveColorAttachment(0);
   inputTex->Deactivate();
   outputTex->Deactivate();
+  if (keepBlanks)
+    {
+    frozenTex->Deactivate();
+    }
 
   ostate->PopFramebufferBindings();
 }

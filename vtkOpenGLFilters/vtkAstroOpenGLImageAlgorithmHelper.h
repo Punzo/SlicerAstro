@@ -86,13 +86,27 @@ public:
     const int n
     );
 
- /// Values outside the image: zero (true, default: zero padding as the CPU
+  /// Values outside the image: zero (true, default: zero padding as the CPU
   /// filters) or the nearest edge voxel (false, e.g. for the gradient filter).
   vtkSetMacro(ZeroBorder, bool);
   vtkGetMacro(ZeroBorder, bool);
 
+  /// The blanks (NaN) never reach the shaders: GLSL does not require NaN
+  /// support (isnan may answer false, e.g. with Apple's OpenGL), so the
+  /// textures get 0 in place of a blank.
+  /// false (default): a blank counts as 0, as in the CPU smoothing filters
+  /// (their sums skip the blanks).
+  /// true (n-pass filter, one component): the blanks stay blank in the output,
+  /// and the voxels with a blank among their 6 neighbours keep their value, as
+  /// in the CPU gradient filter. If the input has blanks, the fragment code
+  /// gets ASTRO_BLANKS defined and a sampler3D frozenTex (1 where the voxel
+  /// keeps its value) in place of the line "//ASTRO::Blanks::Dec".
+  vtkSetMacro(KeepBlanks, bool);
+  vtkGetMacro(KeepBlanks, bool);
+
  protected:
   bool ZeroBorder{true};
+  bool KeepBlanks{false};
   void ConfigureBorder(vtkTextureObject* texture);
   vtkAstroOpenGLImageAlgorithmHelper();
   ~vtkAstroOpenGLImageAlgorithmHelper();

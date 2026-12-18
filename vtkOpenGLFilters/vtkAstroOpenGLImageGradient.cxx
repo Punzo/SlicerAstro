@@ -56,6 +56,8 @@ vtkAstroOpenGLImageGradient::vtkAstroOpenGLImageGradient()
 
   this->Helper = vtkSmartPointer<vtkAstroOpenGLImageAlgorithmHelper>::New();
   this->Helper->SetZeroBorder(false);
+  // blanks stay blank, their neighbours keep their value (as on the CPU)
+  this->Helper->SetKeepBlanks(true);
 }
 
 //-----------------------------------------------------------------------------
@@ -166,6 +168,7 @@ void vtkAstroOpenGLImageGradient::ThreadedRequestData(
   "uniform vec3 Cl;\n"
   "uniform float norm;\n"
   "uniform float TimeStep;\n"
+  "//ASTRO::Blanks::Dec\n"
   "//VTK::Output::Dec\n"
   "void main(void) {\n"
   "vec3 samplePoint = vec3(tcoordVSOutput, zPos);\n"
@@ -189,8 +192,11 @@ void vtkAstroOpenGLImageGradient::ThreadedRequestData(
   "float sampleB3 = texture3D(inputTex1, samplePoint + offsetB3).r;\n"
   "float diffZ = ((sampleA3 - sample) + (sampleB3 - sample)) * Cl.z;\n"
   "float data = sample + (TimeStep * (diffX + diffY + diffZ) / Norm);\n"
-  "if (isnan(sample) || isnan(sampleA1) || isnan(sampleB1) || isnan(sampleA2) ||\n"
-  "    isnan(sampleB2) || isnan(sampleA3) || isnan(sampleB3)) { data = sample; }\n"
+  // the blanks (0 in the texture) and their neighbours keep their value
+  // (the helper defines ASTRO_BLANKS when the input has blanks)
+  "#ifdef ASTRO_BLANKS\n"
+  "if (texture3D(frozenTex, samplePoint).r > 0.5) { data = sample; }\n"
+  "#endif\n"
   "gl_FragData[0] = vec4(data, 1., 1., 1.); \n"
   "}\n";
 

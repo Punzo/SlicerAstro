@@ -10,6 +10,56 @@ from slicer.ScriptedLoadableModule import (
 
 BOX, GAUSSIAN, GRADIENT = 0, 1, 2
 
+# The GPU filters need OpenGL 3.2 (3D float textures rendered into): the GPU
+# tests are skipped on older contexts (e.g. "GDI Generic", OpenGL 1.1, a
+# Windows without an OpenGL driver). Everywhere else the GPU results are
+# compared with the CPU, the software OpenGL of Mesa (llvmpipe) and Apple's
+# OpenGL included: the shaders get no NaN (blanks), GLSL does not require
+# NaN support.
+MINIMUM_OPENGL_VERSION = (3, 2)
+
+
+def openGLInfo():
+    """(renderer, (major, minor)) of the OpenGL context of the 3D views
+    ("" and None if unknown)."""
+    import re
+
+    layoutManager = slicer.app.layoutManager()
+    if not layoutManager or layoutManager.threeDViewCount == 0:
+        return "", None
+    renderWindow = layoutManager.threeDWidget(0).threeDView().renderWindow()
+    renderer, version = "", None
+    for line in (renderWindow.ReportCapabilities() or "").splitlines():
+        if line.startswith("OpenGL renderer string:"):
+            renderer = line.split(":", 1)[1].strip()
+        elif line.startswith("OpenGL version string:"):
+            match = re.match(r"\s*(\d+)\.(\d+)", line.split(":", 1)[1])
+            if match:
+                version = (int(match.group(1)), int(match.group(2)))
+    return renderer, version
+
+
+def gpuForTests():
+    """(run, reason): whether to run the GPU smoothing tests.
+    SLICERASTRO_TEST_GPU: 1/ON runs them, 0/OFF skips them, unset: run them
+    with OpenGL MINIMUM_OPENGL_VERSION or later."""
+    import os
+
+    backend = slicer.modules.astrosmoothing.logic().GetGPUBackend()
+    if not backend:
+        return False, "no GPU backend"
+    choice = os.environ.get("SLICERASTRO_TEST_GPU", "").strip().lower()
+    if choice in ("1", "on", "yes", "true"):
+        return True, "SLICERASTRO_TEST_GPU=" + choice
+    if choice in ("0", "off", "no", "false"):
+        return False, "SLICERASTRO_TEST_GPU=" + choice
+    renderer, version = openGLInfo()
+    if not renderer:
+        return False, "OpenGL renderer unknown"
+    if version is not None and version < MINIMUM_OPENGL_VERSION:
+        return False, "OpenGL %d.%d on %s (the GPU filters need %d.%d)" % (version + (renderer,) + MINIMUM_OPENGL_VERSION)
+    return True, "%s on %s" % (backend, renderer)
+
 
 class AstroSmoothingSelfTest(ScriptedLoadableModule):
     def __init__(self, parent):
@@ -207,7 +257,8 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
         self.assertClose(computed, expected, scale, "gradient", relativeTolerance=1e-4)
 
         # GPU (OpenGL) implementations, compared with the CPU results
-        self.delayDisplay("GPU (OpenGL)")
+        runGPU, reason = gpuForTests()
+        self.delayDisplay("GPU (OpenGL): " + ("" if runGPU else "skipped, ") + reason)
         def gradientOddIterations(p):
             gradient(p)
             p.SetAccuracy(7)  # odd number of GPU ping-pong passes
@@ -225,6 +276,8 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
                                            ("Gaussian on the sky only", spatialGaussian, 1e-5),
                                            ("gradient", gradient, 1e-5),
                                            ("gradient (odd iterations)", gradientOddIterations, 1e-5)):
+            if not runGPU:
+                break
             cpu = self.smooth(parametersNode, configure, hardware=0)
             gpu = self.smooth(parametersNode, configure, hardware=1)
             self.assertClose(gpu, cpu, scale, "GPU " + name, relativeTolerance=tolerance)
@@ -267,12 +320,12 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
         import AstroSampleData
         from vtk.util.numpy_support import vtk_to_numpy
 
-        backend = slicer.modules.astrosmoothing.logic().GetGPUBackend()
-        if not backend:
+        runGPU, reason = gpuForTests()
+        if not runGPU:
             # (runTest calls the tests directly: no unittest skip)
-            self.delayDisplay("GPU smoothing: skipped (no GPU backend)")
+            self.delayDisplay("GPU smoothing: skipped (%s)" % reason)
             return
-        self.delayDisplay("GPU smoothing (%s)" % backend)
+        self.delayDisplay("GPU smoothing (%s)" % reason)
         volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
         self.assertIsNotNone(volumeNode)
         mainWindow = slicer.util.mainWindow()
@@ -403,7 +456,8 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
             self.assertClose(computed, expected, scale, f"{name} gradient", relativeTolerance=1e-4)
 
             # GPU implementations (one-slice textures), compared with the CPU
-            for filterName, configure in (("box", box), ("Gaussian", gaussian), ("gradient", gradient)):
+            gpuFilters = (("box", box), ("Gaussian", gaussian), ("gradient", gradient)) if gpuForTests()[0] else ()
+            for filterName, configure in gpuFilters:
                 cpu = self.smooth(parametersNode, configure, hardware=0)
                 gpu = self.smooth(parametersNode, configure, hardware=1)
                 self.assertClose(gpu, cpu, scale, f"GPU {name} {filterName}")
