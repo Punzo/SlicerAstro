@@ -46,7 +46,7 @@ jobs:
       # VTK reports leaked objects: the tests fail on leaks
       SLICER_VTK_DEBUG_LEAKS: "ON"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Disk space
         run: |
@@ -60,7 +60,7 @@ jobs:
           grep '^Qt6_DIR=' qt.txt >> "$GITHUB_ENV"
 
       - name: Restore the compiler cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /mnt/work/ccache
           key: ccache-linux-qt6-${{ github.run_id }}-${{ github.run_attempt }}
@@ -88,7 +88,7 @@ jobs:
 
       - name: Coverage reports
         if: always() && steps.coverage.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: |
@@ -102,14 +102,14 @@ jobs:
 
       - name: Save the compiler cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: /mnt/work/ccache
           key: ccache-linux-qt6-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Test logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-logs
           path: /mnt/work/build/SlicerAstro-build/inner-build/Testing/Temporary/
@@ -125,7 +125,7 @@ jobs:
       JOBS: 4
       SLICER_TIME_LIMIT: 290
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Disk space
         run: |
@@ -134,7 +134,7 @@ jobs:
           df -h / /mnt
 
       - name: Restore the compiler cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /mnt/work/ccache
           key: ccache-linux-qt5-${{ github.run_id }}-${{ github.run_attempt }}
@@ -161,14 +161,14 @@ jobs:
 
       - name: Save the compiler cache
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: /mnt/work/ccache
           key: ccache-linux-qt5-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Test logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-logs-qt5
           path: /mnt/work/build/SlicerAstro-build/inner-build/Testing/Temporary/

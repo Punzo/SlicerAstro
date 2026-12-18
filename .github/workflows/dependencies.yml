@@ -13,6 +13,7 @@ on:
       - ".github/ci/dependencies/**"
       - ".github/ci/superbuild/**"
       - ".github/ci/annotate-errors.sh"
+      - ".github/ci/msvc-env.ps1"
       - ".github/workflows/dependencies.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - ".github/ci/dependencies/**"
       - ".github/ci/superbuild/**"
       - ".github/ci/annotate-errors.sh"
+      - ".github/ci/msvc-env.ps1"
       - ".github/workflows/dependencies.yml"
   workflow_dispatch:
 
@@ -37,7 +39,7 @@ jobs:
         # has a newer Visual Studio), macOS arm64 and Intel
         os: [ubuntu-latest, windows-2022, macos-latest, macos-15-intel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
@@ -53,7 +55,10 @@ jobs:
 
       - name: Set up MSVC (Windows)
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        # (ilammy/msvc-dev-cmd: the Node.js 20 runtime, removed from the
+        # runners; the environment also has the Ninja of Visual Studio)
+        shell: pwsh
+        run: '& .github/ci/msvc-env.ps1'
 
       - name: Configure
         run: cmake -S .github/ci/dependencies -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -87,7 +92,7 @@ jobs:
     name: windows-2022 (superbuild, Visual Studio)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: cmake -S .github/ci/superbuild -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
