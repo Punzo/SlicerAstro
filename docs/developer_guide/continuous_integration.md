@@ -18,11 +18,12 @@ on Linux, Windows and macOS, against the 3D Slicer Preview of the day.
 
 The tests of SlicerAstro also run on Linux, Windows and macOS (arm64 and
 Intel) in the CI of [SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp),
-in the build tree of the application: in the CI of every release, before its
-packages are published, and on demand
-(`gh workflow run app.yml -R Punzo/SlicerAstroApp -f tests=true`). A failed
-test does not stop a release: it is an error in the summary of the run, with
-the CTest logs as the `test-logs-<platform>` artifact. See *Release* in the
+in the build tree of the application, in every run: every commit, pull
+request and release (before its packages are published), and on demand
+(`gh workflow run app.yml -R Punzo/SlicerAstroApp`). The test logs, the
+timings of every test and the stacks of the slow tests are the
+`test-logs-<platform>` artifacts of every run. A failed test does not stop a
+release: it is an error in the summary of the run. See *Release* in the
 `BUILD.md` of SlicerAstroApp.
 
 The two Linux jobs match the configurations of the factory
