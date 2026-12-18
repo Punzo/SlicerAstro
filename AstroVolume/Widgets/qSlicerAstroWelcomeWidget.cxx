@@ -734,6 +734,14 @@ void qSlicerAstroWelcomeWidgetPrivate::arrange()
   ClearLayout(this->LeftColumnLayout);
   ClearLayout(this->ColumnsLayout);
   ClearLayout(this->TopLayout);
+  // about and settings: side by side on the dashboard, one above the other in
+  // the panel (their lines do not wrap: side by side they made the panel wider
+  // than the module panel of 3D Slicer allows, 500 px)
+  if (QBoxLayout* footer = qobject_cast<QBoxLayout*>(this->Footer->layout()))
+    {
+    footer->setDirection(this->Wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    footer->setSpacing(this->Wide ? 10 : 8);
+    }
   if (this->Wide)
     {
     this->TopLayout->addWidget(this->Hero, 1);
