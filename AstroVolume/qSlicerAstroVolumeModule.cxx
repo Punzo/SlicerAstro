@@ -477,22 +477,25 @@ void qSlicerAstroVolumeModule::setup()
 
   // smoothed surfaces in the 3D views by default (no wood-grain artifacts on
   // the surfaces of the presets): the setting of Slicer's Volume rendering
-  // panel (applied by the panel to the views). On while the setting is not
-  // saved: here the panel has no scene yet, its change handler returns
-  // before it emits the signal that saves the setting (the panel saves and
-  // applies it once it has the scene, updateDefaultViewNodeFromWidget). A
-  // flag of our own, saved at once, skipped the default in the later
-  // sessions while the setting was never saved: the views had no smoothing.
-  // The saved setting is the choice of the user.
-  const QString smoothingKey = "VolumeRendering/DefaultSurfaceSmoothing";
+  // panel (applied by the panel to the views), switched on once; the choice
+  // of the user afterwards is kept. The setting is saved here: the panel
+  // already saved its default (off) when it was added to the settings dialog
+  // (ctkSettingsPanel::reloadSettings: a check of a saved choice is always
+  // true), and its change handler saves the value only when the panel has a
+  // scene: without this, the later sessions could read off. (The flag of the first
+  // version, saved without the setting, is not used: the default is applied
+  // once more where it was lost.)
+  const QString smoothingApplied = "SlicerAstro/DefaultSurfaceSmoothingSaved";
   QSettings* userSettings = d->app->userSettings();
-  if (d->app->settingsDialog() && !(userSettings && userSettings->contains(smoothingKey)))
+  if (userSettings && d->app->settingsDialog() && !userSettings->value(smoothingApplied, false).toBool())
     {
     for (QWidget* panel : d->app->settingsDialog()->findChildren<QWidget*>())
       {
       if (panel->inherits("qSlicerVolumeRenderingSettingsPanel"))
         {
         panel->setProperty("defaultSurfaceSmoothing", true);
+        userSettings->setValue("VolumeRendering/DefaultSurfaceSmoothing", true);
+        userSettings->setValue(smoothingApplied, true);
         break;
         }
       }
