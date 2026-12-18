@@ -46,6 +46,7 @@
 #include <vtkCommand.h>
 #include <vtkDoubleArray.h>
 #include <vtkImageData.h>
+#include <vtkMatrix4x4.h>
 #include <vtkSmartPointer.h>
 #include <vtkTable.h>
 #include <vtkWeakPointer.h>
@@ -283,6 +284,10 @@ public:
   vtkWeakPointer<vtkMRMLTableNode> ObservedTable;
   vtkWeakPointer<vtkMRMLSegmentationNode> ObservedMask;
   bool SliceObservers{false};
+  /// the SliceToRAS of the Yellow and Green views at the last update of the
+  /// ring markers: other modifications of the slice nodes (a render, a
+  /// property) do not update the markers again
+  std::vector<double> SliceGeometry;
   bool Updating{false};
   QString RingColumn{"VRot"};
   QString EstimatedBeamVolumeID;
@@ -1627,6 +1632,7 @@ void qSlicerAstroModelingModuleWidgetPrivate::setSliceObservers(bool observe)
       }
     }
   this->SliceObservers = observe;
+  this->SliceGeometry.clear();
 }
 
 //-----------------------------------------------------------------------------
@@ -2060,6 +2066,23 @@ void qSlicerAstroModelingModuleWidget::onTableModified()
 void qSlicerAstroModelingModuleWidget::onSliceNodeModified()
 {
   Q_D(qSlicerAstroModelingModuleWidget);
+  // only a moved or rotated PV slice moves the markers
+  std::vector<double> geometry;
+  vtkMRMLScene* scene = this->mrmlScene();
+  for (const char* id : {"vtkMRMLSliceNodeYellow", "vtkMRMLSliceNodeGreen"})
+    {
+    vtkMRMLSliceNode* sliceNode = scene ? vtkMRMLSliceNode::SafeDownCast(scene->GetNodeByID(id)) : nullptr;
+    vtkMatrix4x4* sliceToRAS = sliceNode ? sliceNode->GetSliceToRAS() : nullptr;
+    for (int element = 0; element < 16; element++)
+      {
+      geometry.push_back(sliceToRAS ? sliceToRAS->GetElement(element / 4, element % 4) : 0.);
+      }
+    }
+  if (geometry == d->SliceGeometry)
+    {
+    return;
+    }
+  d->SliceGeometry = geometry;
   d->MarkersTimer->start();
 }
 
@@ -2230,6 +2253,9 @@ void qSlicerAstroModelingModuleWidget::enter()
       {
       logic->ShowResults(d->parametersNode, true);
       }
+    // the rotation curve on the PV slices as they are now (afterwards, only
+    // a moved PV slice or edited rings update it)
+    d->MarkersTimer->start();
     }
   d->updateFromNode();
 }

@@ -1055,8 +1055,13 @@ bool vtkSlicerAstroModelingLogic::UpdateRingMarkers(vtkMRMLAstroModelingParamete
         {
         display->SetColor(1., 1., 0.44);
         }
-      display->RemoveAllViewNodeIDs();
-      display->AddViewNodeID(sliceNode->GetID());
+      // the view list changed only when needed: each change renders the views
+      if (display->GetNumberOfViewNodeIDs() != 1 || !display->GetNthViewNodeID(0) ||
+          strcmp(display->GetNthViewNodeID(0), sliceNode->GetID()) != 0)
+        {
+        display->RemoveAllViewNodeIDs();
+        display->AddViewNodeID(sliceNode->GetID());
+        }
       display->EndModify(wasModifyingDisplay);
       }
 
@@ -1130,8 +1135,13 @@ bool vtkSlicerAstroModelingLogic::UpdateRingMarkers(vtkMRMLAstroModelingParamete
       if (radius <= 0. || rho < 1e-12 || std::fabs(a) > rho)
         {
         // the ring does not cross the slice
-        points->SetNthControlPointVisibility(firstIndex, false);
-        points->SetNthControlPointVisibility(firstIndex + 1, false);
+        for (int index : {firstIndex, firstIndex + 1})
+          {
+          if (points->GetNthControlPointVisibility(index))
+            {
+            points->SetNthControlPointVisibility(index, false);
+            }
+          }
         continue;
         }
       const double base = std::atan2(e, b);
@@ -1155,8 +1165,18 @@ bool vtkSlicerAstroModelingLogic::UpdateRingMarkers(vtkMRMLAstroModelingParamete
         const double pointIJK[4] = {ijk[0], ijk[1], velocityIJK[2], 1.};
         double pointRAS[4] = {0., 0., 0., 1.};
         ijkToRAS->MultiplyPoint(pointIJK, pointRAS);
-        points->SetNthControlPointPosition(firstIndex + side, pointRAS[0], pointRAS[1], pointRAS[2]);
-        points->SetNthControlPointVisibility(firstIndex + side, true);
+        // unchanged points are not set again (no events, no render: the
+        // markers are updated each time the PV slices are modified)
+        double currentRAS[3] = {0., 0., 0.};
+        points->GetNthControlPointPosition(firstIndex + side, currentRAS);
+        if (currentRAS[0] != pointRAS[0] || currentRAS[1] != pointRAS[1] || currentRAS[2] != pointRAS[2])
+          {
+          points->SetNthControlPointPosition(firstIndex + side, pointRAS[0], pointRAS[1], pointRAS[2]);
+          }
+        if (!points->GetNthControlPointVisibility(firstIndex + side))
+          {
+          points->SetNthControlPointVisibility(firstIndex + side, true);
+          }
         }
       }
     points->EndModify(wasModifying);
