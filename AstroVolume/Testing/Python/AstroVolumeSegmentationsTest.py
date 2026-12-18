@@ -518,22 +518,46 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         table.setSelectedSegmentIDs([])
         rowButton.showOnRow(tableView.model().index(0, 0))
         self.assertFalse(rowButton.isHidden())
-        menus = []
+        # the menu is a new QMenu child of the table (qMRMLSegmentsTableView:
+        # popup, not exec): found among the children, not only as the active
+        # popup (macOS runners: the popup of an application in the background
+        # may be closed at once, and a single-shot timer did not see it)
+        def newMenus():
+            return [menu for menu in slicer.util.findChildren(table, className="QMenu")
+                    if not menu.property("AstroTestSeen")]
 
-        def closeMenu():
-            menu = qt.QApplication.activePopupWidget()
-            menus.append([action.text for action in menu.actions()] if menu else [])
-            if menu:
-                menu.close()
+        def closePopups():
+            for _ in range(5):
+                popup = qt.QApplication.activePopupWidget()
+                if not popup:
+                    break
+                popup.close()
+                slicer.app.processEvents()
 
-        qt.QTimer.singleShot(100, closeMenu)
-        rowButton.openMenu()
-        end = time.time() + 5.
-        while not menus and time.time() < end:
-            slicer.app.processEvents()
-            time.sleep(0.02)
+        for menu in newMenus():
+            menu.setProperty("AstroTestSeen", True)
+        # (also if a platform opens the menu modally: closed by the timer)
+        closer = qt.QTimer()
+        closer.setInterval(100)
+        closer.connect("timeout()", closePopups)
+        closer.start()
+        try:
+            rowButton.openMenu()
+            menuActions = None
+            end = time.time() + 10.
+            while menuActions is None and time.time() < end:
+                slicer.app.processEvents()
+                menus = newMenus()
+                if menus:
+                    menuActions = [action.text for action in menus[0].actions()]
+                else:
+                    time.sleep(0.02)
+        finally:
+            closer.stop()
+            closePopups()
         self.assertEqual(list(section.selectedSegmentIDs()), ["Source"])
-        self.assertIn("Jump slices", menus[0])
+        self.assertIsNotNone(menuActions, "no menu of the segment")
+        self.assertIn("Jump slices", menuActions)
 
         # the name, type and colour of a segment: edited inline under the list
         # (no dialog); Apply writes them, Cancel leaves the segment

@@ -1174,7 +1174,10 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             unpacked = worker.actionUnpack(context, path=zipPath)["files"]
         finally:
             worker.PROTOCOL = protocol
-        self.assertEqual(sorted(os.path.relpath(file, os.path.dirname(path)) for file in unpacked),
+        # (the worker gives the real paths: on macOS the temporary folder
+        # /var/folders is /private/var/folders)
+        folder = os.path.realpath(os.path.dirname(path))
+        self.assertEqual(sorted(os.path.relpath(os.path.realpath(file), folder) for file in unpacked),
                          [os.path.join("pkg_files", "README.txt"), os.path.join("pkg_files", "product", "cube.fits")])
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(path), "outside.fits")))
         answer = worker.actionCutout(context, product=target["id"], circle=[190.7, 2.69, 0.01], band=[0.0013, 0.00131])
