@@ -20,6 +20,7 @@
 
 // STD includes
 #include <string>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <math.h>
@@ -366,10 +367,15 @@ bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
     return false;
     }
 
-  // RMS of the voxels in [lowBoundary, highBoundary] (NaN voxels ignored)
-  std::function<double(vtkIdType, vtkIdType)> rms = [&](vtkIdType lowBoundary, vtkIdType highBoundary) -> double
+  // RMS of the voxels in [first, last), clamped to the data (NaN voxels
+  // ignored in the sums; the mean and the RMS are over all the voxels of the
+  // range, as before)
+  const vtkIdType total = this->GetImageData()->GetPointData()->GetScalars()->GetNumberOfValues();
+  auto rms = [&](vtkIdType first, vtkIdType last) -> double
     {
-    const vtkIdType cont = highBoundary - lowBoundary;
+    first = std::max<vtkIdType>(first, 0);
+    last = std::min<vtkIdType>(last, total);
+    const vtkIdType cont = last - first;
     if (cont <= 0)
       {
       return 0.;
@@ -378,39 +384,37 @@ bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
     switch (DataType)
       {
       case VTK_SHORT:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<short*>(scalars), lowBoundary, highBoundary + 1) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<short*>(scalars), lowBoundary, highBoundary + 1, mean);
+        mean = vtkSlicerAstroSMPTools::Sum(static_cast<short*>(scalars), first, last) / cont;
+        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<short*>(scalars), first, last, mean);
         break;
       case VTK_FLOAT:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<float*>(scalars), lowBoundary, highBoundary + 1) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<float*>(scalars), lowBoundary, highBoundary + 1, mean);
+        mean = vtkSlicerAstroSMPTools::Sum(static_cast<float*>(scalars), first, last) / cont;
+        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<float*>(scalars), first, last, mean);
         break;
       case VTK_DOUBLE:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<double*>(scalars), lowBoundary, highBoundary + 1) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<double*>(scalars), lowBoundary, highBoundary + 1, mean);
+        mean = vtkSlicerAstroSMPTools::Sum(static_cast<double*>(scalars), first, last) / cont;
+        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<double*>(scalars), first, last, mean);
         break;
       }
     return sqrt(sumSq / cont);
     };
 
+  // the noise of the channels 2-3 and of the last but 2-3 (rows, pixels for
+  // 2D/1D data); the whole data when it has fewer than 6 of them (before:
+  // reads outside of the data, a crash with 3 channels)
   const vtkIdType nx = dims[0], nxy = static_cast<vtkIdType>(dims[0]) * dims[1];
   const int naxis = StringToInt(this->GetAttribute("SlicerAstro.NAXIS"));
+  const vtkIdType step = naxis == 3 ? nxy : (naxis == 2 ? nx : 1);
+  const vtkIdType planes = step > 0 ? total / step : 0;
   double noise1 = 0., noise2 = 0., noise = 0.;
-  // noise from the first and the last channels (rows, pixels for 2D/1D data)
-  if (naxis == 3)
+  if (planes >= 6)
     {
-    noise1 = rms(nxy * 2, nxy * 4);
-    noise2 = rms(nxy * (dims[2] - 4), nxy * (dims[2] - 2));
-    }
-  else if (naxis == 2)
-    {
-    noise1 = rms(nx * 2, nx * 4);
-    noise2 = rms(nx * (dims[1] - 4), nx * (dims[1] - 2));
+    noise1 = rms(step * 2, step * 4);
+    noise2 = rms(step * (planes - 4), step * (planes - 2));
     }
   else
     {
-    noise1 = rms(2, 4);
-    noise2 = rms(dims[0] - 4, dims[0] - 2);
+    noise1 = noise2 = rms(0, total);
     }
 
   noise = (noise1 + noise2) * 0.5;
