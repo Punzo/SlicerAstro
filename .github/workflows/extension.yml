@@ -96,6 +96,7 @@ jobs:
             /mnt/work/coverage-work/coverage/python/html/
             /mnt/work/coverage-work/coverage/*.json
             /mnt/work/coverage-work/coverage/*.txt
+            /mnt/work/coverage-work/coverage/*.md
             /mnt/work/coverage-work/coverage/logs/
           if-no-files-found: ignore
 

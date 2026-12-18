@@ -7,7 +7,8 @@
 #
 # Environment: Qt6_DIR or Qt5_DIR (as the 3D Slicer build), JOBS.
 # Reports: <work dir>/coverage/cxx/index.html, cxx-summary.json,
-#          <work dir>/coverage/python/html/index.html, python.json.
+#          <work dir>/coverage/python/html/index.html, python.json,
+#          least-covered.md (also in the summary of the run).
 set -euo pipefail
 
 SOURCE=$(realpath "$1")
@@ -67,4 +68,7 @@ cd "$WORK/coverage/python"
 "$WORK/venv/bin/coverage" html --rcfile "$COVERAGE_PROCESS_START" > /dev/null || true
 "$WORK/venv/bin/coverage" json --rcfile "$COVERAGE_PROCESS_START" -o "$WORK/coverage/python.json" > /dev/null || true
 "$WORK/venv/bin/coverage" report --rcfile "$COVERAGE_PROCESS_START" | tail -1 | tee "$WORK/coverage/python-summary.txt" || true
+echo "== The files with the most lines not covered"
+"$WORK/venv/bin/python" "$HERE/least_covered.py" "$WORK/coverage/cxx-summary.json" "$WORK/coverage/python.json" 20 \
+  | tee "$WORK/coverage/least-covered.md" || true
 exit $status
