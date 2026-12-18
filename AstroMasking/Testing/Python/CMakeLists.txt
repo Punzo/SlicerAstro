@@ -4,5 +4,5 @@ if(Slicer_USE_PYTHONQT)
     NAME AstroMaskingSelfTest
     SCRIPTS AstroMaskingSelfTest.py
     )
-  slicer_add_python_unittest(SCRIPT AstroMaskingSelfTest.py)
+  slicerastro_add_python_unittest(SCRIPT AstroMaskingSelfTest.py)
 endif()

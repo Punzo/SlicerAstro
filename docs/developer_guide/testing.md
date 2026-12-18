@@ -28,6 +28,16 @@ How the tests run in parallel:
   CTest test per test method (`py_<Script>_<method>`,
   `slicerastro_add_python_unittest_methods` in
   `CMake/SlicerAstroTesting.cmake`, which finds the `def test_...` methods).
+  The other Python tests are one CTest test per file
+  (`slicerastro_add_python_unittest`): one start of 3D Slicer for all the
+  methods.
+- **Time of each method.** The Python tests run with
+  `CMake/SlicerAstroUnitTest.py`: the log of the test has a line
+  `SlicerAstro test started <time> <method>` before each method (the last one
+  is the method that hung or crashed) and, at the end, the methods from the
+  slowest (`SlicerAstro test time <seconds> s <result> <method>`). The CI of
+  SlicerAstroApp prints the slowest methods of all the tests in the summary
+  of the run.
 - **Time limit.** A test fails after 15 minutes (e.g. waiting on a dialog)
   instead of blocking the others. Tests never show modal dialogs in testing
   mode.

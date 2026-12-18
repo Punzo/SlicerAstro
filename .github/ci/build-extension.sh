@@ -150,5 +150,13 @@ else
   kill $xvfbPid 2> /dev/null || true
 fi
 cat ctest.log
+# the Python test methods, from the slowest (CMake/SlicerAstroUnitTest.py)
+grep -ho 'SlicerAstro test time .*' Testing/Temporary/LastTest*.log* 2>/dev/null | sort -u \
+  | awk '{printf "%9.1f  %-10s %s\n", $4, $6, $7}' | sort -rn > method-timings.txt || true
+if [ -s method-timings.txt ]; then
+  echo "== The slowest test methods"
+  head -25 method-timings.txt
+  notice "Slowest test methods" "$(head -8 method-timings.txt | awk '{printf "%s %.0fs; ", $3, $1}')"
+fi
 notice "Tests" "$(grep -E 'tests passed|No tests were found' ctest.log | tail -1) $(grep -E '^\s+[0-9]+ - .*\((Failed|Timeout|Not Run|SEGFAULT|Exception)' ctest.log | tr -s ' ' | tr '\n' ';')"
 exit $status

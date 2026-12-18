@@ -20,5 +20,5 @@ slicerMacroBuildScriptedModule(
 #-----------------------------------------------------------------------------
 if(BUILD_TESTING)
   # the unittest subclass in the main script, as a ctest
-  slicer_add_python_unittest(SCRIPT ${MODULE_NAME}.py)
+  slicerastro_add_python_unittest(SCRIPT ${MODULE_NAME}.py)
 endif()

@@ -19,5 +19,5 @@ slicerMacroBuildScriptedModule(
 
 #-----------------------------------------------------------------------------
 if(BUILD_TESTING)
-  slicer_add_python_unittest(SCRIPT ${MODULE_NAME}.py)
+  slicerastro_add_python_unittest(SCRIPT ${MODULE_NAME}.py)
 endif()

@@ -142,7 +142,10 @@ Environment variables of `build-extension.sh`:
 
 ## Writing tests that pass in CI
 
-- **Registration:** Python tests are registered with `slicer_add_python_unittest`
+- **Registration:** Python tests are registered with
+  `slicerastro_add_python_unittest` (or `slicerastro_add_python_unittest_methods`
+  for one test per method), not `slicer_add_python_unittest`: the runner of
+  SlicerAstro logs the time and the result of each method. They are registered
   whenever 3D Slicer has Python. They do not depend on
   `Slicer_USE_QtTesting`, which is off in Qt 6 builds of 3D Slicer.
 - **Skipping:** a test that cannot run on the machine (no GPU backend, missing
