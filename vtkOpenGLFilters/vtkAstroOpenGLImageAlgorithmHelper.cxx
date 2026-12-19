@@ -350,12 +350,6 @@ bool vtkAstroOpenGLImageAlgorithmHelper::GetDiagnostics()
 }
 
 //----------------------------------------------------------------------------
-bool vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(const std::string& renderer)
-{
-  return renderer.find("Apple Software Renderer") == std::string::npos;
-}
-
-//----------------------------------------------------------------------------
 void vtkAstroOpenGLImageAlgorithmHelper::ConfigureBorder(vtkTextureObject* texture)
 {
   // ClampToBorder samples the (default, zero) border color outside the image

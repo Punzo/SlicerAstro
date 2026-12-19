@@ -13,11 +13,9 @@ BOX, GAUSSIAN, GRADIENT = 0, 1, 2
 # The GPU filters need OpenGL 3.2 (3D float textures rendered into): the GPU
 # tests are skipped on older contexts (e.g. "GDI Generic", OpenGL 1.1, a
 # Windows without an OpenGL driver). Everywhere else the GPU results are
-# compared with the CPU, the software OpenGL of Mesa (llvmpipe) and Apple's
-# OpenGL included: the shaders get no NaN (blanks), GLSL does not require
-# NaN support. With the Apple Software Renderer (a Mac without a GPU) the
-# module smooths on the CPU (vtkAstroOpenGLImageAlgorithmHelper::
-# IsRendererSupported): the same tests check that fallback.
+# compared with the CPU, the software OpenGL of Mesa (llvmpipe) and of Apple
+# (Apple Software Renderer, a Mac without a GPU) included: the shaders get no
+# NaN (blanks), GLSL does not require NaN support.
 MINIMUM_OPENGL_VERSION = (3, 2)
 
 
@@ -64,8 +62,6 @@ def gpuForTests():
         return False, "OpenGL renderer unknown"
     if version is not None and version < MINIMUM_OPENGL_VERSION:
         return False, "OpenGL %d.%d on %s (the GPU filters need %d.%d)" % (version + (renderer,) + MINIMUM_OPENGL_VERSION)
-    if "Apple Software Renderer" in renderer:
-        return True, "%s: the module smooths on the CPU (fallback checked)" % renderer
     return True, "%s on %s" % (backend, renderer)
 
 

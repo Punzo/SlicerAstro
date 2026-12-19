@@ -29,7 +29,6 @@
 
 // VTK includes
 #ifdef VTK_SLICER_ASTRO_SUPPORT_OPENGL
-#include <vtkAstroOpenGLImageAlgorithmHelper.h>
 #include <vtkAstroOpenGLImageBox.h>
 #include <vtkAstroOpenGLImageGaussian.h>
 #include <vtkAstroOpenGLImageGradient.h>
@@ -217,20 +216,6 @@ int vtkSlicerAstroSmoothingLogic::ApplyFilter(vtkMRMLAstroSmoothingParametersNod
     vtkInfoMacro("Smoothing: images and spectra are smoothed on the CPU (the OpenGL filters handle cubes).");
     openGL = false;
     }
-#ifdef VTK_SLICER_ASTRO_SUPPORT_OPENGL
-  if (openGL)
-    {
-    // the OpenGL of a Mac without a GPU (Apple Software Renderer): the CPU
-    // filters there (vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported)
-    const std::string renderer = vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(renderWindow);
-    if (!vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(renderer))
-      {
-      vtkInfoMacro("Smoothing: smoothed on the CPU, the OpenGL renderer (" << renderer
-                   << ") is not used by the GPU filters.");
-      openGL = false;
-      }
-    }
-#endif
   if (lowerDimensions)
     {
     const int wasModifying = pnode->StartModify();
