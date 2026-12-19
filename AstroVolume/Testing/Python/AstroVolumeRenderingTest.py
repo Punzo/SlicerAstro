@@ -668,11 +668,15 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         # panel: later on a busy machine)
         import time
         end = time.time() + 5.0
-        while not all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes) and time.time() < end:
+        # (the default of the 3D views: the view of a virtual reality headset
+        # gets the settings of a 3D view when its session starts, VRSession)
+        threeDViews = [view for view in viewNodes if not view.IsA("vtkMRMLVirtualRealityViewNode")]
+        self.assertGreater(len(threeDViews), 0)
+        while not all(view.GetVolumeRenderingSurfaceSmoothing() for view in threeDViews) and time.time() < end:
             slicer.app.processEvents()
             time.sleep(0.05)
         default = slicer.mrmlScene.GetDefaultNodeByClass("vtkMRMLViewNode")
-        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes),
+        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in threeDViews),
                         ([(view.GetID(), view.GetVolumeRenderingSurfaceSmoothing()) for view in viewNodes],
                          "default view node", default.GetVolumeRenderingSurfaceSmoothing() if default else None,
                          "setting", slicer.app.userSettings().value("VolumeRendering/DefaultSurfaceSmoothing")))

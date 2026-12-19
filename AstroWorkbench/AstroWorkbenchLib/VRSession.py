@@ -505,7 +505,16 @@ class VRSession:
         logic = self.logic()
         if viewNode is None:
             layoutManager = slicer.app.layoutManager()
-            viewNode = layoutManager.threeDWidget(0).mrmlViewNode() if layoutManager.threeDViewCount else None
+            # the first 3D view of the layout (not the view of the session)
+            viewNode = None
+            for index in range(layoutManager.threeDViewCount):
+                widget = layoutManager.threeDWidget(index)
+                candidate = widget.mrmlViewNode() if widget is not None else None
+                if candidate is not None and candidate.IsMappedInLayout():
+                    viewNode = candidate
+                    break
+            if viewNode is None and layoutManager.threeDViewCount:
+                viewNode = layoutManager.threeDWidget(0).mrmlViewNode()
         self.viewNode = viewNode
         self.bounds = bounds if bounds is not None else self.referenceBounds(viewNode)
 

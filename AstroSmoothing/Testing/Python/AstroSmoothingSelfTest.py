@@ -29,7 +29,11 @@ def openGLInfo():
     layoutManager = slicer.app.layoutManager()
     if not layoutManager or layoutManager.threeDViewCount == 0:
         return "", None
-    renderWindow = layoutManager.threeDWidget(0).threeDView().renderWindow()
+    # the first 3D view of the layout (with SlicerVirtualReality the layout
+    # manager also holds the view of the headset, never rendered)
+    widgets = [layoutManager.threeDWidget(index) for index in range(layoutManager.threeDViewCount)]
+    mapped = [widget for widget in widgets if widget.mrmlViewNode().IsMappedInLayout()]
+    renderWindow = (mapped or widgets)[0].threeDView().renderWindow()
     renderer, version = "", None
     for line in (renderWindow.ReportCapabilities() or "").splitlines():
         if line.startswith("OpenGL renderer string:"):

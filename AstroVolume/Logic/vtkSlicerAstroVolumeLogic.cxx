@@ -4589,7 +4589,10 @@ int vtkSlicerAstroVolumeLogic::GetVolumeRenderingQuality(vtkMRMLAstroVolumeNode*
 //----------------------------------------------------------------------------
 namespace
 {
-// the 3D views showing the volume rendering of a volume
+// the 3D views showing the volume rendering of a volume; the views of a
+// virtual reality headset (SlicerVirtualReality) last: the settings read from
+// the first view are those of a 3D view (the headset gets them when its
+// session starts)
 std::vector<vtkMRMLViewNode*> RenderingViews(vtkMRMLVolumeRenderingDisplayNode* displayNode)
 {
   std::vector<vtkMRMLViewNode*> views;
@@ -4607,6 +4610,8 @@ std::vector<vtkMRMLViewNode*> RenderingViews(vtkMRMLVolumeRenderingDisplayNode* 
       views.push_back(viewNode);
       }
     }
+  std::stable_partition(views.begin(), views.end(), [](vtkMRMLViewNode* viewNode)
+    { return !viewNode->IsA("vtkMRMLVirtualRealityViewNode"); });
   return views;
 }
 } // end of anonymous namespace

@@ -1560,6 +1560,19 @@ class Workbench:
             return self.showCatalogueIn(table, None)
         return self.showCatalogueIn(table, sorted(viewNodeIDs))
 
+    def threeDKey(self):
+        """The key of the first 3D view of the layout ("3D0" without one): not
+        always the first 3D widget (a view node of another module, e.g. the
+        view of SlicerVirtualReality, can have a widget out of the layout)."""
+        layoutManager = slicer.app.layoutManager()
+        if layoutManager is not None:
+            for index in range(layoutManager.threeDViewCount):
+                widget = layoutManager.threeDWidget(index)
+                viewNode = widget.mrmlViewNode() if widget is not None else None
+                if viewNode is not None and viewNode.IsMappedInLayout():
+                    return f"3D{index}"
+        return "3D0"
+
     def mappedViewKeys(self):
         """The keys of the slice and 3D views of the layout ("Red", "3D0")."""
         layoutManager = slicer.app.layoutManager()
@@ -1857,7 +1870,7 @@ class Workbench:
             # channel; the others are oriented and fitted
             self.showInSliceView(sliceNode, composite, node, orientation)
         if cube:
-            threeD = self.viewNodeID("3D0")
+            threeD = self.viewNodeID(self.threeDKey())
             if threeD is not None:
                 rendered = self.visibility.renderedVolume(threeD)
                 self.visibility.renderInView(volume, threeD,

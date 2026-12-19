@@ -34,6 +34,14 @@ def workbench():
 #
 
 
+def layoutThreeDWidget():
+    """The 3D view of the layout (the tests): with SlicerVirtualReality the
+    layout manager also holds the view of the headset, out of the layout, and
+    threeDWidget(0) can be that one."""
+    layoutManager = slicer.app.layoutManager()
+    return layoutManager.threeDWidget(int(workbench().threeDKey()[2:]))
+
+
 class AstroWorkbench(ScriptedLoadableModule):
     def __init__(self, parent):
         ScriptedLoadableModule.__init__(self, parent)
@@ -283,7 +291,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         toolbars = {bar.objectName: bar.visible for bar in mainWindow.findChildren("QToolBar")}
         layoutManager = slicer.app.layoutManager()
         redWidget = layoutManager.sliceWidget("Red")
-        viewNode = layoutManager.threeDWidget(0).mrmlViewNode()
+        viewNode = layoutThreeDWidget().mrmlViewNode()
         boxVisible = viewNode.GetBoxVisible()
         sliderOrientation = redWidget.sliceOffsetSliderOrientation
         workbench().enter()
@@ -1128,7 +1136,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(inspector.tabs["Mask"].isHidden())
 
         # the eye of a 3D view bar hides the volume rendering, not the mask
-        bar = workbench().views.bars.get("3D0")
+        bar = workbench().views.bars.get(workbench().threeDKey())
         rendering = bar.renderingDisplayNode() if bar is not None else None
         self.assertIsNotNone(rendering)
         rendering.SetVisibility(True)
@@ -1378,7 +1386,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         fov = list(red.GetFieldOfView())
         red.SetFieldOfView(fov[0] / 2, fov[1] / 2, fov[2])
-        camera = layoutManager.threeDWidget(0).threeDView().cameraNode()
+        camera = layoutThreeDWidget().threeDView().cameraNode()
         camera.GetCamera().Azimuth(50)
         camera.Modified()
         self.process()
@@ -1413,7 +1421,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.wait(0.4)
         checkViews(smoothed)
         self.assertTrue(logic.IsProductShownInViews(smoothed))
-        bar = wb.views.bars["3D0"]
+        bar = wb.views.bars[workbench().threeDKey()]
         bar.refresh()
         self.assertIn(smoothed.GetName(), bar.detail.text)
         # the dataset card clicked: the dataset back in all its views, the
@@ -1591,7 +1599,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.wait(0.4)
         rendering = logic.GetVolumeRenderingDisplayNode(smoothed, False)
         self.assertTrue(rendering.GetVisibility())
-        self.assertTrue(rendering.IsDisplayableInView(wb.viewNodeID("3D0")))
+        self.assertTrue(rendering.IsDisplayableInView(wb.viewNodeID(workbench().threeDKey())))
         self.assertEqual(layoutManager.sliceWidget("Red").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
                          smoothed.GetID())
         wb.onDatasetClicked(volume)
@@ -1764,7 +1772,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # the 3D view fitted to the data it shows (the cube), not to the
         # labels of the sky axes
         from AstroWorkbenchLib import Views
-        threeD = layoutManager.threeDWidget(0)
+        threeD = layoutThreeDWidget()
         if wb.visibility.renderedVolume(threeD.mrmlViewNode().GetID()) is volume:
             cubeBounds = [0.0] * 6
             volume.GetRASBounds(cubeBounds)
@@ -1815,7 +1823,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.wait(0.3)
         self.assertTrue(wb.isMaskShown(mask))
         self.assertEqual(list(mask.GetDisplayNode().GetViewNodeIDs()), [redID])
-        secondKey = next(key for key in ("Yellow", "3D0", "Green", "Slice4", "Slice5")
+        secondKey = next(key for key in ("Yellow", workbench().threeDKey(), "Green", "Slice4", "Slice5")
                          if wb.viewNodeID(key) in wb.visibility.allowedViews(mask) and key != "Red")
         wb.dropNode(secondKey, mask.GetID())
         self.wait(0.3)
@@ -1947,7 +1955,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # gradient in the 3D views
         sliceView = slicer.app.layoutManager().sliceWidget("Red").sliceView()
         self.assertEqual(sliceView.backgroundColor.name(), theme.color("view").name())
-        viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+        viewNode = layoutThreeDWidget().mrmlViewNode()
         self.assertAlmostEqual(viewNode.GetBackgroundColor()[2], 0.9098039215686275, places=6)
         self.assertAlmostEqual(viewNode.GetBackgroundColor2()[2], 0.7450980392156863, places=6)
         theme.setMode("dark")
@@ -2059,8 +2067,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(label[-1] in "″′°")
 
         # the cube dropped on the 3D view: rendered there
-        threeD = layoutManager.threeDWidget(0)
-        workbench().dropNode("3D0", volume.GetID())
+        threeD = layoutThreeDWidget()
+        workbench().dropNode(workbench().threeDKey(), volume.GetID())
         rendering = slicer.modules.volumerendering.logic().GetFirstVolumeRenderingDisplayNode(volume)
         self.assertTrue(rendering.GetVisibility())
         self.assertTrue(rendering.IsDisplayableInView(threeD.mrmlViewNode().GetID()))
@@ -2904,7 +2912,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         wb = workbench()
         layoutManager = slicer.app.layoutManager()
         red = layoutManager.sliceWidget("Red").mrmlSliceNode()
-        viewNode = layoutManager.threeDWidget(0).mrmlViewNode()
+        viewNode = layoutThreeDWidget().mrmlViewNode()
         cube = self.cube()
         self.wait(1.0)
         rendered = wb.visibility.renderedVolume(viewNode.GetID())
@@ -3022,10 +3030,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(displayNode.GetVisibility3D())
         self.assertFalse(displayNode.GetSliceProjection())
         # (the views are refreshed by the timer of the Workbench: waited for)
-        self.waitUntil(lambda: {"Red", "3D0"} <= wb.shownViews().get(table.GetID(), set()), 15.0)
+        self.waitUntil(lambda: {"Red", workbench().threeDKey()} <= wb.shownViews().get(table.GetID(), set()), 15.0)
         everywhere = wb.shownViews().get(table.GetID(), set())
         self.assertIn("Red", everywhere)
-        self.assertIn("3D0", everywhere, wb.shownViews())
+        self.assertIn(workbench().threeDKey(), everywhere, wb.shownViews())
         # a click on its row of the card: hidden; again: shown in all the
         # views with the names, Move off (the Sources tab is not opened)
         page = wb.inspector.stack.currentIndex
@@ -3053,9 +3061,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertEqual(wb.shownViews().get(table.GetID()), {"Red"})
         self.assertFalse(displayNode.GetVisibility3D())
-        wb.dropNode("3D0", table.GetID())
+        wb.dropNode(workbench().threeDKey(), table.GetID())
         self.process()
-        self.assertEqual(wb.shownViews().get(table.GetID()), {"Red", "3D0"})
+        self.assertEqual(wb.shownViews().get(table.GetID()), {"Red", workbench().threeDKey()})
         self.assertTrue(displayNode.GetVisibility2D())
         self.assertTrue(displayNode.GetVisibility3D())
         wb.showProduct(table.GetID())
@@ -3258,7 +3266,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
         self.assertTrue(os.path.exists(VRScene.SKY_FILE))
         layoutManager = slicer.app.layoutManager()
-        renderer = layoutManager.threeDWidget(0).threeDView().renderWindow().GetRenderers().GetFirstRenderer()
+        renderer = layoutThreeDWidget().threeDView().renderWindow().GetRenderers().GetFirstRenderer()
         actors = renderer.GetActors().GetNumberOfItems()
         scene = VRScene.VRScene()
         bounds = [-30.0, 10.0, -20.0, 20.0, 0.0, 40.0]
@@ -3270,7 +3278,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertAlmostEqual(scene.radius(), 0.5 * (40 ** 2 * 3) ** 0.5 * 1.05, places=6)
         self.assertTrue(scene.orb.GetVisibility())
         self.assertTrue(scene.orb.GetProperty().GetFrontfaceCulling())
-        layoutManager.threeDWidget(0).threeDView().forceRender()
+        layoutThreeDWidget().threeDView().forceRender()
         # no data: no orb; the sky can be hidden
         scene.setBounds(None)
         self.assertFalse(scene.orb.GetVisibility())
@@ -3297,7 +3305,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         from AstroWorkbenchLib import VRControls, VRSession, VRSetup
 
         session = VRSession.VRSession()
-        viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+        viewNode = layoutThreeDWidget().mrmlViewNode()
         session.viewNode = viewNode
         controls = session.controls
 
@@ -3568,7 +3576,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # tip at the centre of the brush; the bristles in the colour of the
         # segment
         import vtk
-        view = slicer.app.layoutManager().threeDWidget(0).threeDView()
+        view = layoutThreeDWidget().threeDView()
         brush.install(view.renderWindow())
         pose = vtk.vtkMatrix4x4()
         for axis in range(3):
@@ -3729,7 +3737,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         renderer = vtk.vtkRenderer()
         window = Window(renderer)
         session = VRSession.VRSession()
-        session.viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+        session.viewNode = layoutThreeDWidget().mrmlViewNode()
         controls = session.controls
         hands = controls.hands
         try:
@@ -4391,7 +4399,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertIn("Pinch", [key for key, _ in VRHints.hintRows(VRHands.LEFT, "hand", "")[1]])
 
             session = VRSession.VRSession()
-            session.viewNode = slicer.app.layoutManager().threeDWidget(0).mrmlViewNode()
+            session.viewNode = layoutThreeDWidget().mrmlViewNode()
             controls = session.controls
             hints = controls.hints
             renderer = vtk.vtkRenderer()
