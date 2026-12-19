@@ -53,8 +53,16 @@ public:
   /// Values (for scripts and tests)
   static bool saveCompressed();
   static int volumeRenderingQuality();
-  /// "GPU" (default) or "CPU"
+  /// "GPU" or "CPU": the one chosen, else "CPU" where the OpenGL interprets
+  /// the shaders (interpretsShaders), "GPU" otherwise
   static QString volumeRenderingMethod();
+  /// The renderer of the OpenGL (GL_RENDERER, read once); empty without
+  /// OpenGL
+  static QString openGLRenderer();
+  /// Whether an OpenGL renderer runs the shaders on the processor by
+  /// interpreting them ("Apple Software Renderer"): the GPU ray casting of
+  /// a cube takes seconds a frame there
+  static bool interpretsShaders(const QString& renderer);
   static double autoShow3DMaximumMegabytes();
   static double largeDataPercent();
   static QString scenesDirectory();

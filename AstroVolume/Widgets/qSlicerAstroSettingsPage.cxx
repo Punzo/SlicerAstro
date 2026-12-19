@@ -43,6 +43,11 @@
 // MRML includes
 #include <vtkMRMLViewNode.h>
 
+// VTK includes
+#include <vtkOpenGLRenderWindow.h>
+#include <vtkRenderWindow.h>
+#include <vtkNew.h>
+
 // STD includes
 #include <algorithm>
 
@@ -159,9 +164,11 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   QWidget* views = this->addCard(Tr("3D views"), "cube3d");
   d->MethodButton = new qSlicerAstroSegmentedButton(this);
   d->MethodButton->setObjectName("SettingsRendererButton");
-  d->MethodButton->addButton(Tr("GPU"), Tr("Ray casting on the graphics card: fast (default)."));
-  d->MethodButton->addButton(Tr("CPU"), Tr("Ray casting on the processor: slower, for a graphics card with "
-                                          "little memory or a driver that fails."));
+  d->MethodButton->addButton(Tr("GPU"), Tr("Ray casting on the graphics card: fast (default with a "
+                                          "graphics card)."));
+  d->MethodButton->addButton(Tr("CPU"), Tr("Ray casting on the processor: for a graphics card with little "
+                                          "memory or a driver that fails (default without a graphics card, "
+                                          "e.g. a Mac in a virtual machine)."));
   this->addRow(views, Tr("Renderer"), Tr("Where the cubes are rendered in 3D: the renderings of the scene "
                                          "change at once."), d->MethodButton);
   d->QualityButton = new qSlicerAstroSegmentedButton(this);
@@ -350,7 +357,66 @@ int qSlicerAstroSettingsPage::volumeRenderingQuality()
 //-----------------------------------------------------------------------------
 QString qSlicerAstroSettingsPage::volumeRenderingMethod()
 {
-  return QSettings().value(MethodKey, "GPU").toString() == "CPU" ? QString("CPU") : QString("GPU");
+  const QString method = QSettings().value(MethodKey).toString();
+  if (method == "CPU" || method == "GPU")
+    {
+    return method;
+    }
+  // not chosen: the CPU where the OpenGL renders on the processor by
+  // interpreting the shaders (the ray casting of a frame then takes
+  // seconds), the GPU otherwise. Only Apple's OpenGL does (and on Linux an
+  // OpenGL window without a display would end the application).
+#ifdef Q_OS_MACOS
+  return interpretsShaders(openGLRenderer()) ? QString("CPU") : QString("GPU");
+#else
+  return QString("GPU");
+#endif
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroSettingsPage::openGLRenderer()
+{
+  // read once (a window of one pixel, not shown; on Linux it needs a
+  // display)
+  static bool read = false;
+  static QString renderer;
+  if (read)
+    {
+    return renderer;
+    }
+  read = true;
+  vtkNew<vtkRenderWindow> window;
+  window->SetOffScreenRendering(1);
+  window->SetSize(1, 1);
+  window->Initialize();
+  vtkOpenGLRenderWindow* openGLWindow = vtkOpenGLRenderWindow::SafeDownCast(window);
+  if (!openGLWindow || !window->GetInitialized())
+    {
+    return renderer;
+    }
+  // "OpenGL renderer string:  <name>"
+  const QString capabilities = QString::fromUtf8(openGLWindow->ReportCapabilities());
+  const QString prefix = "OpenGL renderer string:";
+  for (const QString& line : capabilities.split('\n'))
+    {
+    if (line.startsWith(prefix))
+      {
+      renderer = line.mid(prefix.size()).trimmed();
+      break;
+      }
+    }
+  window->Finalize();
+  return renderer;
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::interpretsShaders(const QString& renderer)
+{
+  // Apple's OpenGL without a GPU (a Mac in a virtual machine, as the macOS
+  // runners of GitHub): the fragment shaders are interpreted
+  // (libGLProgrammability). Mesa's llvmpipe compiles them: the GPU ray
+  // casting stays fast enough there.
+  return renderer.contains("Apple Software Renderer");
 }
 
 //-----------------------------------------------------------------------------

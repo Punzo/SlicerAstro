@@ -2268,7 +2268,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(home.visible)
         self.assertFalse(workbench().drawer.visible)
         self.assertEqual(settings.size, mainWindow.centralWidget().size)
-        method = qt.QSettings().value("SlicerAstro/VolumeRenderingMethod", "GPU")
+        # the renderer in use: the one chosen, else the GPU (the CPU with an
+        # OpenGL that interprets the shaders, as on the macOS runners)
+        method = slicer.modules.astrovolume.logic().GetVolumeRenderingMethod()
         self.assertEqual(slicer.util.findChild(settings, "SettingsRendererButton").currentIndex,
                          1 if method == "CPU" else 0)
         slicer.util.findChild(settings, "AstroPageBack").click()

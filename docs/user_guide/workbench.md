@@ -420,8 +420,9 @@ of the views. Changes apply at once and are kept for the next sessions.
 - **Appearance**: the theme (dark, light, or as the operating system).
 - **Files**: save new data as `.fits.gz`, offer a part of large files, the
   scenes folder.
-- **3D views**: the renderer (ray casting on the graphics card by default),
-  the quality (Adaptive, Normal, Maximum), and the size of the largest cube
+- **3D views**: the renderer (ray casting on the graphics card by default;
+  on the processor on a Mac without a graphics card, e.g. a virtual
+  machine, where OpenGL interprets the shaders), the quality (Adaptive, Normal, Maximum), and the size of the largest cube
   shown in 3D automatically.
 - **Sky search**: the folder of the downloaded data, the number of archives
   asked in parallel, the largest download.

@@ -142,9 +142,10 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
                              view.GetID())
 
     def test_RenderingMethod(self):
-        """The renderer of the volume renderings (settings: GPU, the default,
-        or CPU): the renderings of the scene are made again with it, the new
-        ones use it."""
+        """The renderer of the volume renderings (settings: GPU or CPU; not
+        chosen: the GPU, the CPU with an OpenGL that interprets the shaders):
+        the renderings of the scene are made again with it, the new ones use
+        it."""
         self.delayDisplay("Renderer of the volume renderings")
         logic = slicer.modules.astrovolume.logic()
         previous = logic.GetVolumeRenderingMethod()
