@@ -38,7 +38,7 @@ public:
   typedef qSlicerFileReader Superclass;
   qSlicerAstroVolumeReader(QObject* parent = 0);
   qSlicerAstroVolumeReader(vtkSlicerVolumesLogic* logic, QObject* parent = 0);
-  virtual ~qSlicerAstroVolumeReader();
+  ~qSlicerAstroVolumeReader() override;
 
   /// Get Volumes logic
   vtkSlicerVolumesLogic* logic()const;
@@ -47,16 +47,16 @@ public:
   void setLogic(vtkSlicerVolumesLogic* logic);
 
   /// Return the description
-  virtual QString description()const;
+  QString description() const override;
 
   /// Return the type of file readed by the class
-  virtual IOFileType fileType()const;
+  IOFileType fileType() const override;
 
   /// Return the the accepted file extensions
-  virtual QStringList extensions()const;
+  QStringList extensions() const override;
 
   /// Define and return the I/O options widget
-  virtual qSlicerIOOptions* options()const;
+  qSlicerIOOptions* options() const override;
 
   /// Pictures (PNG, JPEG, ...) are read too, but below the image reader of
   /// Slicer: SlicerAstro chooses this reader for them (open page, VO)
@@ -65,7 +65,7 @@ public:
   /// Pictures (PNG, JPEG, GIF, TIFF, BMP) are loaded as AstroVolumes: a 2D
   /// FITS image (float, the luminance of the colours; transparent: blank)
   /// written in the temporary folder, then read as the FITS files
-  virtual bool load(const IOProperties& properties);
+  bool load(const IOProperties& properties) override;
 
   /// A picture file name (by its extension)
   static bool isPicture(const QString& fileName);

@@ -47,30 +47,30 @@ public:
 
   typedef qSlicerLoadableModule Superclass;
   qSlicerAstroVolumeModule(QObject *parent=0);
-  virtual ~qSlicerAstroVolumeModule();
+  ~qSlicerAstroVolumeModule() override;
 
   qSlicerGetTitleMacro(QTMODULE_TITLE);
 
   /// Help to use the module
-  virtual QString helpText()const;
+  QString helpText() const override;
 
   /// Return acknowledgments
-  virtual QString acknowledgementText()const;
+  QString acknowledgementText() const override;
 
   /// Return the authors of the module
-  virtual QStringList contributors()const;
+  QStringList contributors() const override;
 
   /// Return module dependencies
-  virtual QStringList dependencies()const;
+  QStringList dependencies() const override;
 
   /// Return a custom icon for the module
-  virtual QIcon icon()const;
+  QIcon icon() const override;
 
   /// Return the categories for the module
-  virtual QStringList categories()const;
+  QStringList categories() const override;
 
   /// Define associated node types
-  virtual QStringList associatedNodeTypes()const;
+  QStringList associatedNodeTypes() const override;
 
   /// Compression of the mouse moves of the VTK views (by default on Wayland,
   /// where Qt does not compress them; hover moves are always dropped, see
@@ -93,13 +93,13 @@ public:
 
 protected:
   /// Initialize the module. Register the AstroVolume reader/writer
-  virtual void setup();
+  void setup() override;
 
   /// Create and return the widget representation associated to this module
-  virtual qSlicerAbstractModuleRepresentation* createWidgetRepresentation();
+  qSlicerAbstractModuleRepresentation* createWidgetRepresentation() override;
 
   /// Create and return the logic associated to this module
-  virtual vtkMRMLAbstractLogic* createLogic();
+  vtkMRMLAbstractLogic* createLogic() override;
 
   QScopedPointer<qSlicerAstroVolumeModulePrivate> d_ptr;
 
