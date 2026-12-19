@@ -85,14 +85,33 @@ cmake -S Slicer -B Slicer-build \
 notice() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice title=$1::$2" || echo "== $1: $2"; }
 start=$SECONDS
 
-if [ -n "${SLICER_TIME_LIMIT:-}" ]; then
-  timeout --signal=TERM "${SLICER_TIME_LIMIT}m" cmake --build Slicer-build -j "$JOBS" || {
-    status=$?
-    [ $status -eq 124 ] && echo "== 3D Slicer build stopped at the time limit (${SLICER_TIME_LIMIT} min): run again"
-    exit $status
-  }
-else
-  cmake --build Slicer-build -j "$JOBS"
+# A build stopped by the network (GitHub not answering a git clone of the
+# superbuild for a few minutes: run 50409697824) is built again (up to 3
+# attempts, 2 min apart): it goes on where it stopped, within the time limit.
+network_error='unable to access|Failed to clone|Could not resolve host|Failed to connect to|Connection timed out|Connection reset|early EOF|RPC failed|returned error: 5[0-9][0-9]|error: downloading'
+for attempt in 1 2 3; do
+  status=0
+  if [ -n "${SLICER_TIME_LIMIT:-}" ]; then
+    left=$(( SLICER_TIME_LIMIT * 60 - (SECONDS - start) ))
+    if [ "$left" -le 0 ]; then
+      status=124
+      break
+    fi
+    timeout --signal=TERM "${left}s" cmake --build Slicer-build -j "$JOBS" 2>&1 | tee build-attempt.log || status=$?
+  else
+    cmake --build Slicer-build -j "$JOBS" 2>&1 | tee build-attempt.log || status=$?
+  fi
+  if [ "$status" -eq 0 ] || [ "$status" -eq 124 ] || [ "$attempt" -eq 3 ] \
+     || ! tail -n 3000 build-attempt.log | grep -qE "$network_error"; then
+    break
+  fi
+  echo "::warning title=Build::network error, attempt $attempt: built again in 2 min ($(tail -n 3000 build-attempt.log | grep -m1 -E "$network_error" | cut -c1-200))"
+  sleep 120
+done
+rm -f build-attempt.log
+if [ "$status" -ne 0 ]; then
+  [ "$status" -eq 124 ] && echo "== 3D Slicer build stopped at the time limit (${SLICER_TIME_LIMIT} min): run again"
+  exit "$status"
 fi
 notice "3D Slicer" "built in $(( (SECONDS - start) / 60 )) min"
 
