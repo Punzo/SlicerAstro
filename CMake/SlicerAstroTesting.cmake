@@ -3,6 +3,21 @@
 # the result of each method in the log of the test.
 set(SLICERASTRO_UNITTEST_RUNNER_DIR ${CMAKE_CURRENT_LIST_DIR})
 
+#-----------------------------------------------------------------------------
+# The arguments of Slicer for the Python tests: without the CLI modules, as the
+# generic tests of the modules of Slicer (SlicerMacroBuildScriptedModule). No
+# SlicerAstro module is a CLI or uses one: the tests do not depend on them (the
+# start of Slicer runs each CLI for its XML description, a CLI that fails it
+# fails the test), then the module paths of the extension.
+function(_slicerastro_python_test_slicer_args var)
+  set(_args ${${var}})
+  if(NOT "--disable-cli-modules" IN_LIST _args)
+    list(APPEND _args --disable-cli-modules)
+  endif()
+  _slicer_python_test_append_module_paths(_args)
+  set(${var} ${_args} PARENT_SCOPE)
+endfunction()
+
 function(_slicerastro_unittest_code module_dir testname var)
   set(${var} "import sys\; sys.path.insert(0, '${SLICERASTRO_UNITTEST_RUNNER_DIR}')\; import SlicerAstroUnitTest\; SlicerAstroUnitTest.run(['${CMAKE_CURRENT_BINARY_DIR}', '${module_dir}'], '${testname}')" PARENT_SCOPE)
 endfunction()
@@ -22,7 +37,7 @@ function(slicerastro_add_python_unittest)
   if("${_script_dir}" STREQUAL "")
     set(_script_dir ${CMAKE_CURRENT_SOURCE_DIR})
   endif()
-  _slicer_python_test_append_module_paths(MY_SLICER_ARGS)
+  _slicerastro_python_test_slicer_args(MY_SLICER_ARGS)
   _slicerastro_unittest_code(${_script_dir} ${_module} _code)
   ExternalData_add_test(${Slicer_ExternalData_DATA_MANAGEMENT_TARGET}
     NAME py_${_module}
@@ -57,7 +72,7 @@ function(slicerastro_add_python_unittest_methods)
     endforeach()
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${MY_SCRIPT})
-  _slicer_python_test_append_module_paths(MY_SLICER_ARGS)
+  _slicerastro_python_test_slicer_args(MY_SLICER_ARGS)
   foreach(_method IN LISTS MY_METHODS)
     _slicerastro_unittest_code(${CMAKE_CURRENT_SOURCE_DIR} ${_module}.${MY_CLASS}.${_method} _code)
     ExternalData_add_test(${Slicer_ExternalData_DATA_MANAGEMENT_TARGET}
