@@ -477,8 +477,20 @@ class Client:
                                 "or connect from SlicerAstro: it starts a hub)", "no-hub")
             # the hub of SlicerAstro: standard profile only (the web profile
             # asks the user on the terminal), on the loopback interface
-            self.hub = samp.SAMPHubServer(web_profile=False, label="SlicerAstro", addr="127.0.0.1")
-            self.hub.start(wait=False)
+            # The lock file of SAMP_HUB (std-lockurl:file:...) given as a path,
+            # without SAMP_HUB while the hub starts: pyvo takes the path of
+            # its URL as it is, /C:/... on Windows, which cannot be opened (the
+            # clients find the hub from the URL, which they read correctly)
+            lockUrl = os.environ.get("SAMP_HUB", "")
+            lockPath = localPath(lockUrl[len("std-lockurl:"):]) if lockUrl.startswith("std-lockurl:") else None
+            self.hub = samp.SAMPHubServer(web_profile=False, label="SlicerAstro", addr="127.0.0.1", lockfile=lockPath)
+            if lockPath:
+                del os.environ["SAMP_HUB"]
+            try:
+                self.hub.start(wait=False)
+            finally:
+                if lockPath:
+                    os.environ["SAMP_HUB"] = lockUrl
             self.client.connect()
         for mtype in RECEIVED:
             self.client.bind_receive_message(mtype, self.received)
