@@ -23,6 +23,7 @@
 #include "vtkAstroOpenGLImageBox.h"
 #include "vtkAstroOpenGLImageGaussian.h"
 #include "vtkAstroOpenGLImageGradient.h"
+#include "vtkAstroOpenGLImageAlgorithmHelper.h"
 
 // VTK includes
 #include <vtkDoubleArray.h>
@@ -347,6 +348,17 @@ bool RunGPUTests(const std::string& renderer, const std::string& version, std::s
     reason = "OpenGL " + version + ", the GPU filters need 3.2 (SLICERASTRO_TEST_GPU=1 runs the comparisons anyway)";
     return false;
     }
+  // the renderer of the offscreen context of the filters too (EGL on Linux)
+  const std::string filters = vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(nullptr);
+  for (const std::string& name : {renderer, filters})
+    {
+    if (!vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(name))
+      {
+      reason = name + ": not used by the GPU filters (the smoothing runs on the CPU there, "
+               "SLICERASTRO_TEST_GPU=1 runs the comparisons anyway)";
+      return false;
+      }
+    }
   return true;
 }
 } // namespace
@@ -362,6 +374,23 @@ int main(int, char*[])
   const std::string version = Capability(capabilities, "OpenGL version string:");
   std::cout << "OpenGL renderer: " << (renderer.empty() ? "(unknown)" : renderer)
             << ", version: " << (version.empty() ? "(unknown)" : version) << std::endl;
+  std::cout << "OpenGL renderer of the filters (offscreen): "
+            << vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(nullptr) << std::endl;
+  // the renderers of the GPU filters: all but the Apple Software Renderer
+  if (vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported("Apple Software Renderer") ||
+      !vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported("Apple M2") ||
+      !vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported("llvmpipe (LLVM 19.1.7, 256 bits)") ||
+      !vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(""))
+    {
+    std::cerr << "FAILED  vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported" << std::endl;
+    return EXIT_FAILURE;
+    }
+  if (!renderer.empty() && vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(renderWindow) != renderer)
+    {
+    std::cerr << "FAILED  vtkAstroOpenGLImageAlgorithmHelper::GetRendererName of the render window: "
+              << vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(renderWindow) << std::endl;
+    return EXIT_FAILURE;
+    }
   std::string reason;
   if (!RunGPUTests(renderer, version, reason))
     {

@@ -35,6 +35,7 @@
 #include "vtkPixelTransfer.h"
 #include "vtkPointData.h"
 #include "vtkShaderProgram.h"
+#include "vtkSmartPointer.h"
 #include "vtkTextureObject.h"
 #include "vtkOpenGLState.h"
 #include "vtk_glad.h"
@@ -258,6 +259,46 @@ void FinishRendering()
 } // end of anonymous namespace
 
 vtkStandardNewMacro(vtkAstroOpenGLImageAlgorithmHelper);
+
+//----------------------------------------------------------------------------
+std::string vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(vtkRenderWindow* renderWindow)
+{
+  static bool offscreenRead = false;
+  static std::string offscreenRenderer;
+  if (!renderWindow && offscreenRead)
+    {
+    return offscreenRenderer;
+    }
+  vtkSmartPointer<vtkRenderWindow> window = renderWindow;
+  if (!window)
+    {
+    window.TakeReference(NewFilterRenderWindow());
+    }
+  window->Initialize();
+  std::string renderer;
+  if (vtkOpenGLRenderWindow::SafeDownCast(window) && window->GetInitialized())
+    {
+    window->MakeCurrent();
+    const ReleaseContextOnExit releaseContext(window);
+    const GLubyte* name = glGetString(GL_RENDERER);
+    if (name)
+      {
+      renderer = reinterpret_cast<const char*>(name);
+      }
+    }
+  if (!renderWindow)
+    {
+    offscreenRead = true;
+    offscreenRenderer = renderer;
+    }
+  return renderer;
+}
+
+//----------------------------------------------------------------------------
+bool vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(const std::string& renderer)
+{
+  return renderer.find("Apple Software Renderer") == std::string::npos;
+}
 
 //----------------------------------------------------------------------------
 void vtkAstroOpenGLImageAlgorithmHelper::ConfigureBorder(vtkTextureObject* texture)

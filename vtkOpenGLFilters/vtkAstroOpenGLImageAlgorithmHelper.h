@@ -29,9 +29,11 @@
 #include "vtkOpenGLImageAlgorithmHelper.h"
 #include "vtkOpenGLFiltersWin32Header.h"
 
+class vtkRenderWindow;
 class vtkTextureObject;
 
 #include <algorithm>
+#include <string>
 
 /// Restores N values on scope exit (the GPU filters derive shader
 /// parameters in place: this keeps the filter parameters unchanged).
@@ -103,6 +105,19 @@ public:
   /// keeps its value) in place of the line "//ASTRO::Blanks::Dec".
   vtkSetMacro(KeepBlanks, bool);
   vtkGetMacro(KeepBlanks, bool);
+
+  /// The OpenGL renderer (GL_RENDERER) of the filters run with renderWindow,
+  /// or with the offscreen window they create for themselves (null, read
+  /// once): e.g. "Apple M2", "llvmpipe (LLVM 19.1.7, 256 bits)"; "" without
+  /// OpenGL.
+  static std::string GetRendererName(vtkRenderWindow* renderWindow);
+
+  /// Whether the GPU filters give correct results with this renderer: not
+  /// with the "Apple Software Renderer" (macOS without a GPU, e.g. a virtual
+  /// machine), which left parts of the slices it renders unwritten, at random
+  /// and with glFinish (CI, macOS 15 arm64). The callers smooth on the CPU
+  /// there. An unknown renderer ("") is tried.
+  static bool IsRendererSupported(const std::string& renderer);
 
  protected:
   bool ZeroBorder{true};
