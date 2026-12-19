@@ -984,6 +984,11 @@ class Workbench:
         self.refreshTimer.setSingleShot(True)
         self.refreshTimer.setInterval(200)
         self.refreshTimer.connect("timeout()", self.refresh)
+        # the views fitted again once they have their size (fitViewsLater)
+        self.fitLaterTimer = qt.QTimer()
+        self.fitLaterTimer.setSingleShot(True)
+        self.fitLaterTimer.setInterval(250)
+        self.fitLaterTimer.connect("timeout()", self.onFitLater)
         self.shownObservers = {}
         self.shownTimer = qt.QTimer()
         self.shownTimer.setSingleShot(True)
@@ -1301,10 +1306,18 @@ class Workbench:
         """The views fitted to the data once they have their size (the first
         data opened: the views replace the Home page, their sizes change
         after the fit of arrangeViews)."""
-        def fit():
-            if self.active and not self.page:
-                self.fitAllViews()
-        qt.QTimer.singleShot(250, fit)
+        self.fitLaterTimer.start()
+
+    def onFitLater(self):
+        if self.active and not self.page:
+            self.fitAllViews()
+
+    def isSettled(self):
+        """True when no refresh, fit or refit of the views is waiting: the
+        views show their final state (for scripts and tests, whatever the
+        speed of the computer)."""
+        return not (self.refreshTimer.isActive() or self.fitLaterTimer.isActive() or
+                    self.fittedViews.timer.isActive() or self.fittedViews.pending)
 
     # ------------------------------------------------------------------
     def viewNodeID(self, key):
@@ -2540,6 +2553,7 @@ class Workbench:
             return
         self.active = False
         self.refreshTimer.stop()
+        self.fitLaterTimer.stop()
         self.colorFunctionDrag.remove()
         self.fittedViews.clear()
         if getattr(self, "tool", None) == "colorFunction":

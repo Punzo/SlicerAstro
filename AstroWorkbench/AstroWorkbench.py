@@ -2928,8 +2928,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             red.SetSliceOffset(offset)
             self.assertAlmostEqual(red.GetFieldOfView()[1], fieldOfView, places=3, msg=message)
 
+        def settled(cube):
+            # arranged, rendered and fitted (the time it takes: the
+            # computer, an instrumented build)
+            rendered = wb.visibility.renderedVolume(viewNode.GetID())
+            return wb.isSettled() and rendered is not None and rendered.GetID() == cube.GetID()
+
         cube = self.cube()
-        self.wait(1.0)
+        self.waitUntil(lambda: settled(cube), 30.0)
         rendered = wb.visibility.renderedVolume(viewNode.GetID())
         self.assertIsNotNone(rendered)
         self.assertEqual(rendered.GetID(), cube.GetID())
@@ -2940,7 +2946,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         zoomed = list(red.GetFieldOfView())
         red.SetFieldOfView(zoomed[0] / 3, zoomed[1] / 3, zoomed[2])
         cube = self.cube()
-        self.wait(1.0)
+        self.waitUntil(lambda: settled(cube), 30.0)
         rendered = wb.visibility.renderedVolume(viewNode.GetID())
         self.assertIsNotNone(rendered)
         self.assertEqual(rendered.GetID(), cube.GetID())
@@ -2954,6 +2960,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         dimensions = red.GetDimensions()[0]
         mainWindow.resizeDocks([inspector], [width + 120], qt.Qt.Horizontal)
         self.wait(0.5)
+        self.waitUntil(wb.isSettled, 30.0)
         self.assertNotEqual(red.GetDimensions()[0], dimensions, "the view resized")
         assertFitted("resized")
         # zoomed: the zoom kept on a resize (the height of the field of view)
@@ -2961,6 +2968,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         red.SetFieldOfView(fieldOfView[0] / 2, fieldOfView[1] / 2, fieldOfView[2])
         mainWindow.resizeDocks([inspector], [width], qt.Qt.Horizontal)
         self.wait(0.5)
+        self.waitUntil(wb.isSettled, 30.0)
         self.assertAlmostEqual(red.GetFieldOfView()[1], fieldOfView[1] / 2, places=3)
         # fitted from its view bar: followed again
         wb.views.bars["Red"].fit()
