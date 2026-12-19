@@ -664,17 +664,12 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         # surface smoothing of the views: not an edit of the color function
         # (on by default in the 3D views)
         smoothing = slicer.util.findChild(section, "RenderingSurfaceSmoothing")
-        # (the default reaches the views through the events of the settings
-        # panel: later on a busy machine)
-        import time
-        end = time.time() + 5.0
         # (the default of the 3D views: the view of a virtual reality headset
-        # gets the settings of a 3D view when its session starts, VRSession)
+        # gets the settings of a 3D view when its session starts, VRSession;
+        # the settings panel of Volume rendering applies the default when the
+        # startup is completed, before the code of the test runs)
         threeDViews = [view for view in viewNodes if not view.IsA("vtkMRMLVirtualRealityViewNode")]
         self.assertGreater(len(threeDViews), 0)
-        while not all(view.GetVolumeRenderingSurfaceSmoothing() for view in threeDViews) and time.time() < end:
-            slicer.app.processEvents()
-            time.sleep(0.05)
         default = slicer.mrmlScene.GetDefaultNodeByClass("vtkMRMLViewNode")
         self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in threeDViews),
                         ([(view.GetID(), view.GetVolumeRenderingSurfaceSmoothing()) for view in viewNodes],

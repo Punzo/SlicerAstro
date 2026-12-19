@@ -46,9 +46,6 @@
 #include <vtkMRMLScene.h>
 #include <vtkSmartPointer.h>
 
-// STD includes
-#include <vector>
-
 //CTK includes
 #include <ctkCollapsibleButton.h>
 #include <ctkSettingsDialog.h>
@@ -501,33 +498,6 @@ void qSlicerAstroVolumeModule::setup()
         userSettings->setValue(smoothingApplied, true);
         break;
         }
-      }
-    }
-  // the setting in the scene at once: the default view node (the views of a
-  // new or closed scene) and the views. The panel applies it only once the
-  // startup is completed, which can be after the first module (or test) of the
-  // session read the views.
-  vtkMRMLScene* startupScene = d->app->mrmlScene();
-  if (startupScene && userSettings && userSettings->value("VolumeRendering/DefaultSurfaceSmoothing", false).toBool())
-    {
-    vtkMRMLViewNode* defaultViewNode =
-      vtkMRMLViewNode::SafeDownCast(startupScene->GetDefaultNodeByClass("vtkMRMLViewNode"));
-    if (!defaultViewNode)
-      {
-      vtkSmartPointer<vtkMRMLNode> node =
-        vtkSmartPointer<vtkMRMLNode>::Take(startupScene->CreateNodeByClass("vtkMRMLViewNode"));
-      startupScene->AddDefaultNode(node);
-      defaultViewNode = vtkMRMLViewNode::SafeDownCast(node);
-      }
-    if (defaultViewNode)
-      {
-      defaultViewNode->SetVolumeRenderingSurfaceSmoothing(true);
-      }
-    std::vector<vtkMRMLNode*> viewNodes;
-    startupScene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
-    for (vtkMRMLNode* node : viewNodes)
-      {
-      vtkMRMLViewNode::SafeDownCast(node)->SetVolumeRenderingSurfaceSmoothing(true);
       }
     }
 
