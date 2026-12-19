@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Summary (Markdown) of the AddressSanitizer reports of a test run.
+"""Summary (Markdown) of the sanitizer reports of a test run.
 
-usage: asan_summary.py [--source <source dir>] <report files...>
+usage: asan_summary.py [--source <source dir>] [--ctest-log <LastTest.log>]
+                       <ASan report files...>
+
+AddressSanitizer: the report files (log_path). UndefinedBehaviorSanitizer:
+the output of the tests kept by CTest (LastTest.log): the UBSan of GCC loaded
+with ASan writes to stderr only.
 
 The tests run with halt_on_error=0: a process can report several errors,
 and the same error is reported by each test that reaches it. The errors
-are grouped by kind and first frame of the access in the source directory
-(else outside the runtime: an error in an interceptor such as strlen is in
+are grouped by kind and first frame in the source directory (else the first
+one outside the runtime: an error in an interceptor such as strlen is in
 its caller; inlined Qt or STL code is in the code that calls it), with the
-number of reports, the tests (command lines) and the stacks of the first
-report: the access, the allocation and the release, 16 frames each.
+number of reports, the tests and the stacks of the first report (ASan: the
+access, the allocation and the release, 16 frames each).
+
+Exit status: 1 if there is a report.
 """
 
 import re
@@ -18,10 +25,36 @@ import sys
 FRAME = re.compile(r"^\s+#(\d+) ")
 LOCATION = re.compile(r"^\s+#\d+ 0x[0-9a-f]+ in ")
 KEEP = re.compile(r"^(READ|WRITE|0x|freed|previously|allocated|SUMMARY|=+\d+=+ERROR)")
+UBSAN_ERROR = re.compile(r"^(\S+:\d+:\d+): runtime error: (.*)$")
+CTEST_TEST = re.compile(r"^\d+/\d+ Test: (\S+)")
+RUNTIME = ("libsanitizer", "/asan/", "/ubsan/", "compiler-rt")
 
 
-def errors(path):
-    """(command, [lines of each error]) of a report file."""
+def stack(lines):
+    """The first stack (frames) of lines."""
+    frames = []
+    for line in lines:
+        if FRAME.match(line):
+            frames.append(line)
+        elif frames:
+            break
+    return frames
+
+
+def place(frames, source):
+    """The frame in the source directory (else the first one outside the
+    runtime), without its address."""
+    for frame in frames:
+        if source and source in frame:
+            return LOCATION.sub("", frame).replace(source, "")
+    for frame in frames:
+        if not any(runtime in frame for runtime in RUNTIME):
+            return LOCATION.sub("", frame)
+    return ""
+
+
+def asanErrors(path):
+    """(command, [lines of each error]) of an ASan report file."""
     command = ""
     blocks = []
     block = None
@@ -43,64 +76,118 @@ def errors(path):
     return command, blocks
 
 
-def accessStack(block):
-    """Frames of the access (the first stack of an error)."""
-    frames = []
-    for line in block[1:]:
-        if FRAME.match(line):
-            frames.append(line)
-        elif frames:
-            break
-    return frames
-
-
-def key(block, source):
-    """Kind of the error and the frame of the access in the source directory
-    (else the first one outside the runtime)."""
+def asanKey(block, source):
     kind = "?"
     match = re.search(r"ERROR: AddressSanitizer: (\S+)", block[0])
     if match:
         kind = match.group(1)
-    frames = accessStack(block)
-    for frame in frames:
-        if source and source in frame:
-            return kind + " in " + LOCATION.sub("", frame).replace(source, "")
-    for frame in frames:
-        if "libsanitizer" not in frame and "/asan/" not in frame and "compiler-rt" not in frame:
-            return kind + " in " + LOCATION.sub("", frame)
+    where = place(stack(block[1:]), source)
+    if where:
+        return kind + " in " + where
     return next((line for line in block if line.startswith("SUMMARY:")), block[0])
+
+
+def ubsanErrors(path):
+    """[(test, [lines of the error])] of the output of the tests (CTest)."""
+    errors = []
+    test = ""
+    block = None
+    try:
+        log = open(path, errors="replace")
+    except OSError:
+        return errors
+    with log:
+        for line in log:
+            line = line.rstrip("\n")
+            match = CTEST_TEST.match(line)
+            if match:
+                test = match.group(1)
+                block = None
+                continue
+            if UBSAN_ERROR.match(line):
+                block = [line]
+                errors.append((test, block))
+                continue
+            if block is not None:
+                frame = FRAME.match(line)
+                if frame and int(frame.group(1)) < 16:
+                    block.append(line)
+                elif not frame and len(block) > 1:
+                    block = None
+    return errors
+
+
+def ubsanKey(block, source):
+    location, message = UBSAN_ERROR.match(block[0]).groups()
+    # the values in the message vary (e.g. "2147483647 + 1"): not in the key
+    message = re.sub(r"0x[0-9a-f]+", "ADDRESS", message)
+    message = re.sub(r"(?<![\w.])-?(\d+(\.\d+)?(e[+-]?\d+)?|nan|inf)(?![\w.])", "N", message)
+    where = place(stack(block[1:]), source)
+    if source:
+        location = location.replace(source, "")
+    # the frame in the source directory when the error is elsewhere (e.g. in
+    # an inline function of a header of VTK)
+    line = location.rsplit(":", 1)[0]
+    return f"{message} at {location}" + (f" (in {where})" if where and line not in where else "")
+
+
+def group(groups, key, origin, block):
+    entry = groups.setdefault(key, {"count": 0, "origins": [], "block": block})
+    entry["count"] += 1
+    if origin and origin not in entry["origins"]:
+        entry["origins"].append(origin)
+
+
+def write(title, label, groups):
+    reports = sum(entry["count"] for entry in groups.values())
+    print(f"## {title}: {reports} report(s), {len(groups)} distinct error(s)")
+    print()
+    for key, entry in sorted(groups.items(), key=lambda item: -item[1]["count"]):
+        print(f"### {key[:300]}")
+        print()
+        print(f"{entry['count']} report(s), {len(entry['origins'])} {label}, e.g.:")
+        print()
+        print("```")
+        for origin in entry["origins"][:5]:
+            print(origin[:300])
+        print("\n".join(entry["block"][:80]))
+        print("```")
+        print()
 
 
 def main(arguments):
     source = ""
-    if len(arguments) > 1 and arguments[0] == "--source":
-        source = arguments[1].rstrip("/") + "/"
+    ctestLog = ""
+    while len(arguments) > 1 and arguments[0] in ("--source", "--ctest-log"):
+        if arguments[0] == "--source":
+            source = arguments[1].rstrip("/") + "/"
+        else:
+            ctestLog = arguments[1]
         arguments = arguments[2:]
-    paths = arguments
-    groups = {}
-    for path in paths:
-        command, blocks = errors(path)
+
+    asan = {}
+    for path in arguments:
+        command, blocks = asanErrors(path)
         for block in blocks:
-            summary = key(block, source)
-            group = groups.setdefault(summary, {"count": 0, "commands": [], "block": block})
-            group["count"] += 1
-            if command and command not in group["commands"]:
-                group["commands"].append(command)
-    reports = sum(group["count"] for group in groups.values())
-    print(f"{reports} AddressSanitizer report(s), {len(groups)} distinct error(s):")
+            group(asan, asanKey(block, source), f"Command: {command}" if command else "", block)
+    ubsan = {}
+    if ctestLog:
+        for test, block in ubsanErrors(ctestLog):
+            group(ubsan, ubsanKey(block, source), f"Test: {test}" if test else "", block)
+
+    if not asan and not ubsan:
+        print("No sanitizer report (AddressSanitizer, UndefinedBehaviorSanitizer).")
+        return 0
+    asanReports = sum(entry["count"] for entry in asan.values())
+    ubsanReports = sum(entry["count"] for entry in ubsan.values())
+    print(f"AddressSanitizer: {asanReports} report(s), {len(asan)} distinct; "
+          f"UndefinedBehaviorSanitizer: {ubsanReports} report(s), {len(ubsan)} distinct.")
     print()
-    for summary, group in sorted(groups.items(), key=lambda item: -item[1]["count"]):
-        print(f"### {summary.replace('SUMMARY: AddressSanitizer: ', '')[:300]}")
-        print()
-        print(f"{group['count']} report(s), {len(group['commands'])} process(es), e.g.:")
-        print()
-        print("```")
-        for command in group["commands"][:5]:
-            print(f"Command: {command[:300]}")
-        print("\n".join(group["block"][:80]))
-        print("```")
-        print()
-    return 0
+    if asan:
+        write("AddressSanitizer", "process(es)", asan)
+    if ubsan:
+        write("UndefinedBehaviorSanitizer", "test(s)", ubsan)
+    return 1
 
 
 if __name__ == "__main__":

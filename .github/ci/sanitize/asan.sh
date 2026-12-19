@@ -1,20 +1,28 @@
 #!/bin/bash
-# AddressSanitizer of SlicerAstro: SlicerAstro built with -fsanitize=address
-# (its own code: not the third-party libraries, not 3D Slicer) against an
-# existing 3D Slicer build, its tests run with the ASan runtime preloaded in
-# 3D Slicer (not instrumented).
+# AddressSanitizer and UndefinedBehaviorSanitizer of SlicerAstro: SlicerAstro
+# built with -fsanitize=address,undefined,float-cast-overflow (its own code:
+# not the third-party libraries, not 3D Slicer) against an existing 3D Slicer
+# build, its tests run with the ASan runtime preloaded in 3D Slicer (not
+# instrumented).
 #
 # The instrumented code of SlicerAstro reports its reads and writes out of
 # bounds and after free; the runtime replaces malloc and free in the whole
 # process, so a double free or an invalid free is reported in any library.
 # Each report: the stack of the access, of the allocation and of the release.
+# UBSan reports the undefined behaviour of the SlicerAstro code: overflows
+# of signed integers, NaN or out-of-range floating-point values converted to
+# integers (e.g. a blanked voxel, a coordinate outside a cube: the result
+# differs between x86 and ARM), shifts, misaligned or null pointers, array
+# indices out of bounds.
 #
 #   asan.sh <SlicerAstro source dir> <3D Slicer superbuild dir> <work dir>
 #
 # (the superbuild dir: the one that holds Slicer-build/SlicerConfig.cmake)
 # Environment: Qt6_DIR or Qt5_DIR (as the 3D Slicer build), JOBS,
 #              CTEST_EXCLUDE (regular expression of tests not run).
-# Reports: <work dir>/asan/asan.<pid> (one file per process that had one),
+# Reports: <work dir>/asan/asan.<pid> (ASan: one file per process that had
+#          one), the output of the tests (UBSan: the UBSan of GCC loaded with
+#          ASan writes to stderr only, kept by CTest in LastTest.log),
 #          <work dir>/asan/summary.md (also in the summary of the run).
 set -euo pipefail
 
@@ -39,7 +47,12 @@ if [ ! -e "$libasan" ]; then
   echo "No ASan runtime for $cxx_path ($libasan)" >&2
   exit 1
 fi
-echo "Compilers: $cc_path, $cxx_path; ASan runtime: $libasan"
+libubsan=$("$cxx_path" -print-file-name=libubsan.so)
+if [ ! -e "$libubsan" ]; then
+  echo "No UBSan runtime for $cxx_path ($libubsan)" >&2
+  exit 1
+fi
+echo "Compilers: $cc_path, $cxx_path; runtimes: $libasan, $libubsan"
 
 # the compiler cache, as the build of the extension (build-extension.sh)
 if command -v ccache > /dev/null; then
@@ -54,7 +67,7 @@ cmake -S "$SOURCE" -B "$WORK/build" \
   -DCMAKE_CXX_COMPILER:FILEPATH="$cxx_path" \
   -DSlicer_DIR:PATH="$SLICER_SUPERBUILD/Slicer-build" \
   "${QT_ARGS[@]}" \
-  -DSLICERASTRO_SANITIZE:STRING=address \
+  -DSLICERASTRO_SANITIZE:STRING=address,undefined,float-cast-overflow \
   -DBUILD_TESTING:BOOL=ON
 cmake --build "$WORK/build" -j "$JOBS"
 INNER="$WORK/build/inner-build"
@@ -63,7 +76,7 @@ echo "== Tests"
 REPORTS="$WORK/asan"
 rm -rf "$REPORTS"
 mkdir -p "$REPORTS"
-# - the runtime first in every process (3D Slicer, its launcher, Python):
+# - the runtimes first in every process (3D Slicer, its launcher, Python):
 #   the executables of 3D Slicer are not instrumented
 # - no leak report (3D Slicer leaves its singletons at exit), no ODR check
 #   (the libraries of the modules share static libraries)
@@ -76,7 +89,9 @@ mkdir -p "$REPORTS"
 # - a test goes on after a report (halt_on_error=0, the code is built with
 #   -fsanitize-recover=address): an error does not stop a test, nor the
 #   tests of a fixture, all the errors are found in one run
-export LD_PRELOAD="$libasan"
+export LD_PRELOAD="$libasan $libubsan"
+# - UBSan: each error once per process and place, with its stack
+export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=0:report_error_type=1"
 export ASAN_OPTIONS="detect_leaks=0:detect_odr_violation=0:alloc_dealloc_mismatch=0:verify_asan_link_order=0:halt_on_error=0:log_path=$REPORTS/asan:print_cmdline=1:malloc_context_size=30"
 # the names of functions and lines in the stacks: llvm-symbolizer (of the
 # runner: llvm-symbolizer-<version>), else the internal one of the runtime
@@ -105,12 +120,9 @@ cat ctest.log
 
 echo "== Reports"
 summary="$REPORTS/summary.md"
+# grouped by error (the same error is reported by each test reaching it)
+shopt -s nullglob
 reports=("$REPORTS"/asan.*)
-if [ ! -e "${reports[0]}" ]; then
-  echo "No AddressSanitizer report." | tee "$summary"
-else
-  # grouped by error (the same error is reported by each test reaching it)
-  python3 "$HERE/asan_summary.py" --source "$SOURCE" "${reports[@]}" | tee "$summary"
-  status=1
-fi
+python3 "$HERE/asan_summary.py" --source "$SOURCE" --ctest-log "$INNER/Testing/Temporary/LastTest.log" \
+  "${reports[@]}" | tee "$summary" || status=1
 exit $status

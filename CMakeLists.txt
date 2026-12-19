@@ -79,6 +79,12 @@ if(SLICERASTRO_SANITIZE)
     # a report does not stop the process (with ASAN_OPTIONS=halt_on_error=0)
     add_compile_options(-fsanitize-recover=address)
   endif()
+  if(SLICERASTRO_SANITIZE MATCHES "undefined")
+    # no check of the dynamic types: the classes of 3D Slicer, VTK and Qt
+    # (not instrumented) have no type information for it
+    add_compile_options(-fno-sanitize=vptr)
+    add_link_options(-fno-sanitize=vptr)
+  endif()
 endif()
 
 #-----------------------------------------------------------------------------

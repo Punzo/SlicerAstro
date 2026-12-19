@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       sanitize:
-        description: "Also run the tests with AddressSanitizer (linux job)"
+        description: "Also run the tests with AddressSanitizer and UndefinedBehaviorSanitizer (linux job)"
         type: boolean
         default: false
   push:
@@ -105,10 +105,12 @@ jobs:
           if-no-files-found: ignore
 
       # weekly (and on demand): SlicerAstro built again with AddressSanitizer
-      # against the same 3D Slicer, tests run with the ASan runtime preloaded:
-      # the out-of-bounds and use-after-free accesses of the SlicerAstro code,
-      # the double and invalid frees of the whole process, with their stacks
-      - name: AddressSanitizer
+      # and UndefinedBehaviorSanitizer against the same 3D Slicer, tests run
+      # with the ASan runtime preloaded: the out-of-bounds and use-after-free
+      # accesses and the undefined behaviour (integer overflows, NaN converted
+      # to integers, ...) of the SlicerAstro code, the double and invalid frees
+      # of the whole process, with their stacks
+      - name: Sanitizers (address, undefined)
         id: asan
         if: success() && (github.event_name == 'schedule' || inputs.sanitize)
         run: |
@@ -119,10 +121,10 @@ jobs:
           status=0
           .github/ci/sanitize/asan.sh "$GITHUB_WORKSPACE" "$WORK/build/Slicer-build" "$WORK/asan-work" 2>&1 | tee "$WORK/asan.log" || status=$?
           cat "$WORK/asan-work/asan/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
-          echo "::notice title=AddressSanitizer::$(head -1 "$WORK/asan-work/asan/summary.md" 2>/dev/null) $(grep -E 'tests passed' "$WORK/asan-work/build/inner-build/ctest.log" 2>/dev/null | tail -1)"
+          echo "::notice title=Sanitizers::$(head -1 "$WORK/asan-work/asan/summary.md" 2>/dev/null) $(grep -E 'tests passed' "$WORK/asan-work/build/inner-build/ctest.log" 2>/dev/null | tail -1)"
           exit $status
 
-      - name: AddressSanitizer reports
+      - name: Sanitizer reports
         if: always() && steps.asan.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
