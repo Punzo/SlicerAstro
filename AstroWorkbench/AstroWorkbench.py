@@ -2906,29 +2906,63 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
     def test_DeletedAndLoadedAgain(self):
         """A dataset deleted and loaded again (its node can get the ID of the
-        deleted one): arranged in the views again, rendered in 3D, fitted."""
+        deleted one): arranged in the views again, rendered in 3D, fitted.
+        The views stay fitted while they are resized (e.g. laid out after
+        the fit on a slow computer), until they are zoomed."""
         workbench().enter()
         self.process()
         wb = workbench()
         layoutManager = slicer.app.layoutManager()
         red = layoutManager.sliceWidget("Red").mrmlSliceNode()
+        redLogic = layoutManager.sliceWidget("Red").sliceLogic()
         viewNode = layoutThreeDWidget().mrmlViewNode()
+
+        def assertFitted(message):
+            # fitted: a fit now changes nothing (the fitted zoom depends on
+            # the size the view has)
+            fieldOfView = red.GetFieldOfView()[1]
+            offset = red.GetSliceOffset()
+            redLogic.FitSliceToAll()
+            red.SetSliceOffset(offset)
+            self.assertAlmostEqual(red.GetFieldOfView()[1], fieldOfView, places=3, msg=message)
+
         cube = self.cube()
         self.wait(1.0)
         rendered = wb.visibility.renderedVolume(viewNode.GetID())
         self.assertIsNotNone(rendered)
         self.assertEqual(rendered.GetID(), cube.GetID())
-        fitted = list(red.GetFieldOfView())
+        assertFitted("loaded")
         wb.drawer.deleteDataset(cube, ask=False, withProducts=True)
         self.wait(0.5)
         self.assertIsNone(wb.visibility.renderedVolume(viewNode.GetID()))
-        red.SetFieldOfView(fitted[0] / 3, fitted[1] / 3, fitted[2])
+        zoomed = list(red.GetFieldOfView())
+        red.SetFieldOfView(zoomed[0] / 3, zoomed[1] / 3, zoomed[2])
         cube = self.cube()
         self.wait(1.0)
         rendered = wb.visibility.renderedVolume(viewNode.GetID())
         self.assertIsNotNone(rendered)
         self.assertEqual(rendered.GetID(), cube.GetID())
-        self.assertAlmostEqual(red.GetFieldOfView()[1], fitted[1], places=2)
+        self.assertGreater(red.GetFieldOfView()[1], zoomed[1] / 2)
+        assertFitted("loaded again")
+
+        # the views resized (the inspector wider): fitted again
+        mainWindow = slicer.util.mainWindow()
+        inspector = mainWindow.findChild("QDockWidget", "WorkbenchInspector")
+        width = inspector.width
+        dimensions = red.GetDimensions()[0]
+        mainWindow.resizeDocks([inspector], [width + 120], qt.Qt.Horizontal)
+        self.wait(0.5)
+        self.assertNotEqual(red.GetDimensions()[0], dimensions, "the view resized")
+        assertFitted("resized")
+        # zoomed: the zoom kept on a resize (the height of the field of view)
+        fieldOfView = list(red.GetFieldOfView())
+        red.SetFieldOfView(fieldOfView[0] / 2, fieldOfView[1] / 2, fieldOfView[2])
+        mainWindow.resizeDocks([inspector], [width], qt.Qt.Horizontal)
+        self.wait(0.5)
+        self.assertAlmostEqual(red.GetFieldOfView()[1], fieldOfView[1] / 2, places=3)
+        # fitted from its view bar: followed again
+        wb.views.bars["Red"].fit()
+        self.assertTrue(wb.fittedViews.isFollowed(red))
 
     def test_MaskDeletedCatalogueKept(self):
         """The mask of a SoFiA catalogue deleted from the card: the catalogue

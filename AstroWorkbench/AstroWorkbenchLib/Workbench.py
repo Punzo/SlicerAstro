@@ -130,6 +130,103 @@ class ColorFunctionDrag:
             self.abort(interactor)
 
 
+class FittedViews:
+    """The slice views fitted by the Workbench stay fitted to their data
+    while their size changes (the views laid out in place of the Home page,
+    panels shown or hidden, the window resized), until they are zoomed or
+    panned. A fit is made for the size the view has: Slicer keeps the
+    height of the field of view on a resize, so a fit made before the
+    layout settled (a slow computer) would leave the data unfitted."""
+
+    def __init__(self):
+        # slice node ID: (node, observer tag, state at the last fit or
+        # resize: None once zoomed or panned)
+        self.followed = {}
+        self.fitting = False
+        self.pending = set()
+        self.timer = qt.QTimer()
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(0)
+        self.timer.connect("timeout()", self.refit)
+
+    @staticmethod
+    def state(sliceNode):
+        """Size, zoom and centre in the plane of a slice view (a channel
+        change moves the slice along its normal only)."""
+        matrix = sliceNode.GetSliceToRAS()
+        origin = sliceNode.GetXYZOrigin()
+        centre = [sum(matrix.GetElement(i, axis) * matrix.GetElement(i, 3) for i in range(3)) + origin[axis]
+                  for axis in range(2)]
+        fieldOfView = sliceNode.GetFieldOfView()
+        return tuple(sliceNode.GetDimensions()[:2]), (fieldOfView[0], fieldOfView[1]), centre
+
+    def fit(self, sliceLogic, keepOffset=False):
+        """Fits a slice view to its data and keeps it fitted."""
+        sliceNode = sliceLogic.GetSliceNode() if sliceLogic is not None else None
+        if sliceNode is None:
+            return
+        self.fitting = True
+        try:
+            offset = sliceLogic.GetSliceOffset()
+            sliceLogic.FitSliceToAll()
+            if keepOffset:
+                sliceLogic.SetSliceOffset(offset)
+        finally:
+            self.fitting = False
+        followed = self.followed.get(sliceNode.GetID())
+        if followed is None or followed[0] is not sliceNode:
+            if followed is not None:
+                followed[0].RemoveObserver(followed[1])
+            tag = sliceNode.AddObserver(vtk.vtkCommand.ModifiedEvent, self.onModified)
+            followed = (sliceNode, tag)
+        self.followed[sliceNode.GetID()] = (followed[0], followed[1], self.state(sliceNode))
+
+    def isFollowed(self, sliceNode):
+        followed = self.followed.get(sliceNode.GetID()) if sliceNode is not None else None
+        return followed is not None and followed[0] is sliceNode and followed[2] is not None
+
+    def onModified(self, sliceNode, event):
+        if self.fitting:
+            return
+        followed = self.followed.get(sliceNode.GetID())
+        if followed is None or followed[2] is None:
+            return
+        dimensions, fieldOfView, centre = followed[2]
+        now = self.state(sliceNode)
+        if now[0] != dimensions:
+            # resized (its zoom and centre follow): fitted again at the new
+            # size once the layout has settled
+            self.followed[sliceNode.GetID()] = (followed[0], followed[1], now)
+            self.pending.add(sliceNode.GetID())
+            self.timer.start()
+            return
+        tolerance = 1e-6 * max(1.0, abs(fieldOfView[0]), abs(fieldOfView[1]))
+        if any(abs(a - b) > tolerance for a, b in zip(now[1] + tuple(now[2]), fieldOfView + tuple(centre))):
+            # zoomed or panned (by the user, a link or a script): kept
+            self.followed[sliceNode.GetID()] = (followed[0], followed[1], None)
+            self.pending.discard(sliceNode.GetID())
+
+    def refit(self):
+        pending, self.pending = self.pending, set()
+        for nodeID in pending:
+            followed = self.followed.get(nodeID)
+            if followed is None or followed[2] is None:
+                continue
+            sliceLogic = slicer.app.applicationLogic().GetSliceLogic(followed[0])
+            composite = sliceLogic.GetSliceCompositeNode() if sliceLogic is not None else None
+            if composite is None or not composite.GetBackgroundVolumeID():
+                continue
+            # the channel kept
+            self.fit(sliceLogic, keepOffset=True)
+
+    def clear(self):
+        self.timer.stop()
+        self.pending = set()
+        for sliceNode, tag, _ in self.followed.values():
+            sliceNode.RemoveObserver(tag)
+        self.followed = {}
+
+
 class HeaderBar(qt.QFrame):
     """Title, context, tools, layout, theme and the way back to Slicer."""
 
@@ -900,6 +997,7 @@ class Workbench:
         self.visibility = ViewVisibility()
         self.visibility.onUpdated = self.onViewsUpdated
         self.colorFunctionDrag = ColorFunctionDrag(self)
+        self.fittedViews = FittedViews()
         self.activeViewKey = "Red"
         self.home = None
         self.sky = None
@@ -1167,9 +1265,7 @@ class Workbench:
             sliceLogic = widget.sliceLogic()
             if sliceLogic is None or not widget.mrmlSliceCompositeNode().GetBackgroundVolumeID():
                 continue
-            offset = sliceLogic.GetSliceOffset()
-            sliceLogic.FitSliceToAll()
-            sliceLogic.SetSliceOffset(offset)
+            self.fittedViews.fit(sliceLogic, keepOffset=True)
         for index in range(layoutManager.threeDViewCount):
             widget = layoutManager.threeDWidget(index)
             viewNode = widget.mrmlViewNode() if widget is not None else None
@@ -1404,7 +1500,7 @@ class Workbench:
         sliceNode.SetOrientation("XZ" if orientation == "XY" else "XY")
         sliceNode.SetOrientation(orientation)
         if sliceLogic is not None:
-            sliceLogic.FitSliceToAll()
+            self.fittedViews.fit(sliceLogic)
 
     def onConsoleVisibilityChanged(self, visible):
         """The console closed with its own button: the developer button
@@ -1718,7 +1814,7 @@ class Workbench:
         application logic resets the orientations of all the views)."""
         sliceLogic = slicer.app.applicationLogic().GetSliceLogic(sliceNode) if sliceNode is not None else None
         if sliceLogic is not None:
-            sliceLogic.FitSliceToAll()
+            self.fittedViews.fit(sliceLogic)
 
     # ------------------------------------------------------------------
     THREE_VIEWS = 3501
@@ -2445,6 +2541,7 @@ class Workbench:
         self.active = False
         self.refreshTimer.stop()
         self.colorFunctionDrag.remove()
+        self.fittedViews.clear()
         if getattr(self, "tool", None) == "colorFunction":
             # Slicer's own window/level mode is not left on
             slicer.app.applicationLogic().GetInteractionNode().SetCurrentInteractionMode(

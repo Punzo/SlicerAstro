@@ -414,7 +414,7 @@ class SliceViewBar(ViewBar):
     def fit(self):
         sliceLogic = slicer.app.applicationLogic().GetSliceLogic(self.sliceNode)
         if sliceLogic is not None:
-            sliceLogic.FitSliceToAll()
+            self.workbench.fittedViews.fit(sliceLogic)
 
     def toggleMaximized(self):
         oneUp = ONE_UP.get(self.viewName)
