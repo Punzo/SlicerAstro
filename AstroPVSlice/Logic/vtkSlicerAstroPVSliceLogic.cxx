@@ -220,7 +220,8 @@ bool vtkSlicerAstroPVSliceLogic::Calculate0thMomentMap(vtkMRMLAstroPVSliceParame
   MomentMapNode->SetAttribute("SlicerAstro.NAXIS", "2");
   MomentMapNode->GetAstroVolumeDisplayNode()->SetAttribute("SlicerAstro.NAXIS", "2");
   MomentMapNode->GetAstroVolumeDisplayNode()->CopyWCS(inputVolume->GetAstroVolumeDisplayNode());
-  std::string Bunit = MomentMapNode->GetAttribute("SlicerAstro.BUNIT");
+  const char* bunit = MomentMapNode->GetAttribute("SlicerAstro.BUNIT");
+  std::string Bunit = bunit ? bunit : "";
   Bunit += " km/s";
   MomentMapNode->SetAttribute("SlicerAstro.BUNIT", Bunit.c_str());
   std::string Btype = "";

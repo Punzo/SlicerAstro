@@ -1940,7 +1940,8 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetPixelString(double *ijk)
     }
 
   std::string pixel;
-  std::string type = this->GetVolumeNode()->GetAttribute("SlicerAstro.DATAMODEL");
+  const char* dataModel = this->GetVolumeNode()->GetAttribute("SlicerAstro.DATAMODEL");
+  std::string type = dataModel ? dataModel : "";
   size_t found = type.find("MOMENTMAP");
   if (found!=std::string::npos)
     {

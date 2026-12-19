@@ -344,8 +344,8 @@ void vtkMRMLAstroBeamDisplayableManager::vtkInternal::UpdateBeam()
     return;
     }
 
-  if (sliceNode->GetOrientation().compare("XY") ||
-      !strcmp(sliceNode->GetAttribute("SlicerAstro.Beam"), "off"))
+  const char* beam = sliceNode->GetAttribute("SlicerAstro.Beam");
+  if (sliceNode->GetOrientation().compare("XY") || (beam && !strcmp(beam, "off")))
     {
     this->ShowActors(false);
     return;

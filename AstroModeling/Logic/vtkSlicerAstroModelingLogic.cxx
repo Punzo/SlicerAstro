@@ -486,6 +486,16 @@ template <typename T> T StringToNumber(const char* num)
 }
 
 //----------------------------------------------------------------------------
+// an attribute as a string, empty when the node does not have it (an output of
+// AstroReproject has no DUNIT3, DRVAL3, DATAMIN, DATAMAX: a std::string made
+// from the null pointer crashed the application at the start of an operation)
+std::string AttributeString(vtkMRMLNode* node, const char* name)
+{
+  const char* value = node ? node->GetAttribute(name) : nullptr;
+  return value ? value : "";
+}
+
+//----------------------------------------------------------------------------
 int StringToInt(const char* str)
 {
   return StringToNumber<int>(str);
@@ -1423,11 +1433,11 @@ int vtkSlicerAstroModelingLogic::OperateModelInternal(vtkMRMLAstroModelingParame
     this->Internal->head->setCdelt(ii, StringToDouble(inputVolume->GetAttribute(inputString.c_str())));
     inputString = "SlicerAstro.CTYPE";
     inputString += IntToString(ii + 1);
-    inputString = inputVolume->GetAttribute(inputString.c_str());
+    inputString = AttributeString(inputVolume, inputString.c_str());
     this->Internal->head->setCtype(ii, inputString);
     inputString = "SlicerAstro.CUNIT";
     inputString += IntToString(ii + 1);
-    inputString = inputVolume->GetAttribute(inputString.c_str());
+    inputString = AttributeString(inputVolume, inputString.c_str());
     this->Internal->head->setCunit(ii, inputString);
     }
 
@@ -1440,15 +1450,15 @@ int vtkSlicerAstroModelingLogic::OperateModelInternal(vtkMRMLAstroModelingParame
   this->Internal->head->setCrota(StringToDouble(inputVolume->GetAttribute("SlicerAstro.CROTA2")));
   this->Internal->head->setEpoch(StringToFloat(inputVolume->GetAttribute("SlicerAstro.EPOCH")));
   this->Internal->head->setFreq0(StringToDouble(inputVolume->GetAttribute("SlicerAstro.RESTFREQ")));
-  inputString = inputVolume->GetAttribute("SlicerAstro.BUNIT");
+  inputString = AttributeString(inputVolume, "SlicerAstro.BUNIT");
   this->Internal->head->setBunit(inputString);
-  inputString = inputVolume->GetAttribute("SlicerAstro.BTYPE");
+  inputString = AttributeString(inputVolume, "SlicerAstro.BTYPE");
   this->Internal->head->setBtype(inputString);
-  inputString = inputVolume->GetAttribute("SlicerAstro.OBJECT");
+  inputString = AttributeString(inputVolume, "SlicerAstro.OBJECT");
   this->Internal->head->setName(inputString);
-  inputString = inputVolume->GetAttribute("SlicerAstro.TELESCOP");
+  inputString = AttributeString(inputVolume, "SlicerAstro.TELESCOP");
   this->Internal->head->setTelesc(inputString);
-  inputString = inputVolume->GetAttribute("SlicerAstro.DUNIT3");
+  inputString = AttributeString(inputVolume, "SlicerAstro.DUNIT3");
   this->Internal->head->setDunit3(inputString);
   this->Internal->head->setDrval3(StringToDouble(inputVolume->GetAttribute("SlicerAstro.DRVAL3")));
   this->Internal->head->setDataMin(StringToDouble(inputVolume->GetAttribute("SlicerAstro.DATAMIN")));
@@ -2708,11 +2718,11 @@ int vtkSlicerAstroModelingLogic::UpdateModelFromTableInternal(vtkMRMLAstroModeli
       this->Internal->head->setCdelt(ii, StringToDouble(inputVolume->GetAttribute(inputString.c_str())));
       inputString = "SlicerAstro.CTYPE";
       inputString += IntToString(ii + 1);
-      inputString = inputVolume->GetAttribute(inputString.c_str());
+      inputString = AttributeString(inputVolume, inputString.c_str());
       this->Internal->head->setCtype(ii, inputString);
       inputString = "SlicerAstro.CUNIT";
       inputString += IntToString(ii + 1);
-      inputString = inputVolume->GetAttribute(inputString.c_str());
+      inputString = AttributeString(inputVolume, inputString.c_str());
       this->Internal->head->setCunit(ii, inputString);
       }
 
@@ -2725,15 +2735,15 @@ int vtkSlicerAstroModelingLogic::UpdateModelFromTableInternal(vtkMRMLAstroModeli
     this->Internal->head->setCrota(StringToDouble(inputVolume->GetAttribute("SlicerAstro.CROTA2")));
     this->Internal->head->setEpoch(StringToFloat(inputVolume->GetAttribute("SlicerAstro.EPOCH")));
     this->Internal->head->setFreq0(StringToDouble(inputVolume->GetAttribute("SlicerAstro.RESTFREQ")));
-    inputString = inputVolume->GetAttribute("SlicerAstro.BUNIT");
+    inputString = AttributeString(inputVolume, "SlicerAstro.BUNIT");
     this->Internal->head->setBunit(inputString);
-    inputString = inputVolume->GetAttribute("SlicerAstro.BTYPE");
+    inputString = AttributeString(inputVolume, "SlicerAstro.BTYPE");
     this->Internal->head->setBtype(inputString);
-    inputString = inputVolume->GetAttribute("SlicerAstro.OBJECT");
+    inputString = AttributeString(inputVolume, "SlicerAstro.OBJECT");
     this->Internal->head->setName(inputString);
-    inputString = inputVolume->GetAttribute("SlicerAstro.TELESCOP");
+    inputString = AttributeString(inputVolume, "SlicerAstro.TELESCOP");
     this->Internal->head->setTelesc(inputString);
-    inputString = inputVolume->GetAttribute("SlicerAstro.DUNIT3");
+    inputString = AttributeString(inputVolume, "SlicerAstro.DUNIT3");
     this->Internal->head->setDunit3(inputString);
     this->Internal->head->setDrval3(StringToDouble(inputVolume->GetAttribute("SlicerAstro.DRVAL3")));
     this->Internal->head->setDataMin(StringToDouble(inputVolume->GetAttribute("SlicerAstro.DATAMIN")));
