@@ -75,6 +75,10 @@ endif()
 if(SLICERASTRO_SANITIZE)
   add_compile_options(-fsanitize=${SLICERASTRO_SANITIZE} -fno-omit-frame-pointer)
   add_link_options(-fsanitize=${SLICERASTRO_SANITIZE})
+  if(SLICERASTRO_SANITIZE MATCHES "address")
+    # a report does not stop the process (with ASAN_OPTIONS=halt_on_error=0)
+    add_compile_options(-fsanitize-recover=address)
+  endif()
 endif()
 
 #-----------------------------------------------------------------------------

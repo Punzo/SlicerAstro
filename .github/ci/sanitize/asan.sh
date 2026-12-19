@@ -18,6 +18,7 @@
 #          <work dir>/asan/summary.md (also in the summary of the run).
 set -euo pipefail
 
+HERE=$(dirname "$(realpath "$0")")
 SOURCE=$(realpath "$1")
 SLICER_SUPERBUILD=$(realpath "$2")
 WORK=$(realpath -m "$3")
@@ -72,8 +73,11 @@ mkdir -p "$REPORTS"
 #   VTK_DATA_ARRAY_DELETE), harmless for an array of floats, each test that
 #   shows markups in 3D would stop there
 # - the reports in files (the output of a test may not keep its stderr)
+# - a test goes on after a report (halt_on_error=0, the code is built with
+#   -fsanitize-recover=address): an error does not stop a test, nor the
+#   tests of a fixture, all the errors are found in one run
 export LD_PRELOAD="$libasan"
-export ASAN_OPTIONS="detect_leaks=0:detect_odr_violation=0:alloc_dealloc_mismatch=0:verify_asan_link_order=0:log_path=$REPORTS/asan:print_cmdline=1:malloc_context_size=30"
+export ASAN_OPTIONS="detect_leaks=0:detect_odr_violation=0:alloc_dealloc_mismatch=0:verify_asan_link_order=0:halt_on_error=0:log_path=$REPORTS/asan:print_cmdline=1:malloc_context_size=30"
 # the names of functions and lines in the stacks: llvm-symbolizer (of the
 # runner: llvm-symbolizer-<version>), else the internal one of the runtime
 symbolizer=$(command -v llvm-symbolizer || true)
@@ -105,20 +109,8 @@ reports=("$REPORTS"/asan.*)
 if [ ! -e "${reports[0]}" ]; then
   echo "No AddressSanitizer report." | tee "$summary"
 else
-  {
-    echo "${#reports[@]} AddressSanitizer report(s):"
-    echo
-    for report in "${reports[@]}"; do
-      echo "### $(basename "$report"): $(grep -m1 -oE 'ERROR: AddressSanitizer: [^ ]+( on [a-z]+)?' "$report" || echo '?')"
-      echo
-      echo '```'
-      grep -m1 -E '^Command:' "$report" | cut -c1-300 || true
-      # the access and the first frames of each stack (allocation, release)
-      grep -E '^(READ|WRITE|0x|freed|previously|allocated|SUMMARY)| #([0-9]|1[0-5]) ' "$report" | head -70
-      echo '```'
-      echo
-    done
-  } | tee "$summary"
+  # grouped by error (the same error is reported by each test reaching it)
+  python3 "$HERE/asan_summary.py" "${reports[@]}" | tee "$summary"
   status=1
 fi
 exit $status
