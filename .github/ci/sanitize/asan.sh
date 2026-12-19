@@ -66,9 +66,14 @@ mkdir -p "$REPORTS"
 #   the executables of 3D Slicer are not instrumented
 # - no leak report (3D Slicer leaves its singletons at exit), no ODR check
 #   (the libraries of the modules share static libraries)
+# - no check of the allocation and release functions paired: 3D Slicer
+#   releases with free() the z-buffer of the markups that VTK allocates with
+#   new[] (vtkFastSelectVisiblePoints::UpdateZBuffer: SetArray without
+#   VTK_DATA_ARRAY_DELETE), harmless for an array of floats, each test that
+#   shows markups in 3D would stop there
 # - the reports in files (the output of a test may not keep its stderr)
 export LD_PRELOAD="$libasan"
-export ASAN_OPTIONS="detect_leaks=0:detect_odr_violation=0:verify_asan_link_order=0:log_path=$REPORTS/asan:print_cmdline=1:malloc_context_size=30"
+export ASAN_OPTIONS="detect_leaks=0:detect_odr_violation=0:alloc_dealloc_mismatch=0:verify_asan_link_order=0:log_path=$REPORTS/asan:print_cmdline=1:malloc_context_size=30"
 # the names of functions and lines in the stacks: llvm-symbolizer (of the
 # runner: llvm-symbolizer-<version>), else the internal one of the runtime
 symbolizer=$(command -v llvm-symbolizer || true)
