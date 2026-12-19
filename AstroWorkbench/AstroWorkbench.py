@@ -3116,6 +3116,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         """The runtime of the headset is found as the OpenXR loader does (no
         connection): an active runtime manifest with its library, a missing
         library, no runtime; the backend is kept in the settings."""
+        import sys
         import tempfile
 
         from AstroWorkbenchLib import VRSetup
@@ -3137,9 +3138,15 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             os.makedirs(manifestFolder)
             library = os.path.join(manifestFolder, "libopenxr_test.so")
             open(library, "w").close()
-            with open(os.path.join(manifestFolder, "active_runtime.json"), "w") as f:
+            manifest = os.path.join(manifestFolder, "active_runtime.json")
+            with open(manifest, "w") as f:
                 json.dump({"file_format_version": "1.0.0",
                            "runtime": {"name": "TestXR", "library_path": "./libopenxr_test.so"}}, f)
+            # (Windows: the loader reads the registry, not XDG_CONFIG_HOME, and
+            # the test does not write the registry: XR_RUNTIME_JSON instead)
+            windows = sys.platform.startswith("win")
+            if windows:
+                os.environ["XR_RUNTIME_JSON"] = manifest
             runtime = VRSetup.openXRRuntime()
             self.assertTrue(runtime["found"])
             self.assertEqual(runtime["name"], "TestXR")
@@ -3159,7 +3166,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 self.assertEqual(result["stage"], "runtime")
                 self.assertFalse(result["ok"])
                 self.assertNotEqual(result["hint"], "")
-                del os.environ["XR_RUNTIME_JSON"]
+                if windows:
+                    os.environ["XR_RUNTIME_JSON"] = manifest
+                else:
+                    del os.environ["XR_RUNTIME_JSON"]
                 result = VRSetup.check("OpenXR")
                 self.assertTrue(result["ok"])
                 self.assertEqual(result["runtime"], "TestXR")

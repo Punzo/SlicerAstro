@@ -1101,7 +1101,9 @@ class AstroSoFiACatalogTest(ScriptedLoadableModuleTest):
                            ("a.mrb", "scene"), ("notes.txt", ""), ("a.html", "")):
             self.assertEqual(page.kindOf(name), kind, name)
         page.setDirectory(folder)
-        self.assertEqual(page.directory(), folder)
+        # (the same folder: Qt gives / on Windows, os.path.join \)
+        self.assertEqual(os.path.normcase(os.path.normpath(page.directory())),
+                         os.path.normcase(os.path.normpath(folder)))
         self.assertEqual(sorted(os.path.basename(path) for path in page.listedFiles()),
                          ["test.fits", "test_cat.txt", "test_mask.fits"])
 
