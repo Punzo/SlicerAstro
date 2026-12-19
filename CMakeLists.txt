@@ -186,8 +186,17 @@ if(BUILD_TESTING)
           math(EXPR _display "${SLICERASTRO_TEST_FIRST_DISPLAY} + ${_slot}")
           math(EXPR _next "(${_slot} + 1) % ${SLICERASTRO_TEST_DISPLAYS}")
           set_property(GLOBAL PROPERTY SLICERASTRO_NEXT_TEST_DISPLAY ${_next})
+          # the settings of each test in its own folder: with --testing every
+          # Slicer uses the same temporary settings (Slicer-tmp.ini) and
+          # clears them at its start, so the tests running at the same time
+          # (one per display) cleared and rewrote the settings of each other
+          # (e.g. the default surface smoothing of the 3D views read false by
+          # AstroVolumeRenderingTest.test_AdvancedRendering). Qt reads the
+          # settings in XDG_CONFIG_HOME on Linux; elsewhere these tests run
+          # one at a time (below).
           set_property(TEST ${_test} DIRECTORY ${directory} APPEND PROPERTY
-            ENVIRONMENT "DISPLAY=:${_display}" "QT_QPA_PLATFORM=xcb" "XDG_CURRENT_DESKTOP=KDE")
+            ENVIRONMENT "DISPLAY=:${_display}" "QT_QPA_PLATFORM=xcb" "XDG_CURRENT_DESKTOP=KDE"
+                        "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/Testing/Settings/${_test}")
           set_property(TEST ${_test} DIRECTORY ${directory} APPEND PROPERTY
             ENVIRONMENT_MODIFICATION "WAYLAND_DISPLAY=unset:")
           set_property(TEST ${_test} DIRECTORY ${directory} APPEND PROPERTY
