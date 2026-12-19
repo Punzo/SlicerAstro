@@ -1246,7 +1246,7 @@ void qSlicerAstroProfilesModuleWidget::onInputVolumeModified()
                    " WCS not found!";
     return;
     }
-  const double velocityFactor = !strcmp(WCS->cunit[2], "m/s") ? 0.001 : 1.;
+  const double velocityFactor = astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s" ? 0.001 : 1.;
 
   // the limits of the data: edges of the first and last channels
   const int channels = StringToInt(astroMrmlNode->GetAttribute("SlicerAstro.NAXIS3"));
@@ -1713,7 +1713,7 @@ void qSlicerAstroProfilesModuleWidget::finishCalculation(bool success, vtkMRMLAs
   tableNode->SetColumnUnitLabel(name.c_str(), fluxUnit.c_str());
   tableNode->SetColumnTitle(name.c_str(), "Flux");
   table->SetNumberOfRows(N1);
-  const double velocityFactor = !strcmp(WCS->cunit[2], "m/s") ? 0.001 : 1.;
+  const double velocityFactor = astroDisplay->GetSpectralAxisUnit() == "m/s" ? 0.001 : 1.;
   double ijk[3], world[3];
   ijk[0] = StringToInt(inputVolume->GetAttribute("SlicerAstro.NAXIS1")) * 0.5;
   ijk[1] = StringToInt(inputVolume->GetAttribute("SlicerAstro.NAXIS2")) * 0.5;

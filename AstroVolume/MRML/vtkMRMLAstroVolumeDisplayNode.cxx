@@ -308,6 +308,12 @@ bool vtkMRMLAstroVolumeDisplayNode::SetRadioVelocityDefinition(bool update /*= t
     return false;
     }
 
+  if (this->WCS->naxis < 3)
+    {
+    // no spectral axis (2D image): no velocities
+    return false;
+    }
+
   if (strncmp(this->WCS->ctype[2], "VRAD", 4))
     {
     int index = 2;
@@ -349,6 +355,12 @@ bool vtkMRMLAstroVolumeDisplayNode::SetOpticalVelocityDefinition(bool update /*=
     {
     vtkErrorMacro("vtkMRMLAstroVolumeDisplayNode::SetOpticalVelocityDefinition :"
                   " WCS not found.");
+    return false;
+    }
+
+  if (this->WCS->naxis < 3)
+    {
+    // no spectral axis (2D image): no velocities
     return false;
     }
 
@@ -396,7 +408,24 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetVelocityDefinition()
     return "";
     }
 
+  if (this->WCS->naxis < 3)
+    {
+    return "";
+    }
+
   return std::string(this->WCS->ctype[2]);
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::HasSpectralAxis()
+{
+  return this->WCS && this->WCS->naxis > 2;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetSpectralAxisUnit()
+{
+  return this->HasSpectralAxis() ? std::string(this->WCS->cunit[2]) : std::string();
 }
 
 //----------------------------------------------------------------------------
@@ -2222,8 +2251,9 @@ std::string vtkMRMLAstroVolumeDisplayNode::AddVelocityInfoToDisplayStringZ(std::
     return "";
     }
 
-  if (!this->SpaceQuantities->GetValue(2).compare("velocity") ||
-      !this->SpaceQuantities->GetValue(2).compare("wavelength"))
+  if (this->WCS->naxis > 2 &&
+      (!this->SpaceQuantities->GetValue(2).compare("velocity") ||
+       !this->SpaceQuantities->GetValue(2).compare("wavelength")))
     {
     value = value + " (" + this->WCS->ctype[2] + ")";
     }

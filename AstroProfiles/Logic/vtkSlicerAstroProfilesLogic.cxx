@@ -370,7 +370,7 @@ bool vtkSlicerAstroProfilesLogic::StartCalculateProfile(vtkMRMLAstroProfilesPara
     *computeResult = false;
     return;
     }
-  if (!strcmp(WCS->cunit[2], "m/s"))
+  if (astroDisplay->GetSpectralAxisUnit() == "m/s")
     {
     VelFactor = 0.001;
     }

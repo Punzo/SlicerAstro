@@ -146,8 +146,18 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// Set optical as velocity definition
   virtual bool SetOpticalVelocityDefinition(bool update = true);
 
-  /// Get the velocity definition currently in use
+  /// Get the velocity definition currently in use (CTYPE3); empty for data
+  /// without a third WCS axis (e.g. 2D images)
   virtual std::string GetVelocityDefinition();
+
+  /// Whether the WCS has a third axis (the spectral axis of the data cubes).
+  /// The keywords of an axis (ctype, cunit, crval, ...) exist only up to
+  /// NAXIS: the third ones must not be read or written for 2D images.
+  bool HasSpectralAxis();
+
+  /// Unit of the third WCS axis (CUNIT3, e.g. m/s, Hz, m); empty without
+  /// a third axis
+  std::string GetSpectralAxisUnit();
 
   /// Whether the spectral axis is a wavelength (WAVE, AWAV: optical data
   /// without a rest wavelength, no velocities)

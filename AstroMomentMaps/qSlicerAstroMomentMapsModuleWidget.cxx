@@ -1147,7 +1147,7 @@ void qSlicerAstroMomentMapsModuleWidget::onInputVolumeModified()
                    " WCS not found!";
     return;
     }
-  const double velocityFactor = !strcmp(WCS->cunit[2], "m/s") ? 0.001 : 1.;
+  const double velocityFactor = astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s" ? 0.001 : 1.;
 
   // velocity of each channel (at the centre of the field) and the limits
   // of the data (edges of the first and last channels)

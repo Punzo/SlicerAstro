@@ -760,6 +760,8 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(node.GetImageData().GetDimensions(), (6, 5, 1))
         self.assertVoxels(node, image[np.newaxis])
         self.assertWorld(node, (2, 2, 0), (180.0, 30.0))
+        # no third WCS axis: no spectral keywords (out of the WCS arrays)
+        self.assertNoSpectralAxis(node)
 
         # a spectrum stored as an image with one row (NAXIS2 = 1): one dimension
         spectrum = cubeData((1, 6))
@@ -777,6 +779,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(node.GetAstroVolumeDisplayNode().GetWCSStatus(), 0)
         for k in (0, 3, 5):
             self.assertAlmostEqual(self.world(node, (k, 0, 0))[0], 1000.0 + 5000.0 * k, delta=1.e-6)
+        self.assertNoSpectralAxis(node)
 
         stokes = [("CTYPE4", "STOKES"), ("CRVAL4", 1.0), ("CDELT4", 1.0), ("CRPIX4", 1.0)]
         cube = cubeData()
@@ -787,6 +790,10 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(node.GetImageData().GetDimensions(), (6, 5, 4))
         self.assertVoxels(node, cube)
         self.assertWorld(node, (2, 2, 1), (180.0, 30.0, 6000.0))
+        displayNode = node.GetAstroVolumeDisplayNode()
+        self.assertTrue(displayNode.HasSpectralAxis())
+        self.assertEqual(displayNode.GetSpectralAxisUnit(), "m/s")
+        self.assertTrue(displayNode.GetVelocityDefinition().startswith("VRAD"))
 
         path = os.path.join(self.directory, "polarization.fits")
         writeFITS(path, np.stack([cube, cube]), -32, celestialWCS() + radioVelocityWCS() + stokes + beamCards())
@@ -795,6 +802,16 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertIsNone(node)
         self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), numberOfVolumes)
         self.delayDisplay("Test passed")
+
+    def assertNoSpectralAxis(self, node):
+        displayNode = node.GetAstroVolumeDisplayNode()
+        self.assertFalse(displayNode.HasSpectralAxis())
+        self.assertEqual(displayNode.GetSpectralAxisUnit(), "")
+        self.assertEqual(displayNode.GetVelocityDefinition(), "")
+        self.assertFalse(displayNode.IsWavelengthAxis())
+        self.assertFalse(displayNode.SetRadioVelocityDefinition())
+        self.assertFalse(displayNode.SetOpticalVelocityDefinition())
+        self.assertFalse(slicer.modules.astrovolume.logic().CanSetRestFrequency(node))
 
     def test_MissingWCS(self):
         """Without world coordinates the data are still loaded."""

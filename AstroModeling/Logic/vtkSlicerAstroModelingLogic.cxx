@@ -2422,7 +2422,7 @@ int vtkSlicerAstroModelingLogic::UpdateModelFromTableInternal(vtkMRMLAstroModeli
     return 0;
     }
 
-  if (!strncmp(WCS->ctype[2], "VRAD", 4))
+  if (!inputVolumeDisplay->GetVelocityDefinition().compare(0, 4, "VRAD"))
     {
     if (!inputVolumeDisplay->SetOpticalVelocityDefinition(false))
       {

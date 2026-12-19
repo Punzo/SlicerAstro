@@ -291,7 +291,7 @@ bool vtkSlicerAstroPVSliceLogic::Calculate0thMomentMap(vtkMRMLAstroPVSliceParame
                   " WCS not found.");
     return false;
     }
-  if(!strcmp(WCS->cunit[2], "m/s"))
+  if(astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s")
     {
     worldOne[2] /= 1000.;
     }
@@ -301,7 +301,7 @@ bool vtkSlicerAstroPVSliceLogic::Calculate0thMomentMap(vtkMRMLAstroPVSliceParame
     ijk[2] += 1;
     }
   astroMrmlDisplayNode->GetReferenceSpace(ijk, worldTwo);
-  if(!strcmp(WCS->cunit[2], "m/s"))
+  if(astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s")
     {
     worldTwo[2] /= 1000.;
     }

@@ -8552,7 +8552,7 @@ bool vtkSlicerAstroVolumeLogic::CanSetRestFrequency(vtkMRMLAstroVolumeNode* volu
 {
   vtkMRMLAstroVolumeDisplayNode* displayNode = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
   struct wcsprm* wcs = displayNode ? displayNode->GetWCSStruct() : nullptr;
-  if (!wcs || wcs->spec < 0 || displayNode->IsWavelengthAxis())
+  if (!wcs || wcs->naxis < 3 || wcs->spec < 0 || displayNode->IsWavelengthAxis())
     {
     return false;
     }

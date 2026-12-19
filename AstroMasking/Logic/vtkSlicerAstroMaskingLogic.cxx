@@ -711,9 +711,12 @@ bool vtkSlicerAstroMaskingLogic::StartApplyCrop(vtkMRMLAstroMaskingParametersNod
         return;
         }
 
-      wcs->crpix[0] = cPixXCut;
-      wcs->crpix[1] = cPixYCut;
-      wcs->crpix[2] = cPixZCut;
+      // the keywords of an axis exist only up to NAXIS (2D images, spectra)
+      const double cPixCut[3] = {cPixXCut, cPixYCut, cPixZCut};
+      for (int axis = 0; axis < wcs->naxis && axis < 3; axis++)
+        {
+        wcs->crpix[axis] = cPixCut[axis];
+        }
 
       int wcsStatus;
       if ((wcsStatus = wcsset(wcs)))

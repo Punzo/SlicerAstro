@@ -578,7 +578,7 @@ bool vtkSlicerAstroPVDiagramLogic::CalculateMomentMap(vtkMRMLAstroPVDiagramParam
   astroMrmlDisplayNode->GetReferenceSpace(ijk, worldOne);
   ijk[2] = std::max(1., dims[2] - 1.);
   astroMrmlDisplayNode->GetReferenceSpace(ijk, worldTwo);
-  if (!strcmp(WCS->cunit[2], "m/s"))
+  if (astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s")
     {
     worldOne[2] /= 1000.;
     worldTwo[2] /= 1000.;
