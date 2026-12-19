@@ -671,7 +671,11 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         while not all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes) and time.time() < end:
             slicer.app.processEvents()
             time.sleep(0.05)
-        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))
+        default = slicer.mrmlScene.GetDefaultNodeByClass("vtkMRMLViewNode")
+        self.assertTrue(all(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes),
+                        ([(view.GetID(), view.GetVolumeRenderingSurfaceSmoothing()) for view in viewNodes],
+                         "default view node", default.GetVolumeRenderingSurfaceSmoothing() if default else None,
+                         "setting", slicer.app.userSettings().value("VolumeRendering/DefaultSurfaceSmoothing")))
         self.assertTrue(smoothing.checked)
         smoothing.click()
         self.assertFalse(any(view.GetVolumeRenderingSurfaceSmoothing() for view in viewNodes))

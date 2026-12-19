@@ -2880,17 +2880,20 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
 
         # the smoothed cube: dragged onto every view, the dataset in none;
         # a click gives the views back to the dataset
+        # (the views are refreshed by the timer of the Workbench, the 3D views
+        # rendered in software on the CI machines: waited for, not a fixed time)
         for key in keys:
             wb.dropNode(key, smoothed.GetID())
             self.wait(0.3)
+        self.waitUntil(lambda: not wb.shownViews().get(volume.GetID()) and wb.shownViews().get(smoothed.GetID()), 15.0)
         shown = wb.shownViews()
-        self.assertFalse(shown.get(volume.GetID()))
-        self.assertTrue(shown.get(smoothed.GetID()))
+        self.assertFalse(shown.get(volume.GetID()), shown)
+        self.assertTrue(shown.get(smoothed.GetID()), shown)
         wb.showProduct(smoothed.GetID())
-        self.wait(0.6)
+        self.waitUntil(lambda: wb.shownViews().get(volume.GetID()) and not wb.shownViews().get(smoothed.GetID()), 15.0)
         shown = wb.shownViews()
-        self.assertTrue(shown.get(volume.GetID()))
-        self.assertFalse(shown.get(smoothed.GetID()))
+        self.assertTrue(shown.get(volume.GetID()), shown)
+        self.assertFalse(shown.get(smoothed.GetID()), shown)
         self.assertIs(wb.activeVolume(), volume)
 
     def test_DeletedAndLoadedAgain(self):
@@ -3018,9 +3021,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(displayNode.GetVisibility2D())
         self.assertTrue(displayNode.GetVisibility3D())
         self.assertFalse(displayNode.GetSliceProjection())
+        # (the views are refreshed by the timer of the Workbench: waited for)
+        self.waitUntil(lambda: {"Red", "3D0"} <= wb.shownViews().get(table.GetID(), set()), 15.0)
         everywhere = wb.shownViews().get(table.GetID(), set())
         self.assertIn("Red", everywhere)
-        self.assertIn("3D0", everywhere)
+        self.assertIn("3D0", everywhere, wb.shownViews())
         # a click on its row of the card: hidden; again: shown in all the
         # views with the names, Move off (the Sources tab is not opened)
         page = wb.inspector.stack.currentIndex
