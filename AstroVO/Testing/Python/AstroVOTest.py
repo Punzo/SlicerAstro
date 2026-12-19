@@ -849,6 +849,13 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(self.wait(jobs, 30, missing))
         self.assertEqual(jobs.job(missing)["state"], "failed")
         self.assertEqual(jobs.job(missing)["errorKind"], "not-found")
+        # a file that cannot be written (its folder is a file): the error of
+        # the file, not of the network
+        blocked = jobs.downloadFile(self.archive.url + "/files/cube1.fits", os.path.join(path, "cube.fits"), "blocked")
+        self.assertTrue(self.wait(jobs, 30, blocked))
+        self.assertEqual(jobs.job(blocked)["state"], "failed", jobs.job(blocked)["message"])
+        self.assertEqual(jobs.job(blocked)["errorKind"], "internal", jobs.job(blocked)["message"])
+        self.assertIn("cannot be written", jobs.job(blocked)["message"])
         self.assertTrue(self.wait(jobs, 30))
 
     def test_Account(self):

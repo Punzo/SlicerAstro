@@ -655,21 +655,22 @@ void qSlicerAstroVOJobManagerPrivate::writeDownload(Job* job)
     }
   if (!job->File->isOpen())
     {
-    if (status == 206 && job->Offset > 0)
-      {
-      job->File->open(QIODevice::WriteOnly | QIODevice::Append);
-      }
-    else
+    // a part of an earlier attempt goes on (206) or the file starts again
+    const bool resume = status == 206 && job->Offset > 0;
+    if (!resume)
       {
       job->Offset = 0;
-      job->File->open(QIODevice::WriteOnly | QIODevice::Truncate);
+      }
+    if (!job->File->open(QIODevice::WriteOnly | (resume ? QIODevice::Append : QIODevice::Truncate)))
+      {
+      reply->abort(); // finishDownload reports the error of the file
+      return;
       }
     }
   const QByteArray data = reply->readAll();
   if (job->File->write(data) != data.size())
     {
-    job->Message = qSlicerAstroVOJobManager::tr("The file cannot be written (disk full?)");
-    reply->abort();
+    reply->abort(); // finishDownload reports the error of the file (e.g. disk full)
     }
 }
 
@@ -683,7 +684,8 @@ void qSlicerAstroVOJobManagerPrivate::finishDownload(Job* job)
     {
     this->writeDownload(job);
     }
-  const QString writeError = job->File && job->File->isOpen() && job->File->error() != QFileDevice::NoError ?
+  // the error of the file, also when it could not be opened
+  const QString writeError = job->File && job->File->error() != QFileDevice::NoError ?
                                job->File->errorString() : QString();
   const QString part = job->Path + ".part";
   if (job->File)
@@ -710,9 +712,15 @@ void qSlicerAstroVOJobManagerPrivate::finishDownload(Job* job)
     this->finish(job, "failed", QVariantMap(), HttpErrorText(status), HttpErrorKind(status));
     return;
     }
-  if (error != QNetworkReply::NoError || !writeError.isEmpty())
+  if (!writeError.isEmpty())
     {
-    const QString message = !writeError.isEmpty() ? writeError : reply->errorString();
+    this->finish(job, "failed", QVariantMap(), qSlicerAstroVOJobManager::tr("The file %1 cannot be written: %2.")
+                   .arg(QDir::toNativeSeparators(part), writeError), "internal");
+    return;
+    }
+  if (error != QNetworkReply::NoError)
+    {
+    const QString message = reply->errorString();
     const bool network = error == QNetworkReply::TimeoutError || error == QNetworkReply::ConnectionRefusedError ||
                          error == QNetworkReply::HostNotFoundError || error == QNetworkReply::RemoteHostClosedError ||
                          error == QNetworkReply::TemporaryNetworkFailureError;
