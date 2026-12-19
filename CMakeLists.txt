@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.28.0...3.28.0 FATAL_ERROR)
 
+# The install() DESTINATION paths normalized (CMake 3.31): the same folders,
+# without a "Policy CMP0177 is not set" warning for each install() of the
+# modules, also in the macros of Slicer (set before find_package(Slicer): a
+# function keeps the policies of its definition)
+if(POLICY CMP0177)
+  cmake_policy(SET CMP0177 NEW)
+endif()
+
 project(SlicerAstro)
 
 #-----------------------------------------------------------------------------
