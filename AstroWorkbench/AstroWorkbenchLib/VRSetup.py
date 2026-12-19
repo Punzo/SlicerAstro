@@ -406,7 +406,11 @@ def probeOpenXR(seconds=OPENXR_PROBE_SECONDS, waiting=None):
     deadline = time.monotonic() + seconds
     while process.poll() is None:
         cancelled = waiting is not None and waiting() is False
-        if cancelled or time.monotonic() > deadline:
+        # the time is up at the deadline (>=): the clock of Windows advances by
+        # steps of about 16 ms, with ">" the probe got one more wait (0.05 s)
+        # after its time and its answer was taken (seconds=0: an answer, not
+        # "no-answer")
+        if cancelled or time.monotonic() >= deadline:
             _killProbe(process)
             if cancelled:
                 return {"ok": False, "stage": "cancelled", "message": "Cancelled."}
