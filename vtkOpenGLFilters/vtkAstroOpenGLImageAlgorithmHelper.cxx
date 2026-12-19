@@ -51,6 +51,7 @@
 #endif
 
 #include <cmath>
+#include <iostream>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -247,14 +248,55 @@ void SetNearestFilter(vtkTextureObject* texture)
   texture->SetMagnificationFilter(vtkTextureObject::Nearest);
 }
 
+
 //----------------------------------------------------------------------------
-/// Waits until the rendering of the filter is complete. The read back and
-/// a pass that samples the result of the previous one must see every texel:
-/// the Apple Software Renderer (macOS without a GPU) returned texels still
-/// unwritten (NaN, the fill of a new texture) in some slices without it.
-void FinishRendering()
+bool Diagnostics = false;
+int DiagnosticLines = 0;
+
+/// Draws the quad of a slice (the whole viewport of outDims). With the
+/// diagnostics (vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics) the slice
+/// is first cleared to DiagnosticClearValue (a texel the draw does not write
+/// keeps it), and the fragments of the draw are counted (GL_SAMPLES_PASSED,
+/// no depth test): printed with the viewport, the scissor box and the
+/// blending in effect for the first draw, and for every draw that does not
+/// produce a fragment for each texel of the whole slice or that blends.
+void DrawSlice(vtkOpenGLFramebufferObject* fbo, vtkOpenGLState* ostate, const int outDims[3],
+               vtkShaderProgram* program, vtkOpenGLVertexArrayObject* vao, const char* pass, int slice)
 {
-  glFinish();
+  if (!Diagnostics)
+    {
+    fbo->RenderQuad(0, outDims[0] - 1, 0, outDims[1] - 1, program, vao);
+    return;
+    }
+  ostate->vtkglColorMask(true, true, true, true);
+  ostate->vtkglClearColor(vtkAstroOpenGLImageAlgorithmHelper::DiagnosticClearValue, 0.f, 0.f, 0.f);
+  ostate->vtkglClear(GL_COLOR_BUFFER_BIT);
+  GLint viewport[4] = {0, 0, 0, 0};
+  GLint scissor[4] = {0, 0, 0, 0};
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  glGetIntegerv(GL_SCISSOR_BOX, scissor);
+  const bool scissorTest = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+  GLuint query = 0;
+  glGenQueries(1, &query);
+  glBeginQuery(GL_SAMPLES_PASSED, query);
+  fbo->RenderQuad(0, outDims[0] - 1, 0, outDims[1] - 1, program, vao);
+  glEndQuery(GL_SAMPLES_PASSED);
+  GLuint fragments = 0;
+  glGetQueryObjectuiv(query, GL_QUERY_RESULT, &fragments);
+  glDeleteQueries(1, &query);
+  const GLuint texels = static_cast<GLuint>(outDims[0]) * static_cast<GLuint>(outDims[1]);
+  const bool wholeViewport = viewport[0] == 0 && viewport[1] == 0 && viewport[2] == outDims[0] &&
+                             viewport[3] == outDims[1];
+  const bool blending = glIsEnabled(GL_BLEND) == GL_TRUE;
+  if ((DiagnosticLines == 0 || fragments != texels || !wholeViewport || blending) && DiagnosticLines < 400)
+    {
+    DiagnosticLines++;
+    std::cout << "GPU diagnostic: " << pass << " slice " << slice << ": " << fragments << " fragments for "
+              << texels << " texels" << (fragments == texels ? "" : " (MISSING)") << ", viewport " << viewport[0]
+              << " " << viewport[1] << " " << viewport[2] << " " << viewport[3] << ", scissor test "
+              << (scissorTest ? "on" : "off") << " " << scissor[0] << " " << scissor[1] << " " << scissor[2]
+              << " " << scissor[3] << ", blending " << (blending ? "on" : "off") << std::endl;
+    }
 }
 } // end of anonymous namespace
 
@@ -292,6 +334,19 @@ std::string vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(vtkRenderWindow*
     offscreenRenderer = renderer;
     }
   return renderer;
+}
+
+//----------------------------------------------------------------------------
+void vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics(bool diagnostics)
+{
+  Diagnostics = diagnostics;
+  DiagnosticLines = 0;
+}
+
+//----------------------------------------------------------------------------
+bool vtkAstroOpenGLImageAlgorithmHelper::GetDiagnostics()
+{
+  return Diagnostics;
 }
 
 //----------------------------------------------------------------------------
@@ -416,8 +471,18 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
   fbo->StartNonOrtho(outDims[0], outDims[1]);
   ostate->vtkglViewport(0, 0, outDims[0], outDims[1]);
   ostate->vtkglScissor(0, 0, outDims[0], outDims[1]);
+  // the state of the draws: no depth test, no depth writes, no blending,
+  // restored at the end (the render window can be a view of the application).
+  // VTK enables blending in its contexts: the result was blended with the
+  // texel of the target (src * 1 + dst * 0), and a texel of a new texture is
+  // not initialized: with the Apple Software Renderer some were NaN, and NaN
+  // * 0 is NaN (wrong blanks, at random, in the slices of the GPU smoothing).
+  vtkOpenGLState::ScopedglEnableDisable depthTestSaver(ostate, GL_DEPTH_TEST);
+  vtkOpenGLState::ScopedglDepthMask depthMaskSaver(ostate);
+  vtkOpenGLState::ScopedglEnableDisable blendSaver(ostate, GL_BLEND);
   ostate->vtkglDisable(GL_DEPTH_TEST);
   ostate->vtkglDepthMask(false);
+  ostate->vtkglDisable(GL_BLEND);
 
   vtkShaderProgram *prog =
     this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -439,12 +504,8 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
     {
     this->Quad.Program->SetUniformf("zPos", (i - outExt[4] + 0.5) / (outDims[2]));
 
-    fbo->RenderQuad(
-      0, outDims[0] - 1,
-      0, outDims[1] - 1,
-      this->Quad.Program, this->Quad.VAO);
+    DrawSlice(fbo, ostate, outDims, this->Quad.Program, this->Quad.VAO, "one pass", i - outExt[4]);
 
-    FinishRendering();
     vtkPixelBufferObject *outPBO = outputTex->Download();
 
     vtkPixelTransfer::Blit<float, float>(
@@ -567,8 +628,18 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   ostate->vtkglViewport(0, 0, outDims[0], outDims[1]);
   ostate->vtkglScissor(0, 0, outDims[0], outDims[1]);
+  // the state of the draws: no depth test, no depth writes, no blending,
+  // restored at the end (the render window can be a view of the application).
+  // VTK enables blending in its contexts: the result was blended with the
+  // texel of the target (src * 1 + dst * 0), and a texel of a new texture is
+  // not initialized: with the Apple Software Renderer some were NaN, and NaN
+  // * 0 is NaN (wrong blanks, at random, in the slices of the GPU smoothing).
+  vtkOpenGLState::ScopedglEnableDisable depthTestSaver(ostate, GL_DEPTH_TEST);
+  vtkOpenGLState::ScopedglDepthMask depthMaskSaver(ostate);
+  vtkOpenGLState::ScopedglEnableDisable blendSaver(ostate, GL_BLEND);
   ostate->vtkglDisable(GL_DEPTH_TEST);
   ostate->vtkglDepthMask(false);
+  ostate->vtkglDisable(GL_BLEND);
 
   // Run Filter along X
   vtkShaderProgram *prog =
@@ -601,12 +672,8 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
     this->Quad.Program->SetUniformf("zPos", (slice + 0.5) / (outDims[2]));
 
-    fbo->RenderQuad(
-      0, outDims[0] - 1,
-      0, outDims[1] - 1,
-      this->Quad.Program, this->Quad.VAO);
+    DrawSlice(fbo, ostate, outDims, this->Quad.Program, this->Quad.VAO, "pass X", slice);
     }
-  FinishRendering();
 
   // Run Filter along Y (reads the X result in outputTex, writes tempTex)
   prog = this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -632,12 +699,8 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
     this->Quad.Program->SetUniformf("zPos", (slice + 0.5) / (outDims[2]));
 
-    fbo->RenderQuad(
-      0, outDims[0] - 1,
-      0, outDims[1] - 1,
-      this->Quad.Program, this->Quad.VAO);
+    DrawSlice(fbo, ostate, outDims, this->Quad.Program, this->Quad.VAO, "pass Y", slice);
     }
-  FinishRendering();
 
   // Run Filter along Z (reads the Y result in tempTex, writes outputTex)
   prog = this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -663,12 +726,8 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
     this->Quad.Program->SetUniformf("zPos", (slice + 0.5) / (outDims[2]));
 
-    fbo->RenderQuad(
-      0, outDims[0] - 1,
-      0, outDims[1] - 1,
-      this->Quad.Program, this->Quad.VAO);
+    DrawSlice(fbo, ostate, outDims, this->Quad.Program, this->Quad.VAO, "pass Z", slice);
     }
-  FinishRendering();
 
   vtkPixelBufferObject *outPBO = outputTex->Download();
 
@@ -811,8 +870,18 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
   ostate->vtkglViewport(0, 0, outDims[0], outDims[1]);
   ostate->vtkglScissor(0, 0, outDims[0], outDims[1]);
+  // the state of the draws: no depth test, no depth writes, no blending,
+  // restored at the end (the render window can be a view of the application).
+  // VTK enables blending in its contexts: the result was blended with the
+  // texel of the target (src * 1 + dst * 0), and a texel of a new texture is
+  // not initialized: with the Apple Software Renderer some were NaN, and NaN
+  // * 0 is NaN (wrong blanks, at random, in the slices of the GPU smoothing).
+  vtkOpenGLState::ScopedglEnableDisable depthTestSaver(ostate, GL_DEPTH_TEST);
+  vtkOpenGLState::ScopedglDepthMask depthMaskSaver(ostate);
+  vtkOpenGLState::ScopedglEnableDisable blendSaver(ostate, GL_BLEND);
   ostate->vtkglDisable(GL_DEPTH_TEST);
   ostate->vtkglDepthMask(false);
+  ostate->vtkglDisable(GL_BLEND);
 
   vtkShaderProgram *prog =
     this->RenderWindow->GetShaderCache()->ReadyShaderProgram(
@@ -868,13 +937,9 @@ void vtkAstroOpenGLImageAlgorithmHelper::Execute(
 
       this->Quad.Program->SetUniformf("zPos", (slice + 0.5) / (outDims[2]));
 
-      fbo->RenderQuad(
-        0, outDims[0] - 1,
-        0, outDims[1] - 1,
-        this->Quad.Program, this->Quad.VAO);
+      DrawSlice(fbo, ostate, outDims, this->Quad.Program, this->Quad.VAO,
+                ("iteration " + std::to_string(ii)).c_str(), slice);
       }
-    // the next iteration samples this one
-    FinishRendering();
     }
 
   // Ping-pong: even iterations write outputTex, odd ones inputTex. Download

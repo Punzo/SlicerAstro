@@ -50,6 +50,10 @@ namespace
 const int Dims[3] = {31, 23, 17};
 const double SigmatoFWHM = 2.3548200450309493;
 int failures = 0;
+/// SLICERASTRO_GPU_DIAGNOSTIC: where the GPU results differ (see Diagnose)
+bool diagnostics = false;
+/// the input of the filters compared last (Diagnose: blanks of the input)
+vtkImageData* currentInput = nullptr;
 
 //----------------------------------------------------------------------------
 vtkSmartPointer<vtkImageData> MakeCube(int scalarType, bool withBlanks)
@@ -75,6 +79,74 @@ std::vector<double> Values(vtkImageData* image)
   for (vtkIdType i = 0; i < image->GetNumberOfPoints(); ++i)
     values[i] = image->GetPointData()->GetScalars()->GetTuple1(i);
   return values;
+}
+
+//----------------------------------------------------------------------------
+/// Diagnostics: the voxels where the GPU differs, by kind: U a texel left
+/// unwritten (the value the slices are cleared to,
+/// vtkAstroOpenGLImageAlgorithmHelper::DiagnosticClearValue), N NaN computed
+/// by the GPU, X a wrong value; per slice the count and the bounding box of
+/// each kind, and the map of the first slices with differences (lower case:
+/// a blank of the input there, '.' equal, 'b' a blank of the input, equal).
+void Diagnose(const std::vector<double>& g, const std::vector<double>& c, double tolerance)
+{
+  const double sentinel = vtkAstroOpenGLImageAlgorithmHelper::DiagnosticClearValue;
+  const std::vector<double> input = currentInput ? Values(currentInput) : std::vector<double>();
+  const int sliceSize = Dims[0] * Dims[1];
+  int maps = 0;
+  for (int z = 0; z < Dims[2]; ++z)
+    {
+    std::string map;
+    int count[3] = {0, 0, 0};
+    int box[3][4] = {{Dims[0], -1, Dims[1], -1}, {Dims[0], -1, Dims[1], -1}, {Dims[0], -1, Dims[1], -1}};
+    for (int y = Dims[1] - 1; y >= 0; --y)
+      {
+      for (int x = 0; x < Dims[0]; ++x)
+        {
+        const size_t i = static_cast<size_t>(z) * sliceSize + static_cast<size_t>(y) * Dims[0] + x;
+        const bool blank = !input.empty() && std::isnan(input[i]);
+        int kind = -1;
+        if (std::fabs(g[i] - sentinel) < 0.5)
+          kind = 0;
+        else if (std::isnan(g[i]) != std::isnan(c[i]))
+          kind = 1;
+        else if (!std::isnan(c[i]) && std::fabs(g[i] - c[i]) >= tolerance)
+          kind = 2;
+        if (kind < 0)
+          {
+          map += blank ? 'b' : '.';
+          continue;
+          }
+        ++count[kind];
+        box[kind][0] = std::min(box[kind][0], x);
+        box[kind][1] = std::max(box[kind][1], x);
+        box[kind][2] = std::min(box[kind][2], y);
+        box[kind][3] = std::max(box[kind][3], y);
+        map += blank ? "unx"[kind] : "UNX"[kind];
+        }
+      map += '\n';
+      }
+    if (!count[0] && !count[1] && !count[2])
+      {
+      continue;
+      }
+    std::cout << "        z" << z << ":";
+    const char* kinds[3] = {"unwritten", "NaN", "wrong"};
+    for (int kind = 0; kind < 3; ++kind)
+      {
+      if (count[kind])
+        {
+        std::cout << " " << kinds[kind] << " " << count[kind] << " in x " << box[kind][0] << "-" << box[kind][1]
+                  << " y " << box[kind][2] << "-" << box[kind][3] << ";";
+        }
+      }
+    std::cout << std::endl;
+    if (maps < 3)
+      {
+      ++maps;
+      std::cout << "        map of z" << z << " (top row: y " << Dims[1] - 1 << ")" << std::endl << map;
+      }
+    }
 }
 
 //----------------------------------------------------------------------------
@@ -108,8 +180,8 @@ void Compare(vtkImageData* gpu, vtkImageData* cpu, double tolerance, const char*
   std::cout << std::endl;
   if (nanMismatch)
     {
-    // where the blanks differ: whole slices left unwritten by the GPU, or
-    // the neighbours of the blanks
+    // where the blanks differ (SLICERASTRO_GPU_DIAGNOSTIC: by kind, with
+    // the maps of the slices)
     int gpuOnly = 0, cpuOnly = 0;
     std::vector<int> perSlice(Dims[2], 0);
     for (size_t i = 0; i < c.size(); ++i)
@@ -129,6 +201,8 @@ void Compare(vtkImageData* gpu, vtkImageData* cpu, double tolerance, const char*
       }
     std::cout << std::endl;
     }
+  if (!ok && diagnostics)
+    Diagnose(g, c, tolerance);
   if (!ok)
     ++failures;
 }
@@ -199,6 +273,7 @@ void RunAll(int scalarType, bool withBlanks, vtkRenderWindow* renderWindow)
   for (int iso = 0; iso < 2; ++iso)
     {
     vtkSmartPointer<vtkImageData> cube = MakeCube(scalarType, withBlanks);
+    currentInput = cube;
     const std::vector<double> before = Values(cube);
     const int n[3] = {iso ? 5 : 3, 5, iso ? 5 : 7};
     vtkNew<vtkAstroOpenGLImageBox> gpu;
@@ -219,6 +294,7 @@ void RunAll(int scalarType, bool withBlanks, vtkRenderWindow* renderWindow)
   for (int iso = 0; iso < 2; ++iso)
     {
     vtkSmartPointer<vtkImageData> cube = MakeCube(scalarType, withBlanks);
+    currentInput = cube;
     const std::vector<double> before = Values(cube);
     const double fwhm[3] = {iso ? 3. : 2., 3., iso ? 3. : 4.};
     const int length[3] = {iso ? 5 : 3, 5, iso ? 5 : 7};
@@ -260,6 +336,7 @@ void RunAll(int scalarType, bool withBlanks, vtkRenderWindow* renderWindow)
   for (int iterations : {4, 7})
     {
     vtkSmartPointer<vtkImageData> cube = MakeCube(scalarType, withBlanks);
+    currentInput = cube;
     const std::vector<double> before = Values(cube);
     vtkNew<vtkAstroOpenGLImageGradient> gpu;
     gpu->SetRenderWindow(renderWindow);
@@ -391,6 +468,25 @@ int main(int, char*[])
               << vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(renderWindow) << std::endl;
     return EXIT_FAILURE;
     }
+  // SLICERASTRO_GPU_DIAGNOSTIC: the comparisons on every renderer, three
+  // times, with the diagnostics of the GPU filters and of the differences
+  const char* diagnosticValue = std::getenv("SLICERASTRO_GPU_DIAGNOSTIC");
+  diagnostics = diagnosticValue && *diagnosticValue && std::string(diagnosticValue) != "0";
+  if (diagnostics)
+    {
+    vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics(true);
+    for (int run = 1; run <= 3; ++run)
+      {
+      std::cout << "== GPU diagnostic, run " << run << " of 3" << std::endl;
+      RunAll(VTK_FLOAT, false, nullptr);
+      RunAll(VTK_FLOAT, true, nullptr);
+      RunAll(VTK_DOUBLE, true, nullptr);
+      RunAll(VTK_FLOAT, true, renderWindow);
+      }
+    vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics(false);
+    std::cout << "== GPU diagnostic: " << failures << " check(s) failed in 3 runs" << std::endl;
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
   std::string reason;
   if (!RunGPUTests(renderer, version, reason))
     {
@@ -403,6 +499,17 @@ int main(int, char*[])
   RunAll(VTK_FLOAT, true, nullptr);
   RunAll(VTK_DOUBLE, true, nullptr);
   RunAll(VTK_FLOAT, true, renderWindow);
+
+  // The targets of the draws filled with a value before each draw: the old
+  // content of a texel must not reach the result (a new texture is not
+  // initialized, e.g. NaN with the Apple Software Renderer: the draws
+  // blended with it while VTK left blending on)
+  std::cout << "-- targets filled with " << vtkAstroOpenGLImageAlgorithmHelper::DiagnosticClearValue
+            << " before each draw" << std::endl;
+  vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics(true);
+  RunAll(VTK_FLOAT, true, nullptr);
+  RunAll(VTK_FLOAT, true, renderWindow);
+  vtkAstroOpenGLImageAlgorithmHelper::SetDiagnostics(false);
 
   if (failures)
     {

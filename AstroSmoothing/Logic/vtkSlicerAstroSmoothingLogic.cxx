@@ -220,8 +220,8 @@ int vtkSlicerAstroSmoothingLogic::ApplyFilter(vtkMRMLAstroSmoothingParametersNod
 #ifdef VTK_SLICER_ASTRO_SUPPORT_OPENGL
   if (openGL)
     {
-    // the OpenGL of a Mac without a GPU (Apple Software Renderer) gives wrong
-    // results: the CPU filters there
+    // the OpenGL of a Mac without a GPU (Apple Software Renderer): the CPU
+    // filters there (vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported)
     const std::string renderer = vtkAstroOpenGLImageAlgorithmHelper::GetRendererName(renderWindow);
     if (!vtkAstroOpenGLImageAlgorithmHelper::IsRendererSupported(renderer))
       {

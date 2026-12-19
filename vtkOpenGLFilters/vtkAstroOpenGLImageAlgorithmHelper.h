@@ -112,12 +112,23 @@ public:
   /// OpenGL.
   static std::string GetRendererName(vtkRenderWindow* renderWindow);
 
-  /// Whether the GPU filters give correct results with this renderer: not
-  /// with the "Apple Software Renderer" (macOS without a GPU, e.g. a virtual
-  /// machine), which left parts of the slices it renders unwritten, at random
-  /// and with glFinish (CI, macOS 15 arm64). The callers smooth on the CPU
-  /// there. An unknown renderer ("") is tried.
+  /// Whether SlicerAstro uses the GPU filters with this renderer: not with
+  /// the "Apple Software Renderer" (macOS without a GPU, e.g. a virtual
+  /// machine), where they gave NaN at random (CI, macOS 15 arm64). The cause
+  /// was the blending VTK leaves on, fixed in Execute; the renderer stays
+  /// excluded until the GPU filters diagnostic of the macOS CI confirms the
+  /// fix with it. An unknown renderer ("") is tried.
   static bool IsRendererSupported(const std::string& renderer);
+
+  /// Diagnostics of the GPU filters (vtkAstroOpenGLFiltersTest with
+  /// SLICERASTRO_GPU_DIAGNOSTIC, macOS CI), off by default: each slice is
+  /// cleared to DiagnosticClearValue before it is drawn (a texel left
+  /// unwritten keeps that value; the old content of a target never reaches
+  /// the result), and the fragments of the draws are counted: printed with
+  /// the viewport, the scissor box and the blending when not as expected.
+  static void SetDiagnostics(bool diagnostics);
+  static bool GetDiagnostics();
+  static constexpr float DiagnosticClearValue = -7777.f;
 
  protected:
   bool ZeroBorder{true};

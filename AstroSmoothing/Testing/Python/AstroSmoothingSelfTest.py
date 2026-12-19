@@ -16,8 +16,8 @@ BOX, GAUSSIAN, GRADIENT = 0, 1, 2
 # compared with the CPU, the software OpenGL of Mesa (llvmpipe) and Apple's
 # OpenGL included: the shaders get no NaN (blanks), GLSL does not require
 # NaN support. With the Apple Software Renderer (a Mac without a GPU) the
-# module smooths on the CPU (its OpenGL leaves parts of the slices unwritten):
-# the same tests check that fallback.
+# module smooths on the CPU (vtkAstroOpenGLImageAlgorithmHelper::
+# IsRendererSupported): the same tests check that fallback.
 MINIMUM_OPENGL_VERSION = (3, 2)
 
 
