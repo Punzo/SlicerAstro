@@ -1531,6 +1531,38 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeRemoved(vtkMRMLNode *node)
     return;
     }
 
+  // the masks of a removed astronomical volume keep its FITS header: they are
+  // still saved as FITS masks (a mask without header and reference volume
+  // failed to save, and so did the whole scene). The references to the
+  // removed node are cleared after this event.
+  vtkMRMLScene* removedFrom = this->GetMRMLScene();
+  if (node->IsA("vtkMRMLAstroVolumeNode") && node->GetID() && removedFrom && !removedFrom->IsClosing())
+    {
+    const std::string geometryRole = vtkMRMLSegmentationNode::GetReferenceImageGeometryReferenceRole();
+    std::vector<vtkMRMLNode*> segmentationNodes;
+    removedFrom->GetNodesByClass("vtkMRMLSegmentationNode", segmentationNodes);
+    for (vtkMRMLNode* segmentation : segmentationNodes)
+      {
+      vtkMRMLSegmentationNode* segmentationNode = vtkMRMLSegmentationNode::SafeDownCast(segmentation);
+      const char* referenceID = segmentationNode ? segmentationNode->GetNodeReferenceID(geometryRole.c_str()) : nullptr;
+      if (!referenceID || strcmp(referenceID, node->GetID()) ||
+          segmentationNode->GetAttribute("SlicerAstro.NAXIS1") ||
+          vtkSlicerAstroVolumeLogic::IsContoursSegmentation(segmentationNode))
+        {
+        continue;
+        }
+      const int wasModifying = segmentationNode->StartModify();
+      for (const std::string& name : node->GetAttributeNames())
+        {
+        if (name.compare(0, 12, "SlicerAstro.") == 0)
+          {
+          segmentationNode->SetAttribute(name.c_str(), node->GetAttribute(name.c_str()));
+          }
+        }
+      segmentationNode->EndModify(wasModifying);
+      }
+    }
+
   if (node->IsA("vtkMRMLSegmentationNode"))
     {
     vtkUnObserveMRMLNodeMacro(node);

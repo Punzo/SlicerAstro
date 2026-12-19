@@ -166,6 +166,8 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
         self.test_MasksWithoutLabelMaps()
         self.setUp()
         self.test_AttachByWCS()
+        self.setUp()
+        self.test_MaskOfRemovedVolumeSaved()
 
     def sourceArray(self, segmentationNode, segmentID):
         """Voxels of a segment in the geometry of the mask (z, y, x)."""
@@ -546,6 +548,27 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
         reloaded = slicer.util.loadVolume(compressedFile, {"center": True})
         self.assertEqual(reloaded.GetImageData().GetDimensions(), (20, 16, 12))
         self.delayDisplay("Test passed")
+
+    def test_MaskOfRemovedVolumeSaved(self):
+        """The mask of a removed cube keeps its FITS header: the scene is still
+        saved (an orphan mask without header failed the whole save)."""
+        import AstroSampleData
+
+        logic = slicer.modules.astrovolume.logic()
+        volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        slicer.app.processEvents()
+        maskNode = logic.GetMaskSegmentationForVolume(volumeNode, True)
+        self.assertIsNotNone(maskNode)
+        naxis1 = volumeNode.GetAttribute("SlicerAstro.NAXIS1")
+        self.assertIsNone(maskNode.GetAttribute("SlicerAstro.NAXIS1"))
+        slicer.mrmlScene.RemoveNode(volumeNode)
+        slicer.app.processEvents()
+        self.assertIsNone(maskNode.GetNodeReference(
+            slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole()))
+        self.assertEqual(maskNode.GetAttribute("SlicerAstro.NAXIS1"), naxis1)
+        path = os.path.join(self.directory, "removed_cube.mrb")
+        self.assertTrue(slicer.util.saveScene(path))
+        self.assertTrue(os.path.exists(path))
 
     def waitForButtonUpdate(self):
         import time
