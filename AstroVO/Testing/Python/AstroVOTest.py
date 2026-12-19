@@ -1863,7 +1863,9 @@ class AstroVOTestTest(ScriptedLoadableModuleTest):
             self.assertTrue(until(lambda: [m for m in peerReceived() if m.get("mtype") == "image.load.fits"]),
                             state("the peer receives the cube"))
             message = [m for m in peerReceived() if m.get("mtype") == "image.load.fits"][0]
-            self.assertEqual(sampLib.localPath(message["params"]["url"]), cubePath)
+            # (compared as paths: Qt gives / on Windows, os.path.join \\)
+            self.assertEqual(os.path.normcase(os.path.normpath(sampLib.localPath(message["params"]["url"]))),
+                             os.path.normcase(os.path.normpath(cubePath)))
             self.assertTrue(until(lambda: sampClient.request(request).get("state") == "done"),
                             state("the cube request is done: " + str(sampClient.request(request))))
 
