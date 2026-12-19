@@ -1813,14 +1813,17 @@ void qSlicerAstroReprojectModuleWidget::finishReprojection(bool success)
   // the Workbench the views are not changed (the output is a product of the
   // input there)
   const std::vector<vtkMRMLAstroVolumeNode*> inputs = d->logic()->GetInputVolumes(d->parametersNode);
-  const char* outputID = d->parametersNode->GetOutputVolumeNodeID();
+  // a copy: the views may modify the parameters node (and release its string)
+  const std::string outputID = d->parametersNode->GetOutputVolumeNodeID() ?
+    d->parametersNode->GetOutputVolumeNodeID() : "";
   qSlicerApplication* app = qSlicerApplication::application();
   qSlicerAbstractCoreModule* astroVolume = app ? app->moduleManager()->module("AstroVolume") : nullptr;
   qSlicerAstroVolumeModuleWidget* astroVolumeWidget = astroVolume ?
     dynamic_cast<qSlicerAstroVolumeModuleWidget*>(astroVolume->widgetRepresentation()) : nullptr;
-  if (d->isModulePanel() && astroVolumeWidget && !inputs.empty() && outputID)
+  if (d->isModulePanel() && astroVolumeWidget && !inputs.empty() && !outputID.empty())
     {
-    astroVolumeWidget->setThreeComparativeView(inputs[0]->GetID(), outputID, outputID);
+    const std::string inputID = inputs[0]->GetID() ? inputs[0]->GetID() : "";
+    astroVolumeWidget->setThreeComparativeView(inputID.c_str(), outputID.c_str(), outputID.c_str());
     }
 }
 

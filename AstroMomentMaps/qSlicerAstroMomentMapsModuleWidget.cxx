@@ -166,6 +166,11 @@ public:
   /// Number of maps to compute (1 and 2 need 0, 2 needs 1)
   void updateRunButton();
   void updateResults();
+  /// ID of the map of the moment (0, 1, 2) in the parameters node. Read
+  /// it where it is used: setting a selector or a card can modify the
+  /// parameters node (its slots, a nested update of the panel), which
+  /// releases the strings of the IDs read before
+  const char* outputID(int moment) const;
   void showMap(const char* volumeID, const char* sliceNodeID, const char* compositeNodeID);
   /// A map in place of its cube in a channel-map view, or the cube back
   /// (vtkSlicerAstroVolumeLogic::ToggleProductInViews)
@@ -625,6 +630,22 @@ void qSlicerAstroMomentMapsModuleWidgetPrivate::updateRunButton()
 }
 
 //-----------------------------------------------------------------------------
+const char* qSlicerAstroMomentMapsModuleWidgetPrivate::outputID(int moment) const
+{
+  if (!this->parametersNode)
+    {
+    return nullptr;
+    }
+  switch (moment)
+    {
+    case 0: return this->parametersNode->GetZeroMomentVolumeNodeID();
+    case 1: return this->parametersNode->GetFirstMomentVolumeNodeID();
+    case 2: return this->parametersNode->GetSecondMomentVolumeNodeID();
+    default: return nullptr;
+    }
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroMomentMapsModuleWidgetPrivate::updateResults()
 {
   Q_Q(qSlicerAstroMomentMapsModuleWidget);
@@ -632,16 +653,14 @@ void qSlicerAstroMomentMapsModuleWidgetPrivate::updateResults()
     {
     return;
     }
-  const char* ids[3] = {this->parametersNode->GetZeroMomentVolumeNodeID(),
-                        this->parametersNode->GetFirstMomentVolumeNodeID(),
-                        this->parametersNode->GetSecondMomentVolumeNodeID()};
   qSlicerAstroResultCard* cards[3] = {this->ZeroMomentResult, this->FirstMomentResult, this->SecondMomentResult};
   vtkMRMLAstroVolumeNode* input = this->inputVolume();
   QList<bool> visible;
   for (int i = 0; i < 3; i++)
     {
-    vtkMRMLAstroVolumeNode* map = ids[i] ?
-      vtkMRMLAstroVolumeNode::SafeDownCast(q->mrmlScene()->GetNodeByID(ids[i])) : nullptr;
+    const char* id = this->outputID(i);
+    vtkMRMLAstroVolumeNode* map = id ?
+      vtkMRMLAstroVolumeNode::SafeDownCast(q->mrmlScene()->GetNodeByID(id)) : nullptr;
     // only the maps of the current input (with data)
     const bool show = map && map != input && map->GetImageData() &&
                       StringToInt(map->GetAttribute("SlicerAstro.NAXIS")) == 2;
@@ -1328,14 +1347,13 @@ void qSlicerAstroMomentMapsModuleWidget::onMRMLAstroMomentMapsParametersNodeModi
   vtkMRMLAstroVolumeNode *inputVolumeNode = d->inputVolume();
   d->InputVolumeNodeSelector->setCurrentNode(inputVolumeNode);
 
-  const char* outputIDs[3] = {d->parametersNode->GetZeroMomentVolumeNodeID(),
-                              d->parametersNode->GetFirstMomentVolumeNodeID(),
-                              d->parametersNode->GetSecondMomentVolumeNodeID()};
   qMRMLNodeComboBox* outputs[3] = {d->ZeroMomentVolumeNodeSelector, d->FirstMomentVolumeNodeSelector,
                                    d->SecondMomentVolumeNodeSelector};
   for (int i = 0; i < 3; i++)
     {
-    outputs[i]->setCurrentNode(outputIDs[i] ? this->mrmlScene()->GetNodeByID(outputIDs[i]) : nullptr);
+    // the ID of now: the previous selector may have changed it
+    const char* id = d->outputID(i);
+    outputs[i]->setCurrentNode(id ? this->mrmlScene()->GetNodeByID(id) : nullptr);
     }
 
   const bool maskActive = d->parametersNode->GetMaskActive();
