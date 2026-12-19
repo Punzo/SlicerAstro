@@ -493,11 +493,15 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
         os.makedirs(directory, exist_ok=True)
         cdelt = 0.001  # degrees: 3.6"
         beamPixels = 4.0  # FWHM of the beam
-        n, channels = 64, 5
+        # an HI cube: an unresolved source (the beam), its line (Gaussian, 2 Jy
+        # at its peak, FWHM about 9 channels) in 32 channels
+        n, channels = 64, 32
+        peak = channels // 2
         y, x = np.mgrid[0:n, 0:n]
         sigma = beamPixels / (2 * math.sqrt(2 * math.log(2)))
         source = np.exp(-((x - 32) ** 2 + (y - 32) ** 2) / (2 * sigma ** 2))
-        cube = np.repeat((2.0 * source)[np.newaxis], channels, axis=0).astype(np.float32)  # 2 Jy point source
+        line = 2.0 * np.exp(-((np.arange(channels) - peak) ** 2) / (2 * 4.0 ** 2))
+        cube = (line[:, np.newaxis, np.newaxis] * source[np.newaxis]).astype(np.float32)
         path = os.path.join(directory, "beam.fits")
         beam = beamPixels * cdelt
         writeFITS(path, cube, -32, celestialWCS(crpix=(33.0, 33.0), cdelt=(-cdelt, cdelt)) + radioVelocityWCS() +
@@ -526,12 +530,14 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
         expectedBeam = math.hypot(beamPixels, 3.0) * cdelt
         self.assertAlmostEqual(float(output.GetAttribute("SlicerAstro.BMAJ")) / expectedBeam, 1.0, delta=1e-6)
         self.assertAlmostEqual(float(output.GetAttribute("SlicerAstro.BMIN")) / expectedBeam, 1.0, delta=1e-6)
-        # point source: its peak in Jy/beam is kept (sampled Gaussians: 1%)
-        self.assertAlmostEqual(computed[2].max() / cube[2].max(), 1.0, delta=0.01)
-        # flux: sum * pixel area / beam area
-        fluxIn = cube[2].sum() / ((math.pi / (4 * math.log(2))) * beamPixels ** 2)
-        fluxOut = computed[2].sum() / ((math.pi / (4 * math.log(2))) * (expectedBeam / cdelt) ** 2)
-        self.assertAlmostEqual(fluxOut / fluxIn, 1.0, delta=1e-3)
+        # point source: its peak in Jy/beam is kept in every channel of its
+        # line (sampled Gaussians: 1%), and its flux (sum * pixel area / beam
+        # area): the line profile is unchanged by the smoothing on the sky
+        for k in (peak, peak - 6, peak + 6):
+            self.assertAlmostEqual(computed[k].max() / cube[k].max(), 1.0, delta=0.01)
+            fluxIn = cube[k].sum() / ((math.pi / (4 * math.log(2))) * beamPixels ** 2)
+            fluxOut = computed[k].sum() / ((math.pi / (4 * math.log(2))) * (expectedBeam / cdelt) ** 2)
+            self.assertAlmostEqual(fluxOut / fluxIn, 1.0, delta=1e-3)
 
         # rotated elliptical kernel: FWHM 4 x 2 pixels, Rz 30 degrees; with
         # RA increasing to the left (CDELT1 < 0) its major axis is at
