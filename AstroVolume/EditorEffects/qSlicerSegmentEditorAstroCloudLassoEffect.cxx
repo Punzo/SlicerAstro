@@ -1007,16 +1007,20 @@ namespace
 // and a set each would make every key ambiguous (Qt then triggers none). A
 // key goes to the effect whose options are shown, else to the last one
 // activated.
+// The lists are never destroyed: the effects are deleted at exit by the
+// cleanup of the effect factory of Slicer (a static object, created before
+// these lists and so destroyed after them), and their destructor removes
+// them from the lists.
 QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>& activeCloudLassoEffects()
 {
-  static QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>> effects;
-  return effects;
+  static auto* effects = new QList<QPointer<qSlicerSegmentEditorAstroCloudLassoEffect>>;
+  return *effects;
 }
 
 QList<QPointer<QShortcut>>& cloudLassoShortcuts()
 {
-  static QList<QPointer<QShortcut>> shortcuts;
-  return shortcuts;
+  static auto* shortcuts = new QList<QPointer<QShortcut>>;
+  return *shortcuts;
 }
 
 qSlicerSegmentEditorAstroCloudLassoEffect* cloudLassoShortcutTarget()
