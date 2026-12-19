@@ -21,6 +21,10 @@ on:
         description: "Also measure the code coverage (linux job)"
         type: boolean
         default: false
+      sanitize:
+        description: "Also run the tests with AddressSanitizer (linux job)"
+        type: boolean
+        default: false
   push:
     branches: [main, master]
     paths-ignore: ["docs/**", "**.md"]
@@ -98,6 +102,35 @@ jobs:
             /mnt/work/coverage-work/coverage/*.txt
             /mnt/work/coverage-work/coverage/*.md
             /mnt/work/coverage-work/coverage/logs/
+          if-no-files-found: ignore
+
+      # weekly (and on demand): SlicerAstro built again with AddressSanitizer
+      # against the same 3D Slicer, tests run with the ASan runtime preloaded:
+      # the out-of-bounds and use-after-free accesses of the SlicerAstro code,
+      # the double and invalid frees of the whole process, with their stacks
+      - name: AddressSanitizer
+        id: asan
+        if: success() && (github.event_name == 'schedule' || inputs.sanitize)
+        run: |
+          set -o pipefail
+          # ASan maps its shadow memory at fixed addresses: with the 32 random
+          # bits of the mmap addresses of the runner kernel, it can fail at start
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          status=0
+          .github/ci/sanitize/asan.sh "$GITHUB_WORKSPACE" "$WORK/build/Slicer-build" "$WORK/asan-work" 2>&1 | tee "$WORK/asan.log" || status=$?
+          cat "$WORK/asan-work/asan/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          echo "::notice title=AddressSanitizer::$(head -1 "$WORK/asan-work/asan/summary.md" 2>/dev/null) $(grep -E 'tests passed' "$WORK/asan-work/build/inner-build/ctest.log" 2>/dev/null | tail -1)"
+          exit $status
+
+      - name: AddressSanitizer reports
+        if: always() && steps.asan.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: asan
+          path: |
+            /mnt/work/asan-work/asan/
+            /mnt/work/asan-work/build/inner-build/ctest.log
+            /mnt/work/asan-work/build/inner-build/Testing/Temporary/
           if-no-files-found: ignore
 
       - name: Save the compiler cache

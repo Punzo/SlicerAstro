@@ -45,6 +45,13 @@ option(SLICERASTRO_COVERAGE "Instrument the SlicerAstro code for code coverage (
 mark_as_advanced(SLICERASTRO_COVERAGE)
 mark_as_superbuild(SLICERASTRO_COVERAGE)
 
+# Sanitizers (e.g. "address"): the SlicerAstro code only, as the coverage; the
+# tests are run with the runtime preloaded in 3D Slicer, which is not
+# instrumented (.github/ci/sanitize/asan.sh)
+set(SLICERASTRO_SANITIZE "" CACHE STRING "Instrument the SlicerAstro code with these sanitizers (-fsanitize=...), e.g. address")
+mark_as_advanced(SLICERASTRO_SANITIZE)
+mark_as_superbuild(VARS SLICERASTRO_SANITIZE:STRING)
+
 #-----------------------------------------------------------------------------
 # SuperBuild setup
 option(${EXTENSION_NAME}_SUPERBUILD "Build ${EXTENSION_NAME} and the projects it depends on." ON)
@@ -64,6 +71,10 @@ endif()
 if(SLICERASTRO_COVERAGE)
   add_compile_options(--coverage)
   add_link_options(--coverage)
+endif()
+if(SLICERASTRO_SANITIZE)
+  add_compile_options(-fsanitize=${SLICERASTRO_SANITIZE} -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${SLICERASTRO_SANITIZE})
 endif()
 
 #-----------------------------------------------------------------------------
