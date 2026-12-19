@@ -110,7 +110,7 @@ if [ ! -e "${reports[0]}" ]; then
   echo "No AddressSanitizer report." | tee "$summary"
 else
   # grouped by error (the same error is reported by each test reaching it)
-  python3 "$HERE/asan_summary.py" "${reports[@]}" | tee "$summary"
+  python3 "$HERE/asan_summary.py" --source "$SOURCE" "${reports[@]}" | tee "$summary"
   status=1
 fi
 exit $status
