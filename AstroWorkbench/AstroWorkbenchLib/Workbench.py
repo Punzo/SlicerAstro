@@ -1947,15 +1947,20 @@ class Workbench:
         """3D views: the dark sky in the dark theme, Slicer's gradient in the
         light theme, and no bounding box. The default view node of the scene
         has the same values, so the views keep them when a scene is closed or
-        loaded (the view nodes are reset to the default node)."""
+        loaded (the view nodes are reset to the default node). Only these
+        values: the others of the current default node are kept (the surface
+        smoothing applied by the Volume rendering settings at startup was lost
+        at the next scene close, and with it the smoothing of the views)."""
         color, color2 = (VIEW_COLOR, VIEW_COLOR) if theme().dark else LIGHT_VIEW_COLORS
         scene = slicer.mrmlScene
-        if "defaultViewNode" not in self.saved:
-            self.saved["defaultViewNode"] = scene.GetDefaultNodeByClass("vtkMRMLViewNode")
+        current = scene.GetDefaultNodeByClass("vtkMRMLViewNode")
+        if "defaultViewStyle" not in self.saved:
+            reference = current if current is not None else slicer.vtkMRMLViewNode()
+            self.saved["defaultViewStyle"] = (tuple(reference.GetBackgroundColor()),
+                                              tuple(reference.GetBackgroundColor2()), reference.GetBoxVisible())
         default = slicer.vtkMRMLViewNode()
-        previous = self.saved["defaultViewNode"]
-        if previous is not None:
-            default.Copy(previous)
+        if current is not None:
+            default.Copy(current)
         default.SetBackgroundColor(*color)
         default.SetBackgroundColor2(*color2)
         default.SetBoxVisible(False)
@@ -2514,12 +2519,18 @@ class Workbench:
         mainWindow.restoreState(self.saved["state"])
         self.views.remove()
         self.visibility.exit()
-        # default view node of the scene restored
-        previousDefault = self.saved.pop("defaultViewNode", None)
-        if previousDefault is not None:
-            slicer.mrmlScene.AddDefaultNode(previousDefault)
-        else:
-            slicer.mrmlScene.AddDefaultNode(slicer.vtkMRMLViewNode())
+        # the colours and the box of the default view node of the scene as they
+        # were (its other values as they are now)
+        style = self.saved.pop("defaultViewStyle", None)
+        current = slicer.mrmlScene.GetDefaultNodeByClass("vtkMRMLViewNode")
+        default = slicer.vtkMRMLViewNode()
+        if current is not None:
+            default.Copy(current)
+        if style is not None:
+            default.SetBackgroundColor(*style[0])
+            default.SetBackgroundColor2(*style[1])
+            default.SetBoxVisible(style[2])
+        slicer.mrmlScene.AddDefaultNode(default)
         # Slicer's slice intersections as they were
         for operation, enabled in self.saved.get("intersections", []):
             slicer.app.applicationLogic().SetIntersectingSlicesEnabled(
