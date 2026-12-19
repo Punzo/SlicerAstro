@@ -618,6 +618,15 @@ bool SetOutputVolume(vtkMRMLAstroVolumeNode* volume, vtkImageData* image, const 
     {
     volume->SetAttribute("SlicerAstro.RESTFREQ", NumberString(displayWCS->restfrq).c_str());
     }
+  // the second reference of the spectral axis (DRVAL3, DUNIT3: e.g. the
+  // velocity at the reference frequency) no longer applies: the output axis
+  // is resampled and given as a velocity. The values of vtkFITSReader for a
+  // cube without them: every cube has them (the modules read them).
+  if (naxis > 2)
+    {
+    volume->SetAttribute("SlicerAstro.DRVAL3", "0.");
+    volume->SetAttribute("SlicerAstro.DUNIT3", "NONE");
+    }
   // rotation of the celestial axes (CROTA2, used by SlicerAstro), from the
   // linear transformation, as for the files read by vtkFITSReader
   if (displayWCS->lng >= 0 && displayWCS->lat >= 0)

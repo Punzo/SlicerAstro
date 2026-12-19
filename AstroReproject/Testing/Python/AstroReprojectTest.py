@@ -436,6 +436,11 @@ class AstroReprojectTestTest(ScriptedLoadableModuleTest):
             centre = self.lineCentre(output, 4, 4)
             vrad = centre if spectralType == "FREQ" else c * (1. - 1. / (1. + centre / c))
             self.assertAlmostEqual(vrad, v0, delta=300., msg=spectralType)
+            # the keywords every cube has (vtkFITSReader), read by the other
+            # modules (e.g. Modeling): the second reference of the spectral
+            # axis no longer applies to the resampled axis
+            self.assertEqual(output.GetAttribute("SlicerAstro.DUNIT3"), "NONE", spectralType)
+            self.assertEqual(output.GetAttribute("SlicerAstro.DRVAL3"), "0.", spectralType)
             slicer.mrmlScene.RemoveNode(output)
 
     def test_SpectralFrames(self):
