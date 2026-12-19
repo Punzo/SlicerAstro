@@ -1604,8 +1604,9 @@ void qSlicerAstroModelingModuleWidgetPrivate::updateRingPlot()
     x << radii->GetTuple1(row);
     y << values->GetTuple1(row);
     }
-  const char* unit = table->GetColumnUnitLabel(this->RingColumn.toUtf8().constData()).c_str();
-  QString unitText = QString::fromUtf8(unit).section(' ', 0, 0);
+  // the label is returned by value: converted before the string is destroyed
+  const std::string unit = table->GetColumnUnitLabel(this->RingColumn.toStdString());
+  QString unitText = QString::fromStdString(unit).section(' ', 0, 0);
   this->RingPlot->setRings(x, y, unitText);
 }
 
