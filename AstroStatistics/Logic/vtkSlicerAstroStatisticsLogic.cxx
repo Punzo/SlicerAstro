@@ -1003,6 +1003,8 @@ vtkMRMLMarkupsROINode* vtkSlicerAstroStatisticsLogic::EnsureStatisticsROI(vtkMRM
     return nullptr;
     }
   roiNode->CreateDefaultDisplayNodes();
+  // a box of the cube: not drawn on a PV diagram
+  vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(roiNode);
   pnode->SetROINode(roiNode);
   this->FitROIToInputVolume(pnode);
   return roiNode;

@@ -512,6 +512,8 @@ bool vtkSlicerAstroPVSliceLogic::CreateAndSetLine(vtkMRMLAstroPVSliceParametersN
   }
 
   displayNode->SetGlyphScale(2.5);
+  // on the map of the cube: not drawn on a PV diagram
+  vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(LineNode);
 
   return true;
 }

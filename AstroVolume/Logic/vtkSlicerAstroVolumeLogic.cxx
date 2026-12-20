@@ -84,6 +84,7 @@
 #include <vtkMRMLViewNode.h>
 #include <vtkMRMLTableNode.h>
 #include <vtkMRMLMarkupsFiducialNode.h>
+#include <vtkMRMLMarkupsDisplayNode.h>
 #include <vtkSlicerVolumeRenderingLogic.h>
 #include <vtkMRMLVolumeNode.h>
 #include <vtkMRMLVolumePropertyNode.h>
@@ -282,6 +283,7 @@ void vtkSlicerAstroVolumeLogic::SetMRMLSceneInternal(vtkMRMLScene * newScene)
   this->SetAndObserveMRMLSceneEventsInternal(newScene, events.GetPointer());
   SetAstroAxisLabels(newScene);
   this->ObserveSelectionNode();
+  this->ObserveViewsOfMarkups();
   this->AddAstroColorTables();
   this->ApplySceneSettings();
 }
@@ -371,6 +373,331 @@ void vtkSlicerAstroVolumeLogic::ApplySceneSettings()
       {
       viewNode->SetVolumeRenderingQuality(this->DefaultVolumeRenderingQuality);
       }
+    }
+}
+
+//----------------------------------------------------------------------------
+namespace
+{
+// Attributes of a markups display node whose views were changed for the
+// slice views showing a PV diagram: the views set (to know whether they were
+// changed since by the owner of the markups), the views removed (given back
+// later) and whether the node was shown in all the views
+const char* PVDiagramViewsSetAttribute = "SlicerAstro.PVDiagramViews.Set";
+const char* PVDiagramViewsHiddenAttribute = "SlicerAstro.PVDiagramViews.Hidden";
+const char* PVDiagramViewsAllAttribute = "SlicerAstro.PVDiagramViews.All";
+// The view of markups left without views (an empty list is all the views; the
+// ShowInAllViewsByDefault of the owner is kept, e.g. for its
+// RemoveAllViewNodeIDs meaning all the views)
+const char* NoViewNodeID = "SlicerAstro.NoView";
+
+std::vector<std::string> DisplayViewNodeIDs(vtkMRMLDisplayNode* displayNode)
+{
+  std::vector<std::string> ids;
+  for (int index = 0; index < displayNode->GetNumberOfViewNodeIDs(); index++)
+    {
+    if (const char* id = displayNode->GetNthViewNodeID(index))
+      {
+      ids.emplace_back(id);
+      }
+    }
+  return ids;
+}
+
+// IDs separated by spaces, ended by ";" (an empty list is not an empty
+// attribute)
+std::string JoinViewNodeIDs(const std::vector<std::string>& ids)
+{
+  std::string joined;
+  for (const std::string& id : ids)
+    {
+    joined += id + " ";
+    }
+  return joined + ";";
+}
+
+std::vector<std::string> SplitViewNodeIDs(const char* joined)
+{
+  std::vector<std::string> ids;
+  std::istringstream stream(joined ? joined : "");
+  std::string id;
+  while (stream >> id)
+    {
+    if (id != ";")
+      {
+      ids.push_back(id);
+      }
+    }
+  return ids;
+}
+
+void SetAttributeIfChanged(vtkMRMLNode* node, const char* name, const char* value)
+{
+  const char* current = node->GetAttribute(name);
+  if (!value)
+    {
+    if (current)
+      {
+      node->RemoveAttribute(name);
+      }
+    }
+  else if (!current || strcmp(current, value) != 0)
+    {
+    node->SetAttribute(name, value);
+    }
+}
+
+// IDs of the slice views whose background is a PV diagram (removed: a
+// volume being removed from the scene, still referenced by the views)
+std::set<std::string> PVDiagramViewNodeIDs(vtkMRMLScene* scene, vtkMRMLNode* removed = nullptr)
+{
+  std::set<std::string> views;
+  std::vector<vtkMRMLNode*> composites;
+  scene->GetNodesByClass("vtkMRMLSliceCompositeNode", composites);
+  for (vtkMRMLNode* node : composites)
+    {
+    vtkMRMLSliceCompositeNode* composite = vtkMRMLSliceCompositeNode::SafeDownCast(node);
+    const char* volumeID = composite ? composite->GetBackgroundVolumeID() : nullptr;
+    vtkMRMLNode* volume = volumeID ? scene->GetNodeByID(volumeID) : nullptr;
+    if (volume && volume == removed)
+      {
+      continue;
+      }
+    const char* dataModel = volume ? volume->GetAttribute("SlicerAstro.DATAMODEL") : nullptr;
+    if (!dataModel || strcmp(dataModel, "PVDIAGRAM") != 0 || !composite->GetLayoutName())
+      {
+      continue;
+      }
+    vtkMRMLNode* sliceNode = scene->GetSingletonNode(composite->GetLayoutName(), "vtkMRMLSliceNode");
+    if (sliceNode && sliceNode->GetID())
+      {
+      views.insert(sliceNode->GetID());
+      }
+    }
+  return views;
+}
+
+// The views of a markups display node for the slice views showing a PV
+// diagram (pvViews): the views wanted by the owner of the markups (those it
+// set, or those set here and the views removed), without the PV diagram
+// views for markups in the space of the cubes
+void ApplyPVDiagramViews(vtkMRMLDisplayNode* display, bool cubeSpace, const std::set<std::string>& pvViews)
+{
+  vtkMRMLScene* scene = display->GetScene();
+  if (!scene)
+    {
+    return;
+    }
+  const std::vector<std::string> current = DisplayViewNodeIDs(display);
+  const char* viewsSet = display->GetAttribute(PVDiagramViewsSetAttribute);
+  bool all = false;
+  std::vector<std::string> owner;
+  if (viewsSet && JoinViewNodeIDs(current) == viewsSet)
+    {
+    // the views set here: the owner's are these and the views removed
+    all = display->GetAttribute(PVDiagramViewsAllAttribute) != nullptr;
+    if (!all)
+      {
+      for (const std::string& id : current)
+        {
+        if (id != NoViewNodeID)
+          {
+          owner.push_back(id);
+          }
+        }
+      for (const std::string& id : SplitViewNodeIDs(display->GetAttribute(PVDiagramViewsHiddenAttribute)))
+        {
+        if (std::find(owner.begin(), owner.end(), id) == owner.end())
+          {
+          owner.push_back(id);
+          }
+        }
+      }
+    }
+  else
+    {
+    // the views of the owner (also when it changed them since)
+    all = display->GetVisibleInAllViews();
+    if (!all)
+      {
+      owner = current;
+      }
+    }
+
+  const bool hide = cubeSpace && !pvViews.empty();
+  std::vector<std::string> wanted;
+  std::vector<std::string> hidden;
+  if (all && hide)
+    {
+    std::vector<vtkMRMLNode*> viewNodes;
+    scene->GetNodesByClass("vtkMRMLAbstractViewNode", viewNodes);
+    for (vtkMRMLNode* viewNode : viewNodes)
+      {
+      if (viewNode->GetID() && !pvViews.count(viewNode->GetID()))
+        {
+        wanted.emplace_back(viewNode->GetID());
+        }
+      }
+    }
+  else if (!all)
+    {
+    for (const std::string& id : owner)
+      {
+      (hide && pvViews.count(id) ? hidden : wanted).push_back(id);
+      }
+    }
+  const bool changed = all ? hide : !hidden.empty();
+  if (changed && wanted.empty())
+    {
+    wanted.emplace_back(NoViewNodeID);
+    }
+
+  const int wasModifying = display->StartModify();
+  if (!changed)
+    {
+    // the views of the owner
+    if (all)
+      {
+      if (!current.empty())
+        {
+        display->RemoveAllViewNodeIDs();
+        }
+      }
+    else if (current != owner)
+      {
+      display->SetViewNodeIDs(owner);
+      }
+    SetAttributeIfChanged(display, PVDiagramViewsSetAttribute, nullptr);
+    SetAttributeIfChanged(display, PVDiagramViewsHiddenAttribute, nullptr);
+    SetAttributeIfChanged(display, PVDiagramViewsAllAttribute, nullptr);
+    }
+  else
+    {
+    if (current != wanted)
+      {
+      display->SetViewNodeIDs(wanted);
+      }
+    SetAttributeIfChanged(display, PVDiagramViewsSetAttribute, JoinViewNodeIDs(wanted).c_str());
+    SetAttributeIfChanged(display, PVDiagramViewsHiddenAttribute, JoinViewNodeIDs(hidden).c_str());
+    SetAttributeIfChanged(display, PVDiagramViewsAllAttribute, all ? "1" : nullptr);
+    }
+  display->EndModify(wasModifying);
+}
+
+// guard: the changes of the views modify the display nodes, observed
+bool UpdatingPVDiagramViews = false;
+
+void UpdateMarkupsViews(vtkMRMLMarkupsNode* markupsNode, const std::set<std::string>& pvViews)
+{
+  const bool cubeSpace =
+    markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName()) != nullptr;
+  for (int index = 0; index < markupsNode->GetNumberOfDisplayNodes(); index++)
+    {
+    vtkMRMLDisplayNode* display = markupsNode->GetNthDisplayNode(index);
+    // markups not in the space of the cubes and not changed here: nothing
+    // to do
+    if (display && (cubeSpace || display->GetAttribute(PVDiagramViewsSetAttribute)))
+      {
+      ApplyPVDiagramViews(display, cubeSpace, pvViews);
+      }
+    }
+}
+
+void UpdateAllMarkupsViews(vtkMRMLScene* scene, vtkMRMLNode* removed)
+{
+  if (!scene || UpdatingPVDiagramViews)
+    {
+    return;
+    }
+  UpdatingPVDiagramViews = true;
+  const std::set<std::string> pvViews = PVDiagramViewNodeIDs(scene, removed);
+  std::vector<vtkMRMLNode*> markupsNodes;
+  scene->GetNodesByClass("vtkMRMLMarkupsNode", markupsNodes);
+  for (vtkMRMLNode* node : markupsNodes)
+    {
+    if (vtkMRMLMarkupsNode* markupsNode = vtkMRMLMarkupsNode::SafeDownCast(node))
+      {
+      UpdateMarkupsViews(markupsNode, pvViews);
+      }
+    }
+  UpdatingPVDiagramViews = false;
+}
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(vtkMRMLMarkupsNode* markupsNode)
+{
+  if (!markupsNode)
+    {
+    return;
+    }
+  if (!markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName()))
+    {
+    markupsNode->SetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName(), "1");
+    }
+  vtkMRMLScene* scene = markupsNode->GetScene();
+  if (scene && !UpdatingPVDiagramViews)
+    {
+    UpdatingPVDiagramViews = true;
+    UpdateMarkupsViews(markupsNode, PVDiagramViewNodeIDs(scene));
+    UpdatingPVDiagramViews = false;
+    }
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsPVDiagramView(vtkMRMLSliceNode* sliceNode)
+{
+  return sliceNode && sliceNode->GetScene() && sliceNode->GetID() &&
+         PVDiagramViewNodeIDs(sliceNode->GetScene()).count(sliceNode->GetID()) > 0;
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(vtkMRMLScene* scene)
+{
+  UpdateAllMarkupsViews(scene, nullptr);
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::ObserveViewsOfMarkups(vtkMRMLNode* node)
+{
+  vtkMRMLScene* scene = this->GetMRMLScene();
+  if (!scene)
+    {
+    return;
+    }
+  std::vector<vtkMRMLNode*> nodes;
+  if (node)
+    {
+    nodes.push_back(node);
+    }
+  else
+    {
+    scene->GetNodesByClass("vtkMRMLSliceCompositeNode", nodes);
+    scene->GetNodesByClass("vtkMRMLMarkupsNode", nodes);
+    }
+  for (vtkMRMLNode* observed : nodes)
+    {
+    vtkNew<vtkIntArray> events;
+    if (vtkMRMLSliceCompositeNode::SafeDownCast(observed))
+      {
+      // the volumes shown in the slice views (a PV diagram or not)
+      events->InsertNextValue(vtkCommand::ModifiedEvent);
+      }
+    else if (vtkMRMLMarkupsNode::SafeDownCast(observed))
+      {
+      // display nodes added or modified (their views set by their owner)
+      events->InsertNextValue(vtkMRMLDisplayableNode::DisplayModifiedEvent);
+      events->InsertNextValue(vtkMRMLNode::ReferenceAddedEvent);
+      }
+    else
+      {
+      continue;
+      }
+    vtkObserveMRMLNodeEventsMacro(observed, events.GetPointer());
+    }
+  if (!scene->IsImporting() && !scene->IsBatchProcessing())
+    {
+    vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(scene);
     }
 }
 
@@ -1149,6 +1476,8 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneEndBatchProcess()
   // views created or reset during the batch processing (e.g. the startup of
   // the application) draw the labels of the sky
   SetAstroAxisLabels(this->GetMRMLScene());
+  // markups and slice views added during the batch processing
+  this->ObserveViewsOfMarkups();
 }
 
 //----------------------------------------------------------------------------
@@ -1197,6 +1526,8 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneEndImport()
   this->UpdateSliceOrientationPresets();
   // markups of the scene (their measurements were read as static copies)
   this->UpdateAllAstroMeasurements();
+  // their views (and those of the slice views showing a PV diagram)
+  this->ObserveViewsOfMarkups();
 
   std::vector<vtkMRMLNode*> segmentationNodes;
   this->GetMRMLScene()->GetNodesByClass("vtkMRMLSegmentationNode", segmentationNodes);
@@ -1253,6 +1584,18 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
   if (vtkMRMLMarkupsNode* markupsNode = vtkMRMLMarkupsNode::SafeDownCast(node))
     {
     vtkSlicerAstroVolumeLogic::UpdateAstroMeasurements(markupsNode);
+    }
+  // markups in the space of the cubes not drawn in the slice views showing a
+  // PV diagram (their views follow the volumes of the slice views; a new view
+  // is added to the markups shown in all the views)
+  if (node->IsA("vtkMRMLMarkupsNode") || node->IsA("vtkMRMLSliceCompositeNode"))
+    {
+    this->ObserveViewsOfMarkups(node);
+    }
+  else if (node->IsA("vtkMRMLAbstractViewNode") && !this->GetMRMLScene()->IsImporting() &&
+           !this->GetMRMLScene()->IsBatchProcessing())
+    {
+    vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(this->GetMRMLScene());
     }
   if (node->IsA("vtkMRMLSelectionNode"))
     {
@@ -1529,6 +1872,15 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeRemoved(vtkMRMLNode *node)
   if (!node)
     {
     return;
+    }
+
+  // a PV diagram removed: the views showing it show none (the references to
+  // it are cleared after this event); markups of the cubes back there
+  const char* removedDataModel = node->GetAttribute("SlicerAstro.DATAMODEL");
+  if (removedDataModel && !strcmp(removedDataModel, "PVDIAGRAM") && this->GetMRMLScene() &&
+      !this->GetMRMLScene()->IsClosing())
+    {
+    UpdateAllMarkupsViews(this->GetMRMLScene(), node);
     }
 
   // the masks of a removed astronomical volume keep its FITS header: they are
@@ -4717,6 +5069,11 @@ vtkMRMLMarkupsROINode* vtkSlicerAstroVolumeLogic::GetVolumeRenderingROINode(vtkM
     // created on request by the Volume Rendering module, fitted to the volume
     roiNode = vtkMRMLMarkupsROINode::SafeDownCast(this->VolumeRenderingLogic->CreateROINode(displayNode));
     }
+  // the cropping box of the cube: not drawn on a PV diagram
+  if (roiNode && !roiNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName()))
+    {
+    vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(roiNode);
+    }
   return roiNode;
 }
 
@@ -6927,6 +7284,33 @@ void vtkSlicerAstroVolumeLogic::ProcessMRMLNodesEvents(vtkObject* caller, unsign
   if (volumePropertyNode && event == vtkCommand::ModifiedEvent)
     {
     this->EnsureVolumePropertyTransferFunctionGaps(volumePropertyNode);
+    return;
+    }
+  // a slice view shows another volume (a PV diagram or not), or the views of
+  // markups set by their owner: markups in the space of the cubes not drawn
+  // in the slice views showing a PV diagram
+  if ((vtkMRMLSliceCompositeNode::SafeDownCast(caller) && event == vtkCommand::ModifiedEvent) ||
+      (vtkMRMLMarkupsNode::SafeDownCast(caller) && (event == vtkMRMLDisplayableNode::DisplayModifiedEvent ||
+                                                     event == vtkMRMLNode::ReferenceAddedEvent)))
+    {
+    vtkMRMLScene* scene = this->GetMRMLScene();
+    if (scene && !scene->IsImporting() && !scene->IsBatchProcessing())
+      {
+      vtkMRMLMarkupsNode* markupsNode = vtkMRMLMarkupsNode::SafeDownCast(caller);
+      if (markupsNode)
+        {
+        // only this one (its display nodes are modified often, e.g. by the
+        // mouse over them)
+        if (markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName()))
+          {
+          vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(markupsNode);
+          }
+        }
+      else
+        {
+        vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(scene);
+        }
+      }
     return;
     }
   vtkMRMLAstroVolumeNode* astroVolume = vtkMRMLAstroVolumeNode::SafeDownCast(caller);

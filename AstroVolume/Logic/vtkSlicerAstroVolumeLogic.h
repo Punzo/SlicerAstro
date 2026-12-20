@@ -415,6 +415,27 @@ public:
   /// computed again.
   static void UpdateAstroMeasurements(vtkMRMLMarkupsNode* markupsNode);
 
+  /// Attribute of the markups placed in the space of the data cubes and of
+  /// their maps (positions on the sky and velocities: the boxes, lines, paths
+  /// and source points of the modules)
+  static const char* GetCubeSpaceMarkupsAttributeName() { return "SlicerAstro.CubeSpace"; }
+  /// Mark markups as placed in the space of the data cubes: they are not
+  /// drawn in the slice views showing a PV diagram, whose plane is the
+  /// position-velocity plane of the diagram and not a plane of the cubes (a
+  /// box or a point of a cube drawn there would be at a meaningless place).
+  /// The views of their display nodes follow the views showing a PV diagram:
+  /// those views are removed from them, and given back when the views no
+  /// longer show a PV diagram (the views set by the owner of the markups are
+  /// kept otherwise).
+  static void SetCubeSpaceMarkups(vtkMRMLMarkupsNode* markupsNode);
+  /// Return true if the slice view shows a PV diagram (its background volume
+  /// has DATAMODEL PVDIAGRAM)
+  static bool IsPVDiagramView(vtkMRMLSliceNode* sliceNode);
+  /// The views of the display nodes of all the markups of the scene updated
+  /// for the slice views showing a PV diagram (see SetCubeSpaceMarkups).
+  /// Called by the logic when the views change.
+  static void UpdateMarkupsInPVDiagramViews(vtkMRMLScene* scene);
+
   /// Return true if the segmentation is an astronomical mask (binary labelmap
   /// source, not contours): read from a FITS mask (it has the FITS header),
   /// with an astronomical volume as reference geometry, or without reference
@@ -1181,6 +1202,10 @@ protected:
   /// Measurements of the markups computed again when the active volume
   /// changes (its WCS is used)
   void UpdateAllAstroMeasurements();
+  /// Observe the slice composite nodes and the markups (all of them, or only
+  /// node) for the views of the markups in the space of the cubes (see
+  /// SetCubeSpaceMarkups), and update these views
+  void ObserveViewsOfMarkups(vtkMRMLNode* node = nullptr);
   void ObserveSelectionNode();
   std::string MeasurementsActiveVolumeID;
   /// active volume last shown by ShowActiveVolume (selection observer)

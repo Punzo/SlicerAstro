@@ -122,6 +122,8 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         self.setUp()
         self.test_AstroPVDiagramSelfTest()
+        self.setUp()
+        self.test_CubeMarkupsNotOnPVDiagram()
 
     def controlPointsIJ(self, path, momentMap):
         rasToIJK = vtk.vtkMatrix4x4()
@@ -170,6 +172,8 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         path = slicer.util.getNode("PVDiagramLine")
         self.assertTrue(path.IsA("vtkMRMLMarkupsCurveNode"))
         self.assertNotIn("vtkMRMLSliceNodeYellow", path.GetDisplayNode().GetViewNodeIDs())
+        # in the space of the cube: never drawn on a PV diagram
+        self.assertEqual(path.GetAttribute(slicer.vtkSlicerAstroVolumeLogic.GetCubeSpaceMarkupsAttributeName()), "1")
         self.assertTrue(path.GetDisplayVisibility())
         # no output selectors, no Generate or Auto update buttons
         for name in ("OutputNodeSelector", "GeneratePVPushButton", "AutoUpdateCheckBox", "ParametersNodeComboBox"):
@@ -312,4 +316,95 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         # leaving the module hides the path
         mainWindow.moduleSelector().selectModule("AstroVolume")
         self.assertFalse(path.GetDisplayVisibility())
+        self.delayDisplay("Test passed")
+
+    def test_CubeMarkupsNotOnPVDiagram(self):
+        """Markups in the space of the cubes (boxes, lines, source points) are
+        not drawn in the slice views showing a PV diagram, whose plane is the
+        position-velocity plane of the diagram; given back to these views when
+        they no longer show a PV diagram. Views set by the owner of the
+        markups are kept otherwise."""
+        self.delayDisplay("Markups of the cube and PV diagram views")
+        astroLogic = slicer.vtkSlicerAstroVolumeLogic
+        scene = slicer.mrmlScene
+
+        def volume(name, dataModel):
+            node = scene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", name)
+            image = vtk.vtkImageData()
+            image.SetDimensions(8, 6, 4 if dataModel == "DATA" else 1)
+            image.AllocateScalars(vtk.VTK_FLOAT, 1)
+            node.SetAndObserveImageData(image)
+            node.SetAttribute("SlicerAstro.DATAMODEL", dataModel)
+            return node
+
+        cube = volume("cube", "DATA")
+        pvDiagram = volume("cube_PV", "PVDIAGRAM")
+        yellowID, redID = "vtkMRMLSliceNodeYellow", "vtkMRMLSliceNodeRed"
+        yellow = scene.GetNodeByID(yellowID)
+        yellowComposite = scene.GetNodeByID("vtkMRMLSliceCompositeNodeYellow")
+        threeDID = slicer.util.getNodesByClass("vtkMRMLViewNode")[0].GetID()
+
+        def showInYellow(node):
+            yellowComposite.SetBackgroundVolumeID(node.GetID() if node else None)
+            slicer.app.processEvents()
+
+        roi = scene.AddNewNodeByClass("vtkMRMLMarkupsROINode", "box")
+        roi.CreateDefaultDisplayNodes()
+        astroLogic.SetCubeSpaceMarkups(roi)
+        self.assertEqual(roi.GetAttribute(astroLogic.GetCubeSpaceMarkupsAttributeName()), "1")
+        roiDisplay = roi.GetDisplayNode()
+        points = scene.AddNewNodeByClass("vtkMRMLMarkupsFiducialNode", "user points")
+        points.CreateDefaultDisplayNodes()
+        pointsDisplay = points.GetDisplayNode()
+
+        showInYellow(cube)
+        self.assertFalse(astroLogic.IsPVDiagramView(yellow))
+        self.assertTrue(roiDisplay.GetVisibleInAllViews())
+
+        # shown in all the views: in all but the PV diagram view
+        showInYellow(pvDiagram)
+        self.assertTrue(astroLogic.IsPVDiagramView(yellow))
+        self.assertFalse(roiDisplay.IsDisplayableInView(yellowID))
+        for viewID in (redID, threeDID):
+            self.assertTrue(roiDisplay.IsDisplayableInView(viewID), viewID)
+        # markups not in the space of the cubes (e.g. placed by the user):
+        # unchanged
+        self.assertTrue(pointsDisplay.GetVisibleInAllViews())
+        # a view added meanwhile shows the box too
+        newView = scene.AddNewNodeByClass("vtkMRMLViewNode")
+        self.assertTrue(roiDisplay.IsDisplayableInView(newView.GetID()))
+        scene.RemoveNode(newView)
+        # back in all the views (as the owner set them)
+        showInYellow(cube)
+        self.assertTrue(roiDisplay.GetVisibleInAllViews())
+        self.assertEqual(roiDisplay.GetNumberOfViewNodeIDs(), 0)
+        self.assertFalse([name for name in roiDisplay.GetAttributeNames() if "PVDiagramViews" in name])
+
+        # views set by the owner: the PV diagram view removed, given back
+        roiDisplay.SetViewNodeIDs([redID, yellowID])
+        showInYellow(pvDiagram)
+        self.assertEqual(list(roiDisplay.GetViewNodeIDs()), [redID])
+        showInYellow(cube)
+        self.assertEqual(sorted(roiDisplay.GetViewNodeIDs()), sorted([redID, yellowID]))
+
+        # only the PV diagram view: shown nowhere (not in all the views)
+        roiDisplay.SetViewNodeIDs([yellowID])
+        showInYellow(pvDiagram)
+        for viewID in (redID, yellowID, threeDID):
+            self.assertFalse(roiDisplay.IsDisplayableInView(viewID), viewID)
+        showInYellow(cube)
+        self.assertEqual(list(roiDisplay.GetViewNodeIDs()), [yellowID])
+        self.assertTrue(roiDisplay.GetShowInAllViewsByDefault())
+
+        # the owner changes the views meanwhile (all the views): its choice,
+        # without the PV diagram view
+        showInYellow(pvDiagram)
+        roiDisplay.RemoveAllViewNodeIDs()
+        slicer.app.processEvents()
+        self.assertFalse(roiDisplay.IsDisplayableInView(yellowID))
+        self.assertTrue(roiDisplay.IsDisplayableInView(redID))
+        # the PV diagram removed from the scene: the view shows nothing
+        scene.RemoveNode(pvDiagram)
+        slicer.app.processEvents()
+        self.assertTrue(roiDisplay.GetVisibleInAllViews())
         self.delayDisplay("Test passed")

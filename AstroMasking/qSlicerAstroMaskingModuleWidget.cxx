@@ -826,6 +826,8 @@ void qSlicerAstroMaskingModuleWidget::initializeROINode(bool forceNew /*= false*
   std::string ROINodeName = this->mrmlScene()->GenerateUniqueName("MaskingROI");
   roiNode->SetName(ROINodeName.c_str());
   this->mrmlScene()->AddNode(roiNode);
+  // a box of the cube: not drawn on a PV diagram
+  vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(vtkMRMLMarkupsNode::SafeDownCast(roiNode));
 
   d->InputROINode = vtkMRMLMarkupsROINode::SafeDownCast(roiNode);
   d->parametersNode->SetROINode(d->InputROINode);

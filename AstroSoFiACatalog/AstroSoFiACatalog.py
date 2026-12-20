@@ -501,6 +501,8 @@ class AstroSoFiACatalogLogic(ScriptedLoadableModuleLogic):
         pointListNode.SetAttribute("SlicerAstro.SoFiACatalog", "true")
         pointListNode.SetAndObserveTransformNodeID(referenceNode.GetTransformNodeID())
         pointListNode.CreateDefaultDisplayNodes()
+        # sources of the cube: not drawn on a PV diagram
+        slicer.vtkSlicerAstroVolumeLogic.SetCubeSpaceMarkups(pointListNode)
         displayNode = pointListNode.GetDisplayNode()
         displayNode.SetGlyphScale(3)
         displayNode.SetTextScale(3)
