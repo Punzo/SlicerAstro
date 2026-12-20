@@ -47,6 +47,50 @@ def lineEndsIJK(line, volume):
     return ends
 
 
+def setLineCentreIJK(line, volume, i, j):
+    """Move the line, keeping its direction and length, to centre it on the
+    pixel (i, j) of a map."""
+    end1, end2 = lineEndsIJK(line, volume)
+    shift = np.array([i, j, 0.0]) - 0.5 * (end1 + end2)
+    shift[2] = 0.0
+    ijkToRAS = vtk.vtkMatrix4x4()
+    volume.GetIJKToRASMatrix(ijkToRAS)
+    for index, end in enumerate((end1, end2)):
+        ras = ijkToRAS.MultiplyPoint(list(end + shift) + [1.0])[:3]
+        line.SetNthControlPointPosition(index, *ras)
+
+
+def connectedObject(values, seed, fraction=0.05):
+    """Pixels connected (8 neighbours) to the pixel seed = (j, i) whose value
+    is above fraction * the peak of the map."""
+    values = np.where(np.isfinite(values), values, 0.0)
+    above = values > fraction * values.max()
+    mask = np.zeros(values.shape, bool)
+    mask[seed] = True
+    stack = [seed]
+    while stack:
+        j, i = stack.pop()
+        for nj in range(max(j - 1, 0), min(j + 2, values.shape[0])):
+            for ni in range(max(i - 1, 0), min(i + 2, values.shape[1])):
+                if above[nj, ni] and not mask[nj, ni]:
+                    mask[nj, ni] = True
+                    stack.append((nj, ni))
+    return mask
+
+
+def majorAxis(values, mask):
+    """Intensity-weighted centroid (i, j) and major-axis direction of the
+    pixels of mask above 20% of their peak."""
+    values = np.where(np.isfinite(values), values, 0.0)
+    jj, ii = np.nonzero(mask & (values > 0.2 * values[mask].max()))
+    weights = values[jj, ii]
+    mi = np.sum(weights * ii) / weights.sum()
+    mj = np.sum(weights * jj) / weights.sum()
+    covariance = np.cov(np.vstack((ii - mi, jj - mj)), aweights=weights, bias=True)
+    eigenvalues, eigenvectors = np.linalg.eigh(covariance)
+    return mi, mj, eigenvectors[:, np.argmax(eigenvalues)]
+
+
 class AstroPVSliceSelfTestTest(ScriptedLoadableModuleTest):
     def setUp(self):
         slicer.mrmlScene.Clear(0)
@@ -115,25 +159,45 @@ class AstroPVSliceSelfTestTest(ScriptedLoadableModuleTest):
         self.assertLess(abs(centre[1] - peakJ), 0.6, (centre, peakI, peakJ))
         self.assertAlmostEqual(list(widget.lineSky())[2], target[2], delta=0.05)
 
-        # major axis: second moments of the pixels above 20% of the peak
+        # major axis: second moments of the object under the centre of the
+        # line (the emission connected to it above 5% of the peak of the map),
+        # its pixels above 20% of its own peak. WEIN069 is a group: the other
+        # galaxies must not count.
         self.delayDisplay("Major axis")
-        widget.alignWithMajorAxis()
+
+        def checkMajorAxis(seed, label):
+            widget.alignWithMajorAxis()
+            self.process()
+            mi, mj, major = majorAxis(values, connectedObject(values, seed))
+            end1, end2 = lineEndsIJK(line, moment)
+            direction = (end2 - end1)[:2]
+            direction /= np.linalg.norm(direction)
+            self.assertGreater(abs(float(np.dot(direction, major))), 0.999, (label, direction, major))
+            centre = 0.5 * (end1 + end2)
+            self.assertLess(abs(centre[0] - mi), 0.6, (label, centre, mi, mj))
+            self.assertLess(abs(centre[1] - mj), 0.6, (label, centre, mi, mj))
+
+        # line on the peak (centred above): the brightest galaxy
+        brightest = connectedObject(values, (peakJ, peakI))
+        self.assertLess(brightest.sum(), np.count_nonzero(np.nan_to_num(values) > 0.05 * np.nanmax(values)))
+        checkMajorAxis((peakJ, peakI), "peak")
+
+        # line on another galaxy of the group: that galaxy
+        others = np.where(brightest, 0.0, np.nan_to_num(values))
+        otherJ, otherI = np.unravel_index(np.argmax(others), others.shape)
+        self.assertGreater(others[otherJ, otherI], 0.05 * np.nanmax(values))
+        setLineCentreIJK(line, moment, otherI, otherJ)
         self.process()
-        peak = np.nanmax(values)
-        jj, ii = np.nonzero(np.isfinite(values) & (values > 0.2 * peak))
-        weights = values[jj, ii]
-        mi = np.sum(weights * ii) / weights.sum()
-        mj = np.sum(weights * jj) / weights.sum()
-        covariance = np.cov(np.vstack((ii - mi, jj - mj)), aweights=weights, bias=True)
-        eigenvalues, eigenvectors = np.linalg.eigh(covariance)
-        major = eigenvectors[:, np.argmax(eigenvalues)]
-        end1, end2 = lineEndsIJK(line, moment)
-        direction = (end2 - end1)[:2]
-        direction /= np.linalg.norm(direction)
-        self.assertGreater(abs(float(np.dot(direction, major))), 0.999, (direction, major))
-        centre = 0.5 * (end1 + end2)
-        self.assertLess(abs(centre[0] - mi), 0.6)
-        self.assertLess(abs(centre[1] - mj), 0.6)
+        checkMajorAxis((otherJ, otherI), "other galaxy")
+        mi, mj, _ = majorAxis(values, connectedObject(values, (otherJ, otherI)))
+        self.assertGreater(math.hypot(mi - peakI, mj - peakJ), 10.0)
+
+        # line on empty sky between the two: the brightest galaxy
+        jj, ii = np.nonzero(np.nan_to_num(values) < 0.05 * np.nanmax(values))
+        nearest = np.argmin((ii - 0.5 * (peakI + otherI)) ** 2 + (jj - 0.5 * (peakJ + otherJ)) ** 2)
+        setLineCentreIJK(line, moment, ii[nearest], jj[nearest])
+        self.process()
+        checkMajorAxis((peakJ, peakI), "empty sky")
 
         # a line moved off the plane of the map (e.g. dragged in 3D) is put
         # back on it

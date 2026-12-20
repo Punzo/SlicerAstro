@@ -56,6 +56,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 // SlicerQt includes
 #include <qMRMLSliceWidget.h>
@@ -1331,23 +1332,86 @@ bool vtkSlicerAstroPVSliceLogic::AlignLineWithMajorAxis(vtkMRMLAstroPVSliceParam
   vtkImageData* image = map->GetImageData();
   int dims[3] = {0, 0, 0};
   image->GetDimensions(dims);
+  if (dims[0] < 1 || dims[1] < 1)
+    {
+    return false;
+    }
+  std::vector<double> values(static_cast<size_t>(dims[0]) * dims[1], 0.);
   double peak = 0.;
+  int peakIndex = -1;
   for (int j = 0; j < dims[1]; j++)
     {
     for (int i = 0; i < dims[0]; i++)
       {
       const double value = image->GetScalarComponentAsDouble(i, j, 0, 0);
-      if (std::isfinite(value))
+      const int index = j * dims[0] + i;
+      values[index] = std::isfinite(value) ? value : 0.;
+      if (values[index] > peak)
         {
-        peak = std::max(peak, value);
+        peak = values[index];
+        peakIndex = index;
         }
       }
     }
-  if (!(peak > 0.))
+  if (!(peak > 0.) || peakIndex < 0)
     {
     return false;
     }
-  // intensity-weighted centroid and second moments of the emission
+  // the object of the line: the emission connected (8 neighbours, above 5%
+  // of the peak: the clumps of a galaxy stay together) to the pixel at the
+  // centre of the line, or to the peak if the centre is on empty sky. Other
+  // objects of the map (e.g. the other galaxies of a group) do not count.
+  double ijk1[3] = {0., 0., 0.};
+  double ijk2[3] = {0., 0., 0.};
+  LineEndsIJK(map, line, ijk1, ijk2);
+  const int centerI = static_cast<int>(std::lround(0.5 * (ijk1[0] + ijk2[0])));
+  const int centerJ = static_cast<int>(std::lround(0.5 * (ijk1[1] + ijk2[1])));
+  const double connected = 0.05 * peak;
+  int seed = peakIndex;
+  if (centerI >= 0 && centerI < dims[0] && centerJ >= 0 && centerJ < dims[1] &&
+      values[centerJ * dims[0] + centerI] > connected)
+    {
+    seed = centerJ * dims[0] + centerI;
+    }
+  std::vector<char> object(values.size(), 0);
+  std::vector<int> stack(1, seed);
+  object[seed] = 1;
+  while (!stack.empty())
+    {
+    const int index = stack.back();
+    stack.pop_back();
+    const int i = index % dims[0];
+    const int j = index / dims[0];
+    for (int dj = -1; dj <= 1; dj++)
+      {
+      for (int di = -1; di <= 1; di++)
+        {
+        const int ni = i + di;
+        const int nj = j + dj;
+        if (ni < 0 || ni >= dims[0] || nj < 0 || nj >= dims[1])
+          {
+          continue;
+          }
+        const int neighbour = nj * dims[0] + ni;
+        if (!object[neighbour] && values[neighbour] > connected)
+          {
+          object[neighbour] = 1;
+          stack.push_back(neighbour);
+          }
+        }
+      }
+    }
+  // intensity-weighted centroid and second moments of the object (its pixels
+  // above 20% of its own peak)
+  double objectPeak = 0.;
+  for (size_t index = 0; index < values.size(); index++)
+    {
+    if (object[index])
+      {
+      objectPeak = std::max(objectPeak, values[index]);
+      }
+    }
+  const double bright = 0.2 * objectPeak;
   double weight = 0.;
   double mi = 0.;
   double mj = 0.;
@@ -1355,14 +1419,18 @@ bool vtkSlicerAstroPVSliceLogic::AlignLineWithMajorAxis(vtkMRMLAstroPVSliceParam
     {
     for (int i = 0; i < dims[0]; i++)
       {
-      const double value = image->GetScalarComponentAsDouble(i, j, 0, 0);
-      if (std::isfinite(value) && value > 0.2 * peak)
+      const int index = j * dims[0] + i;
+      if (object[index] && values[index] > bright)
         {
-        weight += value;
-        mi += value * i;
-        mj += value * j;
+        weight += values[index];
+        mi += values[index] * i;
+        mj += values[index] * j;
         }
       }
+    }
+  if (!(weight > 0.))
+    {
+    return false;
     }
   mi /= weight;
   mj /= weight;
@@ -1373,12 +1441,12 @@ bool vtkSlicerAstroPVSliceLogic::AlignLineWithMajorAxis(vtkMRMLAstroPVSliceParam
     {
     for (int i = 0; i < dims[0]; i++)
       {
-      const double value = image->GetScalarComponentAsDouble(i, j, 0, 0);
-      if (std::isfinite(value) && value > 0.2 * peak)
+      const int index = j * dims[0] + i;
+      if (object[index] && values[index] > bright)
         {
-        sii += value * (i - mi) * (i - mi);
-        sjj += value * (j - mj) * (j - mj);
-        sij += value * (i - mi) * (j - mj);
+        sii += values[index] * (i - mi) * (i - mi);
+        sjj += values[index] * (j - mj) * (j - mj);
+        sij += values[index] * (i - mi) * (j - mj);
         }
       }
     }

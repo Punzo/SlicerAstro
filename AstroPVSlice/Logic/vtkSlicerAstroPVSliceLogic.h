@@ -113,9 +113,12 @@ public:
                   double length);
   /// The line centred on the peak of the moment map (same angle and length)
   bool CenterLineOnPeak(vtkMRMLAstroPVSliceParametersNode* pnode);
-  /// The line along the major axis of the emission of the moment map: the
-  /// pixels above 20% of the peak, weighted by their value (second moments),
-  /// through their centroid (same length)
+  /// The line along the major axis of the object of the line on the moment
+  /// map: the emission connected (above 5% of the peak) to the centre of the
+  /// line, or to the peak if the centre is on empty sky; its pixels above 20%
+  /// of its peak, weighted by their value (second moments), through their
+  /// centroid (same length). The other objects of the map (e.g. the other
+  /// galaxies of a group) do not count.
   bool AlignLineWithMajorAxis(vtkMRMLAstroPVSliceParametersNode* pnode);
   /// The line kept on the plane of the moment map (e.g. after a drag in a
   /// view) and the line centre of the parameters node updated. Returns false

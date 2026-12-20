@@ -299,8 +299,10 @@ void qSlicerAstroPVSliceModuleWidgetPrivate::init()
                                           qSlicerAstroPVSliceModuleWidget::tr("Major axis"), lineWidget);
   this->MajorAxisButton->setObjectName("PVSliceMajorAxis");
   this->MajorAxisButton->setToolTip(qSlicerAstroPVSliceModuleWidget::tr(
-    "Lay the line along the major axis of the emission: through the intensity-weighted centre of the pixels "
-    "above 20% of the peak, along their elongation (same length)."));
+    "Lay the line along the major axis of the object under its centre (or of the brightest object if the "
+    "centre is on empty sky): through the intensity-weighted centre of its pixels above 20% of its peak, along "
+    "their elongation (same length). The other objects of the map, e.g. the other galaxies of a group, do not "
+    "count."));
   placeButtons->addWidget(this->PeakButton, 1);
   placeButtons->addWidget(this->MajorAxisButton, 1);
   lineLayout->addLayout(placeButtons);
