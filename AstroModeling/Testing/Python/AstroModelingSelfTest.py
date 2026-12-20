@@ -53,7 +53,7 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         for test in (self.test_LicenceApproval, self.test_EstimateInitialParameters, self.test_CreateFitAndUpdate,
                      self.test_CancelFit, self.test_DoublePrecision, self.test_Mask, self.test_BeamStatus,
-                     self.test_PVSlicesAfterSceneReload):
+                     self.test_PVSlicesAfterSceneReload, self.test_NewCubeResetsGalaxy):
             self.setUp()
             test()
 
@@ -326,6 +326,10 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         # the contours of the results: data, model, region of the model
         contours = slicer.util.getFirstNodeByName("AstroModelingContoursSeg")
         self.assertEqual(contours.GetSegmentation().GetNumberOfSegments(), 3)
+        # the contours belong to the fitted cube (shown with it only, e.g. not
+        # over another dataset made active in the Workbench)
+        self.assertIs(contours.GetNodeReference(
+            slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole()), volumeNode)
         modelContours = slicer.util.findChild(widget, "ModelContoursButton")
         self.assertTrue(modelContours.checked)
         modelContours.click()
@@ -578,4 +582,40 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         self.assertGreater(parametersNode.GetRotationVelocity(), 0.)
         # the estimate does not leave a model behind
         self.assertIsNone(parametersNode.GetOutputVolumeNodeID())
+        self.delayDisplay("Test passed")
+
+    def test_NewCubeResetsGalaxy(self):
+        """The parameters of the galaxy (rings, centre, velocities, angles)
+        belong to the cube they were estimated, fitted or entered for: another
+        cube chosen in the panel starts from the automatic values of 3DBarolo;
+        the settings of the fit are kept."""
+        self.delayDisplay("Another cube in the panel")
+        volumeNode, widget, parametersNode = self.openModule()
+        parametersNode.SetMode("Manual")
+        parametersNode.SetNumberOfRings(12)
+        parametersNode.SetXCenter(80.)
+        parametersNode.SetYCenter(60.)
+        parametersNode.SetSystemicVelocity(133.)
+        parametersNode.SetInclination(62.)
+        parametersNode.SetPositionAngle(124.)
+        parametersNode.SetScaleHeightFit(True)
+        parametersNode.SetInclinationError(7.)
+        # the same cube chosen again: the values are kept
+        selector = slicer.util.findChild(widget, "InputVolumeNodeSelector")
+        selector.setCurrentNode(volumeNode)
+        slicer.app.processEvents()
+        self.assertEqual(parametersNode.GetXCenter(), 80.)
+        self.assertEqual(parametersNode.GetMode(), "Manual")
+        other = slicer.modules.volumes.logic().CloneVolume(slicer.mrmlScene, volumeNode, "OtherCube")
+        selector.setCurrentNode(other)
+        slicer.app.processEvents()
+        self.assertEqual(parametersNode.GetInputVolumeNodeID(), other.GetID())
+        self.assertEqual(parametersNode.GetMode(), "Automatic")
+        for value in (parametersNode.GetNumberOfRings(), parametersNode.GetXCenter(), parametersNode.GetYCenter(),
+                      parametersNode.GetSystemicVelocity(), parametersNode.GetInclination(),
+                      parametersNode.GetPositionAngle()):
+            self.assertEqual(value, -1)
+        # the settings of the fit
+        self.assertTrue(parametersNode.GetScaleHeightFit())
+        self.assertEqual(parametersNode.GetInclinationError(), 7.)
         self.delayDisplay("Test passed")

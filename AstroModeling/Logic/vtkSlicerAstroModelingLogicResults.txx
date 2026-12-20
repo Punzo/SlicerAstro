@@ -243,13 +243,14 @@ vtkMRMLTableNode* vtkSlicerAstroModelingLogic::EnsureParamsTable(vtkMRMLAstroMod
 }
 
 //----------------------------------------------------------------------------
-void vtkSlicerAstroModelingLogic::ResetFitParameters(vtkMRMLAstroModelingParametersNode* pnode)
+void vtkSlicerAstroModelingLogic::ResetGalaxyParameters(vtkMRMLAstroModelingParametersNode* pnode)
 {
   if (!pnode)
     {
     return;
     }
   const int wasModifying = pnode->StartModify();
+  pnode->SetMode("Automatic");
   pnode->SetNumberOfRings(-1);
   pnode->SetRadSep(-1);
   pnode->SetXCenter(-1);
@@ -262,12 +263,24 @@ void vtkSlicerAstroModelingLogic::ResetFitParameters(vtkMRMLAstroModelingParamet
   pnode->SetVerticalRotationalGradient(0.);
   pnode->SetVerticalRotationalGradientHeight(0.);
   pnode->SetInclination(-1);
-  pnode->SetInclinationError(5.);
   pnode->SetPositionAngle(-1);
-  pnode->SetPositionAngleError(15.);
   pnode->SetScaleHeight(-1);
   pnode->SetColumnDensity(1.);
   pnode->SetDistance(-1);
+  pnode->EndModify(wasModifying);
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroModelingLogic::ResetFitParameters(vtkMRMLAstroModelingParametersNode* pnode)
+{
+  if (!pnode)
+    {
+    return;
+    }
+  const int wasModifying = pnode->StartModify();
+  vtkSlicerAstroModelingLogic::ResetGalaxyParameters(pnode);
+  pnode->SetInclinationError(5.);
+  pnode->SetPositionAngleError(15.);
   pnode->SetPositionAngleFit(true);
   pnode->SetRotationVelocityFit(true);
   pnode->SetRadialVelocityFit(false);
@@ -796,6 +809,10 @@ bool vtkSlicerAstroModelingLogic::UpdateResultContours(vtkMRMLAstroModelingParam
     {
     contours->CreateDefaultDisplayNodes();
     }
+  // the contours belong to the cube of the fit: shown with it and its model
+  // (same grid), not over the other data (e.g. in the Workbench, after
+  // another dataset is made active)
+  contours->SetReferenceImageGeometryParameterFromVolumeNode(cube);
   vtkSegmentation* segmentation = contours->GetSegmentation();
   // one segment per kind of contours (scenes of SlicerAstro 1 had one per
   // level or per model)

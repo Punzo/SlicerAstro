@@ -1830,7 +1830,15 @@ void qSlicerAstroModelingModuleWidget::setInputVolume(vtkMRMLNode* node)
   const bool changed = (id && current) ? strcmp(id, current) != 0 : id != current;
   if (changed)
     {
+    const int wasModifying = d->parametersNode->StartModify();
+    if (current && id)
+      {
+      // another cube: the rings, centre, velocities and angles of the
+      // previous one (estimated, fitted or entered) do not describe it
+      vtkSlicerAstroModelingLogic::ResetGalaxyParameters(d->parametersNode);
+      }
     d->parametersNode->SetInputVolumeNodeID(id);
+    d->parametersNode->EndModify(wasModifying);
     }
   // the chosen cube becomes the active one (the module follows the active
   // volume)

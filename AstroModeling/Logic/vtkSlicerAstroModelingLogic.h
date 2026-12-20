@@ -170,6 +170,12 @@ public:
   /// Reset the parameters of the rings and of the fit to the automatic
   /// values of 3DBarolo (Automatic mode)
   static void ResetFitParameters(vtkMRMLAstroModelingParametersNode* pnode);
+  /// Reset the parameters of the galaxy (rings, centre, velocities,
+  /// inclination, position angle, scale height, distance) to the automatic
+  /// values of 3DBarolo (Automatic mode); the settings of the fit (free
+  /// parameters, functions, errors, ...) are kept. For a new cube: the values
+  /// of the previous one do not describe it.
+  static void ResetGalaxyParameters(vtkMRMLAstroModelingParametersNode* pnode);
 
   /// Centre (mean X/YPos of the rings: XPos/YPosCenterIJK and RAS at the
   /// central channel) and PVPhi (-(mean PA - 90)) from the parameters table
