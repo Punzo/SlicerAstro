@@ -88,20 +88,23 @@ def asanKey(block, source):
 
 
 def ubsanErrors(path):
-    """[(test, [lines of the error])] of the output of the tests (CTest)."""
+    """([(test, [lines of the error])], number of tests) of the output of the
+    tests (CTest); None if the file cannot be read."""
     errors = []
+    tests = 0
     test = ""
     block = None
     try:
         log = open(path, errors="replace")
     except OSError:
-        return errors
+        return None
     with log:
         for line in log:
             line = line.rstrip("\n")
             match = CTEST_TEST.match(line)
             if match:
                 test = match.group(1)
+                tests += 1
                 block = None
                 continue
             if UBSAN_ERROR.match(line):
@@ -114,7 +117,7 @@ def ubsanErrors(path):
                     block.append(line)
                 elif not frame and len(block) > 1:
                     block = None
-    return errors
+    return errors, tests
 
 
 def ubsanKey(block, source):
@@ -171,17 +174,26 @@ def main(arguments):
         for block in blocks:
             group(asan, asanKey(block, source), f"Command: {command}" if command else "", block)
     ubsan = {}
+    read = ""
     if ctestLog:
-        for test, block in ubsanErrors(ctestLog):
+        # the output of the tests read (else no UBSan report would be a
+        # false result)
+        result = ubsanErrors(ctestLog)
+        if result is None or result[1] == 0:
+            print(f"The output of the tests cannot be read ({ctestLog}): no UndefinedBehaviorSanitizer result.")
+            return 1
+        errors, tests = result
+        read = f" (the output of {tests} tests read)"
+        for test, block in errors:
             group(ubsan, ubsanKey(block, source), f"Test: {test}" if test else "", block)
 
     if not asan and not ubsan:
-        print("No sanitizer report (AddressSanitizer, UndefinedBehaviorSanitizer).")
+        print(f"No sanitizer report (AddressSanitizer, UndefinedBehaviorSanitizer){read}.")
         return 0
     asanReports = sum(entry["count"] for entry in asan.values())
     ubsanReports = sum(entry["count"] for entry in ubsan.values())
     print(f"AddressSanitizer: {asanReports} report(s), {len(asan)} distinct; "
-          f"UndefinedBehaviorSanitizer: {ubsanReports} report(s), {len(ubsan)} distinct.")
+          f"UndefinedBehaviorSanitizer: {ubsanReports} report(s), {len(ubsan)} distinct{read}.")
     print()
     if asan:
         write("AddressSanitizer", "process(es)", asan)

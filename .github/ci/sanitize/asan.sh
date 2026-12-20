@@ -72,6 +72,24 @@ cmake -S "$SOURCE" -B "$WORK/build" \
 cmake --build "$WORK/build" -j "$JOBS"
 INNER="$WORK/build/inner-build"
 
+# the libraries of SlicerAstro instrumented (a library built without the
+# sanitizers would report nothing: no false "no report"): each one needs the
+# runtimes of ASan and UBSan
+total=0
+missing=()
+while IFS= read -r library; do
+  total=$((total + 1))
+  needed=$(readelf -d "$library" 2>/dev/null | grep NEEDED || true)
+  if ! grep -q libasan <<< "$needed" || ! grep -q libubsan <<< "$needed"; then
+    missing+=("$library")
+  fi
+done < <(find "$INNER" -name 'lib*.so' \( -name '*Astro*' -o -name '*vtkFits*' \) -type f)
+if [ "$total" -eq 0 ] || [ "${#missing[@]}" -gt 0 ]; then
+  echo "Libraries of SlicerAstro without the sanitizers (of $total): ${missing[*]:-none found}" >&2
+  exit 1
+fi
+echo "$total libraries of SlicerAstro instrumented (ASan, UBSan)"
+
 echo "== Tests"
 REPORTS="$WORK/asan"
 rm -rf "$REPORTS"
