@@ -727,28 +727,39 @@ void vtkSlicerAstroVolumeLogic::ObserveViewsOfMarkups(vtkMRMLNode* node)
     }
   else
     {
+    // GetNodesByClass empties the list it fills: one list per class
+    std::vector<vtkMRMLNode*> markupsNodes;
     scene->GetNodesByClass("vtkMRMLSliceCompositeNode", nodes);
-    scene->GetNodesByClass("vtkMRMLMarkupsNode", nodes);
+    scene->GetNodesByClass("vtkMRMLMarkupsNode", markupsNodes);
+    nodes.insert(nodes.end(), markupsNodes.begin(), markupsNodes.end());
     }
   for (vtkMRMLNode* observed : nodes)
     {
-    vtkNew<vtkIntArray> events;
+    std::vector<unsigned long> wanted;
     if (vtkMRMLSliceCompositeNode::SafeDownCast(observed))
       {
       // the volumes shown in the slice views (a PV diagram or not)
-      events->InsertNextValue(vtkCommand::ModifiedEvent);
+      wanted = {vtkCommand::ModifiedEvent};
       }
     else if (vtkMRMLMarkupsNode::SafeDownCast(observed))
       {
       // display nodes added or modified (their views set by their owner)
-      events->InsertNextValue(vtkMRMLDisplayableNode::DisplayModifiedEvent);
-      events->InsertNextValue(vtkMRMLNode::ReferenceAddedEvent);
+      wanted = {vtkMRMLDisplayableNode::DisplayModifiedEvent, vtkMRMLNode::ReferenceAddedEvent};
       }
-    else
+    // only the events not observed yet (the nodes are observed again after
+    // a batch processing or an import: no duplicate observation)
+    vtkNew<vtkIntArray> events;
+    for (unsigned long event : wanted)
       {
-      continue;
+      if (!vtkIsObservedMRMLNodeEventMacro(observed, event))
+        {
+        events->InsertNextValue(event);
+        }
       }
-    vtkObserveMRMLNodeEventsMacro(observed, events.GetPointer());
+    if (events->GetNumberOfTuples() > 0)
+      {
+      vtkObserveMRMLNodeEventsMacro(observed, events.GetPointer());
+      }
     }
   if (!scene->IsImporting() && !scene->IsBatchProcessing())
     {
