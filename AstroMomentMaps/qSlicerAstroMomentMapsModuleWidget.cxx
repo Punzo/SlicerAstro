@@ -1168,8 +1168,9 @@ void qSlicerAstroMomentMapsModuleWidget::onInputVolumeModified()
     }
   const double velocityFactor = astroMrmlDisplayNode->GetSpectralAxisUnit() == "m/s" ? 0.001 : 1.;
 
-  // velocity of each channel (at the centre of the field) and the limits
-  // of the data (edges of the first and last channels)
+  // velocity of each channel (at the centre of the field) and the limits of
+  // the data: the first and last channels (their centres: the logic selects
+  // the channels nearest to the limits; the edges for a single channel)
   const int channels = StringToInt(astroMrmlNode->GetAttribute("SlicerAstro.NAXIS3"));
   double ijk[3], world[3];
   ijk[0] = StringToDouble(astroMrmlNode->GetAttribute("SlicerAstro.NAXIS1")) * 0.5;
@@ -1181,10 +1182,10 @@ void qSlicerAstroMomentMapsModuleWidget::onInputVolumeModified()
     astroMrmlDisplayNode->GetReferenceSpace(ijk, world);
     d->channelVelocities[k] = world[2] * velocityFactor;
     }
-  ijk[2] = 0.;
+  ijk[2] = channels < 2 ? -0.5 : 0.;
   double worldOne[3], worldTwo[3];
   astroMrmlDisplayNode->GetReferenceSpace(ijk, worldOne);
-  ijk[2] = channels < 2 ? channels + 1 : channels;
+  ijk[2] = channels < 2 ? 0.5 : channels - 1;
   astroMrmlDisplayNode->GetReferenceSpace(ijk, worldTwo);
   const double Vmin = std::min(worldOne[2], worldTwo[2]) * velocityFactor;
   const double Vmax = std::max(worldOne[2], worldTwo[2]) * velocityFactor;

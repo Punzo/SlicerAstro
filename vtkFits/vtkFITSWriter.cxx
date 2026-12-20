@@ -24,7 +24,10 @@
 #include <set>
 #include <cctype>
 #include <cstring>
+#include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <locale>
 #include <zlib.h>
 #include <stdio.h>
 
@@ -132,6 +135,27 @@ bool IsInteger(const std::string& value)
   std::string::size_type start = (!value.empty() && (value[0] == '-' || value[0] == '+')) ? 1 : 0;
   return value.size() > start && value.size() < 19 &&
          value.find_first_not_of("0123456789", start) == std::string::npos;
+}
+
+//----------------------------------------------------------------------------
+// the fewest significant digits (15 to 17) with which a value reads back as
+// itself (as cfitsio formats it: %.*G)
+int RoundTripDigits(double value)
+{
+  int digits = std::numeric_limits<double>::digits10;
+  for (; digits < std::numeric_limits<double>::max_digits10; digits++)
+    {
+    char text[64];
+    std::snprintf(text, sizeof(text), "%.*G", digits, value);
+    std::istringstream readBack(text);
+    readBack.imbue(std::locale::classic());
+    double readValue = 0.;
+    if ((readBack >> readValue) && readValue == value)
+      {
+      break;
+      }
+    }
+  return digits;
 }
 
 //----------------------------------------------------------------------------
@@ -384,8 +408,10 @@ void vtkFITSWriter::WriteData()
       }
     else
       {
+      // the value as read back: TDOUBLE would write 15 significant digits,
+      // a rounding (e.g. a DATAMAX below the maximum of the data)
       double td = StringToDouble(value.c_str());
-      fits_update_key(fptr, TDOUBLE, tmp.c_str(), &td, "", &WriteStatus);
+      fits_update_key_dbl(fptr, tmp.c_str(), td, -RoundTripDigits(td), "", &WriteStatus);
       }
     }
 

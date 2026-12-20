@@ -23,6 +23,8 @@
 #include <QLabel>
 #include <QStyle>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include "qSlicerAstroValueField.h"
@@ -58,7 +60,7 @@ qSlicerAstroValueField::qSlicerAstroValueField(QWidget* parent)
   layout->addWidget(this->SpinBox, 1);
   layout->addWidget(this->UnitLabel);
   this->setFocusProxy(this->SpinBox);
-  QObject::connect(this->SpinBox, SIGNAL(valueChanged(double)), this, SIGNAL(valueChanged(double)));
+  QObject::connect(this->SpinBox, SIGNAL(valueChanged(double)), this, SLOT(onSpinBoxValueChanged(double)));
   QObject::connect(this->SpinBox, SIGNAL(editingFinished()), this, SIGNAL(editingFinished()));
 }
 
@@ -68,13 +70,72 @@ qSlicerAstroValueField::~qSlicerAstroValueField() = default;
 //-----------------------------------------------------------------------------
 double qSlicerAstroValueField::value() const
 {
-  return this->SpinBox->value();
+  return this->Value;
+}
+
+namespace
+{
+//-----------------------------------------------------------------------------
+// the value a spin box shows for a value (QDoubleSpinBox rounds to its decimals)
+double Shown(const QDoubleSpinBox* spinBox, double value)
+{
+  return QString::number(value, 'f', spinBox->decimals()).toDouble();
+}
+}
+
+//-----------------------------------------------------------------------------
+double qSlicerAstroValueField::valueFromShown(double shown) const
+{
+  // the rounded limits of the spin box stand for the exact limits of the
+  // field (e.g. the data maximum, not its rounding, which would exclude it)
+  if (shown == this->SpinBox->maximum() && Shown(this->SpinBox, this->Maximum) == shown)
+    {
+    return this->Maximum;
+    }
+  if (shown == this->SpinBox->minimum() && Shown(this->SpinBox, this->Minimum) == shown)
+    {
+    return this->Minimum;
+    }
+  return shown;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroValueField::showValue(double value)
+{
+  const double previous = this->Value;
+  if (!std::isnan(value))
+    {
+    value = std::min(std::max(value, this->Minimum), this->Maximum);
+    }
+  this->Updating = true;
+  this->SpinBox->setValue(value);
+  this->Updating = false;
+  // the exact value, unless the spin box could not show it (e.g. a limit of
+  // the spin box itself)
+  const double shown = this->SpinBox->value();
+  this->Value = Shown(this->SpinBox, value) == shown ? value : this->valueFromShown(shown);
+  if (this->Value != previous && !(std::isnan(this->Value) && std::isnan(previous)))
+    {
+    emit this->valueChanged(this->Value);
+    }
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroValueField::setValue(double value)
 {
-  this->SpinBox->setValue(value);
+  this->showValue(value);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroValueField::onSpinBoxValueChanged(double shown)
+{
+  if (this->Updating)
+    {
+    return;
+    }
+  // edited by the user (or a limit of the spin box changed directly)
+  this->Value = this->valueFromShown(shown);
+  emit this->valueChanged(this->Value);
 }
 
 //-----------------------------------------------------------------------------
@@ -112,13 +173,24 @@ int qSlicerAstroValueField::decimals() const
 //-----------------------------------------------------------------------------
 void qSlicerAstroValueField::setDecimals(int decimals)
 {
+  // only the display changes: the value is shown again at the new precision
+  this->Updating = true;
   this->SpinBox->setDecimals(decimals);
+  this->Updating = false;
+  this->showValue(this->Value);
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroValueField::setRange(double minimum, double maximum)
 {
+  // as QDoubleSpinBox: a maximum below the minimum leaves the minimum only
+  this->Minimum = minimum;
+  this->Maximum = std::max(minimum, maximum);
+  this->Updating = true;
   this->SpinBox->setRange(minimum, maximum);
+  this->Updating = false;
+  // the value changes (valueChanged) only when the range excludes it
+  this->showValue(this->Value);
 }
 
 //-----------------------------------------------------------------------------

@@ -55,6 +55,10 @@
 #include <vtkMRMLVolumePropertyNode.h>
 #include <vtkMRMLVolumeRenderingDisplayNode.h>
 #include <functional>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 
 //------------------------------------------------------------------------------
@@ -104,19 +108,28 @@ const char *vtkMRMLAstroVolumeNode::GetROIAlignmentTransformNodeReferenceRole()
 namespace
 {
 //----------------------------------------------------------------------------
-template <typename T> std::string NumberToString(T V)
-{
-  std::string stringValue;
-  std::stringstream strstream;
-  strstream << V;
-  strstream >> stringValue;
-  return stringValue;
-}
-
-//----------------------------------------------------------------------------
+// the shortest string that reads back as the same value (15 to 17 significant
+// digits): the attributes are values of the data (e.g. DATAMAX, the maximum
+// a threshold must keep), a rounding of them would not be
 std::string DoubleToString(double Value)
 {
-  return NumberToString<double>(Value);
+  std::string stringValue;
+  for (int precision = std::numeric_limits<double>::digits10;
+       precision <= std::numeric_limits<double>::max_digits10; precision++)
+    {
+    std::ostringstream strstream;
+    strstream.imbue(std::locale::classic());
+    strstream << std::setprecision(precision) << Value;
+    stringValue = strstream.str();
+    std::istringstream readBack(stringValue);
+    readBack.imbue(std::locale::classic());
+    double readValue = 0.;
+    if ((readBack >> readValue) && readValue == Value)
+      {
+      break;
+      }
+    }
+  return stringValue;
 }
 
 //----------------------------------------------------------------------------

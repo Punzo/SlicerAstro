@@ -196,7 +196,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
                      self.test_WavelengthsWithoutLine, self.test_DisplayOptions,
-                     self.test_Compression, self.test_RoundTrip, self.test_RoundTripHeaders,
+                     self.test_Compression, self.test_RoundTrip, self.test_RoundTripHeaders, self.test_DataRange,
                      self.test_Memory, self.test_LargeCube):
             self.setUp()
             test()
@@ -1201,6 +1201,34 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                     self.assertEqual(cards["CTYPE3"], "AWAV", label)
                     self.assertAlmostEqual(float(cards["CDELT3"]), 1.25, places=12)
                     self.assertAlmostEqual(float(cards["PC3_3"]), 1.0, places=12)
+        self.delayDisplay("Test passed")
+
+    def test_DataRange(self):
+        """DATAMIN and DATAMAX are the range of the data, exactly, whatever
+        the header says (stale keywords, e.g. written before the data were
+        processed), and are saved as the same values (no rounding: a DATAMAX
+        below the maximum would exclude it from the default thresholds)."""
+        self.delayDisplay("Data range")
+        for bitpix, dtype in ((-32, np.float32), (-64, np.float64)):
+            data = cubeData(dtype=dtype) * dtype(0.001)
+            # a maximum that 6 significant digits round down (10.1234)
+            data[1, 2, 3] = dtype(10.12341)
+            data[0, 1, 2] = np.nan
+            dataMin, dataMax = float(np.nanmin(data)), float(np.nanmax(data))
+            path = os.path.join(self.directory, f"datarange{bitpix}.fits")
+            writeFITS(path, data, bitpix, celestialWCS() + radioVelocityWCS() + beamCards()
+                      + [("DATAMIN", -50.0), ("DATAMAX", 3.0)])
+            node = self.load(path)
+            self.assertIsNotNone(node)
+            self.assertEqual(float(node.GetAttribute("SlicerAstro.DATAMIN")), dataMin, bitpix)
+            self.assertEqual(float(node.GetAttribute("SlicerAstro.DATAMAX")), dataMax, bitpix)
+            savedPath = os.path.join(self.directory, f"datarange{bitpix}_saved.fits")
+            self.assertTrue(slicer.util.saveNode(node, savedPath))
+            cards = readHeaderCards(savedPath)
+            self.assertEqual(float(cards["DATAMIN"]), dataMin, bitpix)
+            self.assertEqual(float(cards["DATAMAX"]), dataMax, bitpix)
+            saved = self.load(savedPath)
+            self.assertEqual(float(saved.GetAttribute("SlicerAstro.DATAMAX")), dataMax, bitpix)
         self.delayDisplay("Test passed")
 
     def test_RoundTrip(self):

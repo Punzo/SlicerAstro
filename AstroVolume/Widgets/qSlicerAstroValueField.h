@@ -22,6 +22,8 @@
 // Qt includes
 #include <QFrame>
 
+#include <limits>
+
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
 class QDoubleSpinBox;
@@ -62,11 +64,28 @@ signals:
   /// The user finished editing (Enter or focus out)
   void editingFinished();
 
+protected slots:
+  void onSpinBoxValueChanged(double shown);
+
 protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
 
+  /// The value the spin box shows when it is at one of its limits: the
+  /// exact limit of the field when the spin box shows it (rounded)
+  double valueFromShown(double shown) const;
+  /// Shows Value (rounded to the decimals of the spin box), within the
+  /// range, without emitting valueChanged for the rounding alone
+  void showValue(double value);
+
   QDoubleSpinBox* SpinBox;
+  // The field holds an exact value: the spin box shows it rounded to its
+  // decimals. A display change (decimals, range) never changes the value,
+  // which changes only when it is set, or edited by the user.
+  double Value{0.};
+  double Minimum{-std::numeric_limits<double>::max()};
+  double Maximum{std::numeric_limits<double>::max()};
+  bool Updating{false};
   QLabel* LeadingLabel;
   QLabel* UnitLabel;
 };

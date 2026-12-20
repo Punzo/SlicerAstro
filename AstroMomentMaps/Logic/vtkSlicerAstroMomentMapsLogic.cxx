@@ -657,50 +657,26 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
     }
   else
     {
+    // the channels nearest to the velocity limits (a limit is the velocity
+    // of a channel, up to the rounding of the panel: truncating would drop
+    // the channel of a limit just below it)
     ijk[2] = 0.;
     astroDisplay->GetReferenceSpace(ijk, world);
-    double VelMin = pnode->GetVelocityMin();
-    VelMin /= VelFactor;
-    world[2] = VelMin;
-    astroDisplay->GetIJKSpace(world, ijk);
-    int Zmin;
-    if (ijk[2] < 0)
+    int limits[2] = {0, dims[2] - 1};
+    const double velocities[2] = {pnode->GetVelocityMin() / VelFactor, pnode->GetVelocityMax() / VelFactor};
+    for (int index = 0; index < 2; index++)
       {
-      Zmin = 0;
+      world[2] = velocities[index];
+      double channel[3] = {ijk[0], ijk[1], 0.};
+      astroDisplay->GetIJKSpace(world, channel);
+      if (std::isfinite(channel[2]))
+        {
+        limits[index] = static_cast<int>(std::min(std::max(std::lround(channel[2]), 0L),
+                                                  static_cast<long>(dims[2] - 1)));
+        }
       }
-    else if (ijk[2] >= dims[2])
-      {
-      Zmin = dims[2] - 1;
-      }
-    else
-      {
-      Zmin = ijk[2];
-      }
-
-    double VelMax = pnode->GetVelocityMax();
-    VelMax /= VelFactor;
-    world[2] = VelMax;
-    astroDisplay->GetIJKSpace(world, ijk);
-    int Zmax;
-    if (ijk[2] < 0)
-      {
-      Zmax = 0;
-      }
-    else if (ijk[2] >= dims[2])
-      {
-      Zmax = dims[2] - 1;
-      }
-    else
-      {
-      Zmax = ijk[2];
-      }
-
-    if (Zmin > Zmax)
-      {
-      double temp = Zmin;
-      Zmin = Zmax;
-      Zmax = temp;
-      }
+    const int Zmin = std::min(limits[0], limits[1]);
+    const int Zmax = std::max(limits[0], limits[1]);
 
     // Velocity of each channel at the reference spatial position (the same
     // for all the pixels): computed once, outside of the parallel loop.

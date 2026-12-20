@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 
 import slicer
@@ -66,7 +68,8 @@ def channelRange(volumeNode, parametersNode):
         world[2] = velocity / velFactor
         ijk = [0.0, 0.0, 0.0]
         display.GetIJKSpace(world, ijk)
-        return int(min(max(ijk[2], 0), dims[2] - 1))
+        # the nearest channel (as the logic: half away from zero, std::lround)
+        return int(min(max(math.copysign(math.floor(abs(ijk[2]) + 0.5), ijk[2]), 0), dims[2] - 1))
 
     zmin, zmax = channel(velMin), channel(velMax)
     if zmin > zmax:
@@ -236,6 +239,11 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
         volumeNode.Modified()
         slicer.app.processEvents()
         self.assertAlmostEqual(parametersNode.GetIntensityMin(), rms * 3)
+        # the default ranges select all the data: up to the maximum (exactly:
+        # a rounding of it would exclude the brightest voxels), all the channels
+        cube = voxelArray(volumeNode)
+        self.assertEqual(parametersNode.GetIntensityMax(), float(np.nanmax(cube)))
+        self.assertEqual(channelRange(volumeNode, parametersNode)[1:], (0, cube.shape[0] - 1))
 
         self.delayDisplay("Calculating moment maps")
         widget = slicer.modules.astromomentmaps.widgetRepresentation()

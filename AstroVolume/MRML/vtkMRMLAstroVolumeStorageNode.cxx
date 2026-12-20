@@ -469,15 +469,15 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
   if (refNode->IsA("vtkMRMLAstroVolumeNode"))
     {
     volNode->SetAndObserveImageData(imageData);
-    if(!strcmp(reader->GetHeaderValue("SlicerAstro.DATAMAX"), "0.") ||
-       !strcmp(reader->GetHeaderValue("SlicerAstro.DATAMIN"), "0."))
-      {  
-      if (!volNode->UpdateRangeAttributes())
-        {
-        vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal :"
-                      "could not calculate range attributes.");
-        return 0;
-        }
+    // the range of the data, from the data: DATAMIN and DATAMAX of a header
+    // can be stale (e.g. WEIN069: written before the data were processed)
+    // or rounded, while thresholds, histograms and the display take them as
+    // the limits of the values (a DATAMAX below the maximum excludes data)
+    if (!volNode->UpdateRangeAttributes())
+      {
+      vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal :"
+                    "could not calculate range attributes.");
+      return 0;
       }
     if (!strcmp(reader->GetHeaderValue("SlicerAstro.DisplayThreshold"), "0."))
       {

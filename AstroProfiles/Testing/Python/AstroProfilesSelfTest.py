@@ -121,7 +121,7 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_AstroProfilesSelfTest, self.test_Mask, self.test_VelocityRangeAndUnits,
-                     self.test_Measurements):
+                     self.test_Measurements, self.test_DefaultRangesKeepAllData):
             self.setUp()
             test()
 
@@ -322,6 +322,75 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
             else:
                 self.assertEqual(title, "Sum per channel (%s)" %
                                  ("Jy/beam" if name == "nobeam" else "K"))
+        self.delayDisplay("Test passed")
+
+    def test_DefaultRangesKeepAllData(self):
+        """The default ranges select all the data: the upper limit is the
+        exact maximum of the data (DATAMAX as read back, also from a saved
+        FITS file), whatever the display precision of the panel, also when
+        the user takes the top of the field; the velocity range runs from the
+        first to the last channel. The peak voxel is in the profile."""
+        import os
+        from AstroFITSIOTest import beamCards, celestialWCS, radioVelocityWCS, writeFITS
+
+        directory = os.path.join(slicer.app.temporaryPath, "AstroProfilesSelfTest")
+        os.makedirs(directory, exist_ok=True)
+        rng = np.random.default_rng(11)
+        data = rng.normal(0., 0.1, (10, 12, 14)).astype(np.float32)
+        data[3:7, 4:8, 5:9] += 5.
+        # a maximum that 6 significant digits round down (10.1234): such a
+        # DATAMAX would leave the peak voxel out of (min, max]
+        data[5, 6, 7] = 10.12341
+        peak = float(data.max())
+        self.assertLess(float("%g" % peak), peak)
+        path = os.path.join(directory, "profile_peak.fits")
+        writeFITS(path, data, -32, celestialWCS(crpix=(7.5, 6.5)) + radioVelocityWCS() + beamCards())
+        volumeNode = slicer.util.loadVolume(path)
+        self.assertEqual(float(volumeNode.GetAttribute("SlicerAstro.DATAMAX")), peak)
+
+        slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(volumeNode.GetID())
+        mainWindow = slicer.util.mainWindow()
+        mainWindow.moduleSelector().selectModule("AstroVolume")
+        mainWindow.moduleSelector().selectModule("AstroProfiles")
+        widget = slicer.modules.astroprofiles.widgetRepresentation()
+        parametersNode = slicer.util.getNode("AstroProfilesParameters")
+        parametersNode.SetInputVolumeNodeID(volumeNode.GetID())
+        slicer.util.findChild(widget, "RegionButton").setCurrentIndex(0)
+        slicer.app.processEvents()
+        self.assertEqual(parametersNode.GetIntensityMax(), peak)
+        # velocities 1000 + 5000 k m/s: the first and last channels (km/s)
+        self.assertAlmostEqual(parametersNode.GetVelocityMin(), 1., places=9)
+        self.assertAlmostEqual(parametersNode.GetVelocityMax(), 46., places=9)
+
+        # a change of the display precision does not change the limit
+        unitNode = slicer.app.applicationLogic().GetSelectionNode().GetUnitNode("intensity")
+        precision = unitNode.GetPrecision()
+        for value in (2, precision):
+            unitNode.SetPrecision(value)
+            slicer.app.processEvents()
+            self.assertEqual(parametersNode.GetIntensityMax(), peak)
+        # the user at the top of the field (above the data): the maximum
+        field = slicer.util.findChild(widget, "IntensityMaxField")
+        field.spinBox().setValue(5.)
+        self.assertEqual(parametersNode.GetIntensityMax(), 5.)
+        field.spinBox().setValue(1.e6)
+        self.assertEqual(parametersNode.GetIntensityMax(), peak)
+
+        parametersNode.SetIntensityMin(1.)
+        slicer.util.findChild(widget, "ApplyButton").click()
+        slicer.qSlicerAstroBackgroundRunner().waitForJobs()
+        profileNode = slicer.mrmlScene.GetNodeByID(parametersNode.GetProfileVolumeNodeID())
+        computed = voxelArray(profileNode).ravel().astype(np.float64)
+        # no upper limit, all the channels
+        expected = referenceProfile(volumeNode, 1., np.inf)
+        # (float32 sums; the peak voxel alone is ~10% of its channel)
+        np.testing.assert_allclose(computed, expected, rtol=1e-5, atol=1e-6)
+
+        # saved and read back: the same maximum
+        savedPath = os.path.join(directory, "profile_peak_saved.fits")
+        self.assertTrue(slicer.util.saveNode(volumeNode, savedPath))
+        savedNode = slicer.util.loadVolume(savedPath)
+        self.assertEqual(float(savedNode.GetAttribute("SlicerAstro.DATAMAX")), peak)
         self.delayDisplay("Test passed")
 
     def test_Measurements(self):
