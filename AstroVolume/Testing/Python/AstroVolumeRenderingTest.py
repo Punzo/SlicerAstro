@@ -495,11 +495,18 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         return AstroVolumeRenderingTestTest.functionNodes(copy)
 
     def assertFunctionsEqual(self, computed, expected, tolerance):
+        """Nodes (x, values...) equal: the positions x (data units) within
+        tolerance; the values (opacity, colour, midpoint, sharpness: 0 to 1)
+        within single precision when the tolerance is not 0 (the transfer
+        function editors of VTK keep single precision, whatever the range of
+        the data)."""
+        valueTolerance = 1e-6 if tolerance > 0.0 else 0.0
         for computedFunction, expectedFunction in zip(computed, expected):
             self.assertEqual(len(computedFunction), len(expectedFunction))
             for a, b in zip(computedFunction, expectedFunction):
-                for x, y in zip(a, b):
-                    self.assertAlmostEqual(x, y, delta=tolerance)
+                self.assertAlmostEqual(a[0], b[0], delta=tolerance)
+                for x, y in zip(a[1:], b[1:]):
+                    self.assertAlmostEqual(x, y, delta=valueTolerance)
 
     def test_RenderingSection(self):
         """3D section (reusable widget of the AstroVolume panel and the

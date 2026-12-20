@@ -1326,14 +1326,14 @@ bool qSlicerAstroInfoSection::applyBeam()
     {
     return false;
     }
-  // the beam of the header keeps its precision when it is not changed (the
-  // fields show 2 decimals)
+  // the beam of the header keeps its precision when it is not changed: the
+  // fields hold the values set from it exactly (they show 2 decimals), and
+  // converted back (arcsec to degrees) they would differ in the last digits
   double current[3] = {0., 0., 0.};
   bool unchanged = vtkSlicerAstroVolumeLogic::GetBeam(d->Volume, current);
   for (int i = 0; i < 3 && unchanged; i++)
     {
-    const double value = i < 2 ? current[i] * 3600. : current[i];
-    unchanged = std::fabs(QString::number(value, 'f', d->Beam[i]->decimals()).toDouble() - d->Beam[i]->value()) < 1e-9;
+    unchanged = d->Beam[i]->value() == (i < 2 ? current[i] * 3600. : current[i]);
     }
   const double beam[3] = {d->Beam[0]->value() / 3600., d->Beam[1]->value() / 3600., d->Beam[2]->value()};
   if (!unchanged && !vtkSlicerAstroVolumeLogic::SetBeam(d->Volume, beam))
