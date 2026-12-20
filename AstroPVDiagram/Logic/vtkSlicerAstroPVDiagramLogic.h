@@ -141,6 +141,12 @@ public:
   /// The PV diagram in the Yellow view (fitted to it with fitView)
   bool SetPVDiagramOnViews(vtkMRMLAstroPVDiagramParametersNode *pnode, bool fitView = true);
 
+  /// True if the Yellow view is still as the last fit of SetPVDiagramOnViews
+  /// left it (the user has not zoomed or panned since): a PV diagram that
+  /// changes (e.g. a path drawn point by point) is fitted again, the zoom of
+  /// the user is kept.
+  bool IsPVDiagramViewAsFitted();
+
   /// UpdatePVDiagram, then SetPVDiagramOnViews
   bool GenerateAndSetPVDiagram(vtkMRMLAstroPVDiagramParametersNode *pnode);
 

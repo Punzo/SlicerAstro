@@ -270,6 +270,32 @@ vtkMRMLSliceNode* SliceNode(vtkMRMLScene* scene, const char* name)
 }
 
 //----------------------------------------------------------------------------
+/// Attribute of the Yellow slice node: its view (ViewState) after the last
+/// fit to the PV diagram
+const char* const FittedViewAttribute = "SlicerAstro.PVDiagramFittedView";
+
+//----------------------------------------------------------------------------
+/// The view of a slice node: field of view and slice-to-RAS matrix (zoom and
+/// pan), as text
+std::string ViewState(vtkMRMLSliceNode* sliceNode)
+{
+  std::ostringstream state;
+  state.precision(17);
+  double fieldOfView[3] = {0., 0., 0.};
+  sliceNode->GetFieldOfView(fieldOfView);
+  state << fieldOfView[0] << " " << fieldOfView[1] << " " << fieldOfView[2];
+  vtkMatrix4x4* sliceToRAS = sliceNode->GetSliceToRAS();
+  for (int row = 0; row < 4; row++)
+    {
+    for (int column = 0; column < 4; column++)
+      {
+      state << " " << (sliceToRAS ? sliceToRAS->GetElement(row, column) : 0.);
+      }
+    }
+  return state.str();
+}
+
+//----------------------------------------------------------------------------
 /// The volume alone in the background of a slice view
 void SetBackground(vtkMRMLScene* scene, const char* name, const char* volumeID)
 {
@@ -1156,7 +1182,35 @@ bool vtkSlicerAstroPVDiagramLogic::SetPVDiagramOnViews(vtkMRMLAstroPVDiagramPara
   double fieldOfView[3] = {0., 0., 0.};
   yellow->GetFieldOfView(fieldOfView);
   yellow->SetFieldOfView(dims[0], dims[1], fieldOfView[2]);
+  // the view of this fit: refitted while the user does not change it
+  yellow->SetAttribute(FittedViewAttribute, ViewState(yellow).c_str());
   return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroPVDiagramLogic::IsPVDiagramViewAsFitted()
+{
+  vtkMRMLSliceNode* yellow = SliceNode(this->GetMRMLScene(), "Yellow");
+  const char* fitted = yellow ? yellow->GetAttribute(FittedViewAttribute) : nullptr;
+  if (!fitted)
+    {
+    return false;
+    }
+  std::istringstream fittedStream(fitted);
+  std::istringstream currentStream(ViewState(yellow));
+  double fittedValue = 0.;
+  double currentValue = 0.;
+  int count = 0;
+  while (fittedStream >> fittedValue)
+    {
+    if (!(currentStream >> currentValue) ||
+        std::fabs(fittedValue - currentValue) > 1.e-6 * std::max(1., std::fabs(fittedValue)))
+      {
+      return false;
+      }
+    count++;
+    }
+  return count == 19;
 }
 
 //----------------------------------------------------------------------------

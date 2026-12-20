@@ -219,6 +219,20 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         result = slicer.util.findChild(widget, "PVDiagramResult")
         self.assertTrue(result.isVisible())
 
+        # a path drawn point by point: the view, not zoomed or panned by the
+        # user, is fitted again to the longer PV diagram (all its columns)
+        yellow = slicer.mrmlScene.GetNodeByID("vtkMRMLSliceNodeYellow")
+        columns = outputVolume.GetImageData().GetDimensions()[0]
+        self.assertAlmostEqual(yellow.GetFieldOfView()[0], columns, places=6)
+        path.AddControlPoint(10, 0, 40)
+        slicer.app.processEvents()
+        longer = outputVolume.GetImageData().GetDimensions()[0]
+        self.assertGreater(longer, columns)
+        self.assertAlmostEqual(yellow.GetFieldOfView()[0], longer, places=6)
+        path.RemoveNthControlPoint(3)
+        slicer.app.processEvents()
+        self.assertEqual(outputVolume.GetImageData().GetDimensions()[0], columns)
+
         # the Yellow view shows it; moving a point updates it without fitting
         # the view again (the zoom of the user kept)
         yellowComposite = slicer.mrmlScene.GetNodeByID("vtkMRMLSliceCompositeNodeYellow")

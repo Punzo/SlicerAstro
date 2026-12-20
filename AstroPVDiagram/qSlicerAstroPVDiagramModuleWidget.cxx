@@ -651,8 +651,9 @@ void qSlicerAstroPVDiagramModuleWidget::updatePVDiagram()
     }
   if (this->isEntered())
     {
-    // the view is fitted to a new PV diagram only (the zoom of the user kept)
-    logic->SetPVDiagramOnViews(d->parametersNode, !existed);
+    // fitted to a new PV diagram, and again to a changed one (e.g. a path
+    // drawn point by point) while the user has not zoomed or panned the view
+    logic->SetPVDiagramOnViews(d->parametersNode, !existed || logic->IsPVDiagramViewAsFitted());
     }
   d->updateInfo();
   d->updateResult();
