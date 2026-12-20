@@ -463,8 +463,10 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         recomputed = voxelArray(slicer.mrmlScene.GetNodeByID(parametersNode.GetOutputVolumeNodeID()))
         self.assertLess(np.nanmax(np.abs(np.nan_to_num(recomputed) - np.nan_to_num(doubleModel))), 1e-3 * peak)
 
-        # same parameters on the 32-bit cube
+        # same parameters on the 32-bit cube (another cube: the panel resets
+        # the galaxy parameters, entered again)
         widget.setInputVolume(floatNode)
+        self.manualRings(parametersNode)
         self.runOperation(widget.createModel)
         floatModel = voxelArray(slicer.mrmlScene.GetNodeByID(parametersNode.GetOutputVolumeNodeID()))
         self.assertEqual(floatModel.shape, doubleModel.shape)
