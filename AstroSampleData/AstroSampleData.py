@@ -167,6 +167,290 @@ def loadSample(sampleName, progress=None):
     return node
 
 
+def loadSampleInBackground(sampleName, progress=None, done=None):
+    """Download a sample without blocking the application (see
+    BackgroundSampleLoad), then load it; a data cube or image becomes the
+    active volume. The files are downloaded and their checksums verified in
+    the event loop: the application stays responsive, also with a slow
+    connection.
+    progress(fraction, stage): as loadSample, called on the main thread, with
+    fractions that never decrease. done(node): called on the main thread with
+    the loaded node (None if the sample could not be downloaded or loaded).
+    Returns False (and calls nothing) if the sample is unknown."""
+    import SampleData
+
+    registerSampleData()
+    source = SampleData.SampleDataLogic().sourceForSampleName(sampleName)
+    if source is None:
+        return False
+    BackgroundSampleLoad(sampleName, source, progress, done).start()
+    return True
+
+
+class BackgroundSampleLoad:
+    """A sample downloaded into the cache of Sample Data with the Qt network
+    access manager (the transfers run in the event loop: the application
+    stays responsive), each file written and its SHA256 computed as its data
+    arrive, or verified in steps if it is in the cache; then loaded by Sample
+    Data on the main thread from the verified files.
+
+    Python threads are not used: the main thread of Slicer holds the Python
+    lock while the event loop waits, so a Python thread would hardly run."""
+
+    # the running loads (kept alive until done)
+    running = set()
+    MAXIMUM_ATTEMPTS = 3
+    # without data for this time, a transfer is aborted (and retried)
+    TRANSFER_TIMEOUT_MS = 60000
+    # cached files verified by steps of this size (a few ms each)
+    VERIFY_STEP_BYTES = 4 * 1024 * 1024
+
+    def __init__(self, sampleName, source, progress=None, done=None):
+        import SampleData
+        from slicer.util import extractAlgoAndDigest
+
+        self.sampleName = sampleName
+        self.source = source
+        self.progress = progress
+        self.done = done
+        directory = slicer.mrmlScene.GetCacheManager().GetRemoteCacheDirectory()
+        os.makedirs(directory, exist_ok=True)
+        # (url, path, (algorithm, digest))
+        self.files = [(SampleData.SampleDataLogic.rewriteUrl(uri), os.path.join(directory, fileName),
+                       extractAlgoAndDigest(checksum))
+                      for uri, fileName, checksum in zip(source.uris, source.fileNames, source.checksums)]
+        self.index = 0
+        self.attempt = 0
+        self.verified = set()
+        self.reported = None
+        self.manager = None
+        self.reply = None
+        self.output = None
+        self.hash = None
+
+    def start(self):
+        BackgroundSampleLoad.running.add(self)
+        self.report(0.0, "download")
+        self.nextFile()
+
+    # progress
+
+    def fraction(self, fileFraction=0.0):
+        return (self.index + fileFraction) / max(1, len(self.files))
+
+    def report(self, fraction, stage):
+        """progress(fraction, stage), with fractions that never decrease,
+        when the percent or the stage changes."""
+        if self.reported is not None:
+            fraction = max(fraction, self.reported[0])
+        if self.reported is not None and (int(fraction * 100), stage) == (int(self.reported[0] * 100),
+                                                                            self.reported[1]):
+            return
+        self.reported = (fraction, stage)
+        if self.progress is not None:
+            try:
+                self.progress(fraction, stage)
+            except Exception:
+                # e.g. the widget showing the progress was deleted
+                import logging
+                logging.debug("AstroSampleData: progress of %s not reported", self.sampleName, exc_info=True)
+
+    # files
+
+    def nextFile(self):
+        import qt
+
+        if self.index >= len(self.files):
+            self.load()
+            return
+        _, path, _ = self.files[self.index]
+        self.attempt = 0
+        if os.path.isfile(path) and os.stat(path).st_size > 0:
+            self.verifyCached(path)
+        else:
+            self.download()
+
+    def newHash(self):
+        import hashlib
+
+        algorithm = self.files[self.index][2][0]
+        return hashlib.new(algorithm.lower()) if algorithm else None
+
+    def verifyCached(self, path):
+        """The checksum of a file of the cache, by steps in the event loop;
+        downloaded again if it differs."""
+        import qt
+
+        self.report(self.fraction(), "load")
+        self.hash = self.newHash()
+        if self.hash is None:
+            self.fileDone(path)
+            return
+        try:
+            stream = open(path, "rb")
+        except OSError:
+            self.download()
+            return
+
+        def step():
+            try:
+                data = stream.read(self.VERIFY_STEP_BYTES)
+            except OSError:
+                data = None
+            if data:
+                self.hash.update(data)
+                qt.QTimer.singleShot(0, step)
+                return
+            stream.close()
+            if data is not None and self.hash.hexdigest() == self.files[self.index][2][1].lower():
+                self.fileDone(path)
+            else:
+                import logging
+                logging.warning("AstroSampleData: %s is in the cache with another checksum: downloaded again",
+                                os.path.basename(path))
+                self.download()
+
+        qt.QTimer.singleShot(0, step)
+
+    def proxy(self, url):
+        """The proxy of the URL: the one urllib uses (environment variables,
+        system settings), as the downloads of Sample Data."""
+        import qt
+        import urllib.parse
+        import urllib.request
+
+        parsed = urllib.parse.urlparse(url)
+        address = urllib.request.getproxies().get(parsed.scheme)
+        if not address or urllib.request.proxy_bypass(parsed.hostname or ""):
+            return qt.QNetworkProxy(qt.QNetworkProxy.NoProxy)
+        proxy = urllib.parse.urlparse(address if "://" in address else "http://" + address)
+        return qt.QNetworkProxy(qt.QNetworkProxy.HttpProxy, proxy.hostname or "", proxy.port or 8080,
+                                urllib.parse.unquote(proxy.username or ""),
+                                urllib.parse.unquote(proxy.password or ""))
+
+    def download(self):
+        """The file downloaded to a temporary file (renamed when complete and
+        verified: an interrupted download leaves no partial file in the
+        cache)."""
+        import qt
+
+        url, path, _ = self.files[self.index]
+        self.report(self.fraction(), "download")
+        if self.manager is None:
+            self.manager = qt.QNetworkAccessManager()
+        self.manager.setProxy(self.proxy(url))
+        request = qt.QNetworkRequest(qt.QUrl(url))
+        request.setAttribute(qt.QNetworkRequest.RedirectPolicyAttribute, qt.QNetworkRequest.NoLessSafeRedirectPolicy)
+        request.setTransferTimeout(self.TRANSFER_TIMEOUT_MS)
+        self.hash = self.newHash()
+        self.writeError = None
+        try:
+            self.output = open(path + ".part", "wb")
+        except OSError as error:
+            self.reply = None
+            self.attempt = self.MAXIMUM_ATTEMPTS
+            import logging
+            logging.warning("AstroSampleData: %s cannot be written in the cache: %s", os.path.basename(path), error)
+            self.finish(None)
+            return
+        self.reply = self.manager.get(request)
+        self.reply.connect("readyRead()", self.onReadyRead)
+        self.reply.connect("downloadProgress(qint64,qint64)", self.onDownloadProgress)
+        self.reply.connect("finished()", self.onFinished)
+
+    def onReadyRead(self):
+        data = self.reply.readAll().data()
+        if data and self.writeError is None:
+            try:
+                self.output.write(data)
+            except OSError as error:
+                # e.g. no space left: the transfer stopped
+                self.writeError = str(error)
+                self.reply.abort()
+                return
+            if self.hash is not None:
+                self.hash.update(data)
+
+    def onDownloadProgress(self, received, total):
+        if total > 0:
+            self.report(self.fraction(min(1.0, received / total)), "download")
+
+    def onFinished(self):
+        import logging
+        import qt
+
+        self.onReadyRead()
+        self.output.close()
+        reply, self.reply = self.reply, None
+        url, path, (_, digest) = self.files[self.index]
+        partial = path + ".part"
+        status = reply.attribute(qt.QNetworkRequest.HttpStatusCodeAttribute)
+        if self.writeError is not None:
+            problem = self.writeError
+        elif reply.error() != qt.QNetworkReply.NoError:
+            problem = reply.errorString()
+        elif status is not None and int(status) != 200:
+            problem = f"HTTP status {status}"
+        elif self.hash is not None and self.hash.hexdigest() != digest.lower():
+            problem = "checksum verification failed"
+        else:
+            problem = None
+        reply.deleteLater()
+        if problem is None:
+            os.replace(partial, path)
+            self.fileDone(path)
+            return
+        if os.path.exists(partial):
+            os.remove(partial)
+        self.attempt += 1
+        logging.warning("AstroSampleData: download of %s failed: %s (attempt %d of %d)",
+                        url, problem, self.attempt, self.MAXIMUM_ATTEMPTS)
+        if self.attempt < self.MAXIMUM_ATTEMPTS:
+            self.download()
+        else:
+            self.finish(None)
+
+    def fileDone(self, path):
+        self.verified.add(os.path.basename(path))
+        self.index += 1
+        self.report(self.fraction(), "download" if self.reported and self.reported[1] == "download" else "load")
+        self.nextFile()
+
+    # loading
+
+    def load(self):
+        """The verified files of the cache loaded by Sample Data (no download,
+        no second checksum verification); a data cube or image becomes the
+        active volume."""
+        import logging
+
+        node = None
+        try:
+            nodes = progressLogic(self.report, verified=self.verified).downloadFromSource(self.source)
+            node = nodes[0] if nodes and not isinstance(nodes[0], str) else None
+            if node is not None and node.IsA("vtkMRMLAstroVolumeNode"):
+                slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(node.GetID())
+        except Exception:
+            logging.error("AstroSampleData: %s could not be loaded", self.sampleName, exc_info=True)
+            node = None
+        self.finish(node)
+
+    def finish(self, node):
+        import logging
+
+        if node is None:
+            logging.error("AstroSampleData: %s could not be downloaded or loaded", self.sampleName)
+        if self.manager is not None:
+            self.manager.deleteLater()
+            self.manager = None
+        BackgroundSampleLoad.running.discard(self)
+        if self.done is not None:
+            try:
+                self.done(node)
+            except Exception:
+                logging.debug("AstroSampleData: end of %s not reported", self.sampleName, exc_info=True)
+
+
 class AstroSampleData(ScriptedLoadableModule):
     def __init__(self, parent):
         ScriptedLoadableModule.__init__(self, parent)
@@ -232,11 +516,13 @@ def registerSampleData():
         )
 
 
-def progressLogic(progress):
+def progressLogic(progress, verified=()):
     """A Sample Data logic that reports the progress of a sample with
     progress(fraction, stage): fraction from 0 to 1 over all the files of the
     sample, stage "download" or "load" (a file is in the cache and is being
-    verified or loaded). Reported when the percent or the stage changes."""
+    verified or loaded). Reported when the percent or the stage changes.
+    verified: names of files of the cache already verified (by
+    BackgroundSampleLoad): used as they are."""
     import SampleData
 
     class ProgressLogic(SampleData.SampleDataLogic):
@@ -263,6 +549,8 @@ def progressLogic(progress):
             filePath = os.path.join(destFolderPath, name)
             cached = not forceDownload and os.path.exists(filePath) and os.stat(filePath).st_size > 0
             self.report(self.fileIndex / max(1, len(self.fileNames)), "load" if cached else "download")
+            if cached and name in verified:
+                return filePath
             return super().downloadFile(uri, destFolderPath, name, checksum, forceDownload)
 
         def reportHook(self, blocksSoFar, blockSize, totalSize):
@@ -307,6 +595,8 @@ class AstroSampleDataTest(ScriptedLoadableModuleTest):
         self.test_WEIN069Mask()
         self.setUp()
         self.test_Progress()
+        self.setUp()
+        self.test_BackgroundLoad()
 
     def test_SourcesRegistered(self):
         self.delayDisplay("Checking the registration of the Astronomy sample data")
@@ -356,4 +646,83 @@ class AstroSampleDataTest(ScriptedLoadableModuleTest):
             for index in range(1, fileCount + 1):
                 self.assertIn(index / fileCount, loads, sampleName)
             self.assertEqual(reports[-1], (1.0, "load"))
+        self.delayDisplay("Test passed")
+
+    def waitForBackgroundLoad(self, sampleName, timeout=180.0):
+        """loadSampleInBackground of a sample, until its end: (node, progress
+        reports, seconds to start, events processed meanwhile)."""
+        import time
+        import qt
+
+        ticks = []
+        timer = qt.QTimer()
+        timer.setInterval(20)
+        timer.connect("timeout()", lambda: ticks.append(time.monotonic()))
+        timer.start()
+        reports, result = [], []
+        start = time.monotonic()
+        started = loadSampleInBackground(sampleName, progress=lambda fraction, stage: reports.append((fraction, stage)),
+                                         done=lambda node: result.append(node))
+        startTime = time.monotonic() - start
+        self.assertTrue(started)
+        while not result and time.monotonic() - start < timeout:
+            slicer.app.processEvents()
+            time.sleep(0.005)
+        timer.stop()
+        self.assertEqual(len(result), 1, f"{sampleName}: not finished in {timeout} s")
+        return result[0], reports, startTime, ticks
+
+    def test_BackgroundLoad(self):
+        """loadSampleInBackground: returns at once, the files downloaded (or
+        verified in the cache) in the event loop, then loaded; a file of the
+        cache with another checksum downloaded again; a sample that cannot be
+        downloaded reported as not loaded."""
+        import SampleData
+
+        self.assertFalse(loadSampleInBackground("NoSuchSample"))
+        registerSampleData()
+        directory = slicer.mrmlScene.GetCacheManager().GetRemoteCacheDirectory()
+        path = os.path.join(directory, "WEIN069.fits")
+        for cached in (False, True, "corrupted"):
+            self.delayDisplay(f"Background load of WEIN069 (cache: {cached})")
+            slicer.mrmlScene.Clear()
+            if not cached and os.path.exists(path):
+                os.remove(path)
+            if cached == "corrupted":
+                with open(path, "r+b") as stream:
+                    stream.seek(2880 * 2)
+                    stream.write(b"corrupted")
+            node, reports, startTime, ticks = self.waitForBackgroundLoad("WEIN069")
+            self.assertIsNotNone(node, cached)
+            self.assertEqual(node.GetName(), "WEIN069")
+            self.assertEqual(slicer.app.applicationLogic().GetSelectionNode().GetActiveVolumeID(), node.GetID())
+            # not blocking: started at once, the events processed meanwhile
+            self.assertLess(startTime, 1.0)
+            self.assertGreater(len(ticks), 0)
+            fractions = [fraction for fraction, _ in reports]
+            self.assertEqual(fractions, sorted(fractions), reports)
+            self.assertEqual(reports[-1], (1.0, "load"))
+            # the cache holds the verified file, no partial one
+            self.assertTrue(os.path.isfile(path))
+            self.assertFalse(os.path.exists(path + ".part"))
+            from slicer.util import computeChecksum
+            expected = {name: checksum for sample, _, files in SAMPLE_DATA_SOURCES if sample == "WEIN069"
+                        for name, _, _, checksum in files}["WEIN069.fits"]
+            self.assertEqual(computeChecksum("SHA256", path), expected)
+
+        # a sample that cannot be downloaded (nothing listens on the port)
+        self.delayDisplay("Background load of an unreachable sample")
+        SampleData.SampleDataLogic.registerCustomSampleDataSource(
+            category=SAMPLE_DATA_CATEGORY, sampleName="AstroSampleDataUnreachable",
+            uris=["http://127.0.0.1:9/AstroSampleDataUnreachable.fits"],
+            fileNames=["AstroSampleDataUnreachable.fits"], nodeNames=["AstroSampleDataUnreachable"],
+            checksums=["SHA256:" + "0" * 64], loadFileTypes=["AstroVolumeFile"])
+        try:
+            node, reports, _, _ = self.waitForBackgroundLoad("AstroSampleDataUnreachable", timeout=60.0)
+            self.assertIsNone(node)
+            self.assertFalse(os.path.exists(os.path.join(directory, "AstroSampleDataUnreachable.fits.part")))
+        finally:
+            sources = slicer.modules.sampleDataSources.get(SAMPLE_DATA_CATEGORY, [])
+            sources[:] = [source for source in sources if source.sampleName != "AstroSampleDataUnreachable"]
+        self.assertEqual(BackgroundSampleLoad.running, set())
         self.delayDisplay("Test passed")

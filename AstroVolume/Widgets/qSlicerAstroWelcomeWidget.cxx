@@ -1499,7 +1499,7 @@ bool qSlicerAstroWelcomeWidget::loadSample(const QString& name)
     // one sample at a time
     return false;
     }
-  bool loaded = false;
+  bool started = false;
 #ifdef Slicer_USE_PYTHONQT
   QString safeName = name;
   safeName.remove('\'').remove('\\');
@@ -1507,35 +1507,46 @@ bool qSlicerAstroWelcomeWidget::loadSample(const QString& name)
   if (app && app->pythonManager())
     {
     this->setSampleProgress(name, 0., "load");
-    // the progress: to this widget (bound to the callback, then removed
-    // from the Python namespace)
+    // downloaded without blocking the application (AstroSampleData
+    // loadSampleInBackground): the progress and the end reported to this
+    // widget (bound to the callbacks, then removed from the Python namespace)
     const QString widget = QString("_astroWelcomeWidget%1").arg(reinterpret_cast<quintptr>(this));
     app->pythonManager()->addObjectToPythonMain(widget, this);
-    loaded = RunPython(QString("__import__('AstroSampleData').loadSample('%1', "
-                               "progress=lambda fraction, stage, widget=%2: "
-                               "widget.setSampleProgress('%1', fraction, stage)) is not None")
-                         .arg(safeName, widget), true).toBool();
+    started = RunPython(QString("__import__('AstroSampleData').loadSampleInBackground('%1', "
+                                "progress=lambda fraction, stage, widget=%2: "
+                                "widget.setSampleProgress('%1', fraction, stage), "
+                                "done=lambda node, widget=%2: widget.onSampleLoaded('%1', node is not None))")
+                          .arg(safeName, widget), true).toBool();
     RunPython(QString("del %1").arg(widget), false);
     }
 #endif
+  if (!started)
+    {
+    this->onSampleLoaded(name, false);
+    }
+  return started;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroWelcomeWidget::onSampleLoaded(const QString& name, bool loaded)
+{
   if (loaded)
     {
     this->setSampleProgress(name, 0., QString());
+    emit this->sampleLoaded(name, true);
     emit this->dataLoaded();
+    return;
     }
-  else
-    {
-    // on the thumbnail for a while (no dialog), until the next click
-    this->setSampleProgress(name, 0., "failed");
-    QTimer::singleShot(5000, this, [this, name]() {
-      Q_D(qSlicerAstroWelcomeWidget);
-      if (d->ProgressSample == name && d->ProgressStage == "failed")
-        {
-        this->setSampleProgress(name, 0., QString());
-        }
-      });
-    }
-  return loaded;
+  // on the thumbnail for a while (no dialog), until the next click
+  this->setSampleProgress(name, 0., "failed");
+  emit this->sampleLoaded(name, false);
+  QTimer::singleShot(5000, this, [this, name]() {
+    Q_D(qSlicerAstroWelcomeWidget);
+    if (d->ProgressSample == name && d->ProgressStage == "failed")
+      {
+      this->setSampleProgress(name, 0., QString());
+      }
+    });
 }
 
 //-----------------------------------------------------------------------------
@@ -1559,9 +1570,10 @@ void qSlicerAstroWelcomeWidget::setSampleProgress(const QString& name, double fr
     {
     d->updateSampleThumbnail(index);
     }
-  if (stage == "download" || stage == "load")
+  if (stage == "load")
     {
-    // the download blocks the event loop: paint the thumbnail now
+    // the loading of the files blocks the event loop: the thumbnail painted
+    // now (the download does not block it)
     d->SampleThumbnails[index]->repaint();
     }
 }

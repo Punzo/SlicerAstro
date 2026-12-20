@@ -2176,8 +2176,15 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(header.pointsButton.enabled)
         self.assertFalse(header.navigateButton.enabled)
         self.assertTrue(header.themeButton.enabled)
-        # a sample from the home page: the views
+        # a sample from the home page (downloaded without blocking the
+        # application: the end is signalled): the views
+        loadedSamples = []
+        home.connect("sampleLoaded(QString,bool)", lambda name, loaded: loadedSamples.append((name, loaded)))
         self.assertTrue(home.loadSample("WEIN069"))
+        # one sample at a time
+        self.assertFalse(home.loadSample("NGC2403"))
+        self.waitUntil(lambda: loadedSamples, timeout=120.0)
+        self.assertEqual(loadedSamples, [("WEIN069", True)])
         self.process()
         self.assertFalse(home.visible)
         self.assertTrue(header.layoutButton.enabled)

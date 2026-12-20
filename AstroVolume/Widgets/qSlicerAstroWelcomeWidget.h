@@ -76,9 +76,14 @@ public slots:
   /// The About window of SlicerAstro (versions, shortcuts, credits)
   void showAbout();
   void editApplicationSettings();
-  /// Download (once) and load a sample, with its progress on the thumbnail;
-  /// returns true if it was loaded
+  /// Download (once) and load a sample, with its progress on the thumbnail.
+  /// The download does not block the application: returns true if it
+  /// started; sampleLoaded (and dataLoaded if loaded) are emitted at the end
   bool loadSample(const QString& name);
+  /// End of the loading of a sample started by loadSample (called by
+  /// AstroSampleData): sampleLoaded and dataLoaded emitted, or the failure
+  /// shown on the thumbnail
+  void onSampleLoaded(const QString& name, bool loaded);
   /// Progress of a sample on its thumbnail: fraction from 0 to 1 over its
   /// files, stage "download", "load" or "failed"; an empty stage clears it. Called by
   /// AstroSampleData while loadSample downloads and loads the sample
@@ -97,6 +102,8 @@ public slots:
 signals:
   /// Data were loaded from the page (a sample, a recent file)
   void dataLoaded();
+  /// End of the loading of a sample started by loadSample (loaded or not)
+  void sampleLoaded(const QString& name, bool loaded);
   /// The Scenes card (workbench mode)
   void scenesRequested();
 
