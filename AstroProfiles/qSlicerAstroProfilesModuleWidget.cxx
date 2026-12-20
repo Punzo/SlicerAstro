@@ -1580,9 +1580,13 @@ void qSlicerAstroProfilesModuleWidget::onCalculate()
   ProfileVolume->SetAttribute("SlicerAstro.NAXIS", "1");
   ProfileVolume->GetAstroVolumeDisplayNode()->SetAttribute("SlicerAstro.NAXIS", "1");
   ProfileVolume->GetAstroVolumeDisplayNode()->CopyWCS(inputVolume->GetAstroVolumeDisplayNode());
-  std::string Bunit = ProfileVolume->GetAttribute("SlicerAstro.BUNIT") ? ProfileVolume->GetAttribute("SlicerAstro.BUNIT") : "";
-  Bunit += " km/s";
-  ProfileVolume->SetAttribute("SlicerAstro.BUNIT", Bunit.c_str());
+  // the unit of the values of the profile (as the plot and the table): Jy
+  // per channel with a beam, otherwise the sum per channel of the
+  // intensities, in their unit (not integrated over the velocities)
+  const char* inputBunit = inputVolume->GetAttribute("SlicerAstro.BUNIT");
+  const std::string profileBunit = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0. ? "JY" :
+    (inputBunit ? inputBunit : "");
+  ProfileVolume->SetAttribute("SlicerAstro.BUNIT", profileBunit.c_str());
   std::string Btype = inputVolume->GetAstroVolumeDisplayNode()->AddVelocityInfoToDisplayStringZ(std::string());
   ProfileVolume->SetAttribute("SlicerAstro.BTYPE", Btype.c_str());
   const char* spectralToFirst[] = {"NAXIS", "CROTA", "CRPIX", "CRVAL", "CTYPE", "CUNIT", "DTYPE", "DRVAL", "DUNIT"};

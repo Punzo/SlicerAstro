@@ -294,6 +294,10 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
             valid = ~np.isnan(expected)
             np.testing.assert_allclose(computed[valid], expected[valid], rtol=1e-5, atol=1e-7, err_msg=name)
             title = slicer.util.getFirstNodeByName("ProfileChart").GetYAxisTitle()
+            # the unit of the profile: that of its values (per channel, not
+            # integrated over the velocities)
+            self.assertEqual(profileNode.GetAttribute("SlicerAstro.BUNIT"),
+                             {"beam": "JY", "nobeam": "JY/BEAM", "kelvin": "K"}[name])
             if name == "beam":
                 self.assertEqual(title, "Flux per channel (Jy)")
                 # Jy: the sum of the intensities times pixel area / beam area
