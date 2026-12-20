@@ -40,6 +40,7 @@
 // AstroVolume includes
 #include <vtkSlicerAstroVolumeLogic.h>
 #include <vtkSlicerAstroConfigure.h>
+#include <vtkAstroUnits.h>
 #include <vtkSlicerAstroSMPTools.h>
 
 // MRML nodes includes
@@ -196,6 +197,60 @@ template <typename T> bool isNaN(T value)
 bool DoubleIsNaN(double Value)
 {
   return isNaN<double>(Value);
+}
+
+//----------------------------------------------------------------------------
+/// The intensity unit of Slicer (spin boxes and sliders of intensities):
+/// range [min, max] of the data and their unit (BUNIT). A unit in Jy
+/// without prefix (Jy/beam, JY/BEAM, Jy beam-1 km s-1...) is shown with the
+/// prefix (m, micro) that suits the values (0.0005 Jy/beam: 500 uJy/beam);
+/// a prefixed unit (mJy/beam, mK) or another unit is shown as it is, the
+/// values unchanged (no prefix added to a prefix: mmJy/beam).
+void SetIntensityUnit(vtkMRMLUnitNode* unitNode, double min, double max, const char* bunit)
+{
+  if (!unitNode)
+    {
+    return;
+    }
+  int kind = vtkAstroUnits::UnknownBrightness;
+  double scale = 0.;
+  bool velocity = false;
+  const bool known = vtkAstroUnits::ParseBrightnessUnit(bunit, kind, scale, velocity);
+  const bool jansky = known && scale == 1. &&
+    (kind == vtkAstroUnits::JanskyPerBeam || kind == vtkAstroUnits::JanskyPerPixel || kind == vtkAstroUnits::Jansky ||
+     kind == vtkAstroUnits::JanskyPerSteradian);
+  std::string suffix;
+  double coefficient = 1.;
+  if (jansky)
+    {
+    const double largest = std::max(std::fabs(min), std::fabs(max));
+    std::string prefix;
+    if (largest < 0.001)
+      {
+      prefix = "\xC2\xB5"; // micro sign, UTF-8
+      coefficient = 1.e6;
+      }
+    else if (largest < 1.)
+      {
+      prefix = "m";
+      coefficient = 1.e3;
+      }
+    suffix = " " + prefix + vtkAstroUnits::GetBrightnessKindName(kind) + (velocity ? " km/s" : "");
+    }
+  else if (bunit && *bunit && strcmp(bunit, "UNDEFINED") != 0)
+    {
+    // a volume made in Python may have no unit
+    suffix = std::string(" ") + bunit;
+    }
+  const int wasModifying = unitNode->StartModify();
+  unitNode->SetMaximumValue(max);
+  unitNode->SetMinimumValue(min);
+  unitNode->SetDisplayCoefficient(coefficient);
+  unitNode->SetPrecision(6);
+  unitNode->SetPrefix("");
+  unitNode->SetSuffix(suffix.c_str());
+  unitNode->SetAttribute("DisplayHint", "");
+  unitNode->EndModify(wasModifying);
 }
 
 }// end namespace
@@ -1766,31 +1821,11 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
     if (selectionNode)
       {
       vtkMRMLUnitNode* unitNodeIntensity = selectionNode->GetUnitNode("intensity");
-      unitNodeIntensity->SetMaximumValue(max);
-      unitNodeIntensity->SetMinimumValue(min);
-      unitNodeIntensity->SetDisplayCoefficient(1.);
-      std::string temp = " ";
-      if(max < 0.001)
+      if (unitNodeIntensity)
         {
-        temp += "\xB5";
-        unitNodeIntensity->SetDisplayCoefficient(1000000.);
+        SetIntensityUnit(unitNodeIntensity, min, max, node->GetAttribute("SlicerAstro.BUNIT"));
+        selectionNode->SetUnitNodeID("intensity", unitNodeIntensity->GetID());
         }
-      else
-        {
-        if(max < 1.)
-          {
-          temp += "m";
-          unitNodeIntensity->SetDisplayCoefficient(1000.);
-          }
-        }
-
-      // a volume made in Python may have no unit
-      const char* unit = node->GetAttribute("SlicerAstro.BUNIT");
-      temp += unit ? unit : "";
-      unitNodeIntensity->SetPrecision(6);
-      unitNodeIntensity->SetPrefix("");
-      unitNodeIntensity->SetSuffix(temp.c_str());
-      selectionNode->SetUnitNodeID("intensity", unitNodeIntensity->GetID());
       }
     }
 
@@ -2122,31 +2157,13 @@ void vtkSlicerAstroVolumeLogic::updateIntensityUnitsNode(vtkMRMLNode *astroVolum
     }
 
   vtkMRMLUnitNode* intensityUnitNode = selectionNode->GetUnitNode("intensity");
-  double max = StringToDouble(astroVolumeNode->GetAttribute("SlicerAstro.DATAMAX"));
-  double min = StringToDouble(astroVolumeNode->GetAttribute("SlicerAstro.DATAMIN"));
-  intensityUnitNode->SetMaximumValue(max);
-  intensityUnitNode->SetMinimumValue(min);
-  intensityUnitNode->SetDisplayCoefficient(1.);
-  std::string temp = " ";
-  if(max < 0.001)
+  if (!intensityUnitNode)
     {
-    temp += "\xB5";
-    intensityUnitNode->SetDisplayCoefficient(1000000.);
+    return;
     }
-  else
-    {
-    if(max < 1.)
-      {
-      temp += "m";
-      intensityUnitNode->SetDisplayCoefficient(1000.);
-      }
-    }
-
-  temp += "Jy/beam";
-  intensityUnitNode->SetPrecision(6);
-  intensityUnitNode->SetPrefix("");
-  intensityUnitNode->SetSuffix(temp.c_str());
-  intensityUnitNode->SetAttribute("DisplayHint","");
+  SetIntensityUnit(intensityUnitNode, StringToDouble(astroVolumeNode->GetAttribute("SlicerAstro.DATAMIN")),
+                   StringToDouble(astroVolumeNode->GetAttribute("SlicerAstro.DATAMAX")),
+                   astroVolumeNode->GetAttribute("SlicerAstro.BUNIT"));
   selectionNode->SetUnitNodeID("intensity", intensityUnitNode->GetID());
 }
 
@@ -7392,23 +7409,32 @@ bool vtkSlicerAstroVolumeLogic::HasGeometryOfVolume(vtkMRMLSegmentationNode* seg
 }
 
 //----------------------------------------------------------------------------
-double vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(vtkMRMLVolumeNode* volumeNode)
+double vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(vtkMRMLVolumeNode* volumeNode)
 {
   if (!volumeNode)
     {
     return 0.;
     }
-  const char* unit = volumeNode->GetAttribute("SlicerAstro.BUNIT");
-  std::string bunit = unit ? unit : "";
-  std::transform(bunit.begin(), bunit.end(), bunit.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-  bunit.erase(std::remove(bunit.begin(), bunit.end(), ' '), bunit.end());
-  if (bunit != "JY/BEAM")
+  int kind = vtkAstroUnits::UnknownBrightness;
+  double scale = 0.;
+  bool velocity = false;
+  if (!vtkAstroUnits::ParseBrightnessUnit(volumeNode->GetAttribute("SlicerAstro.BUNIT"), kind, scale, velocity) ||
+      velocity)
+    {
+    return 0.;
+    }
+  if (kind == vtkAstroUnits::JanskyPerPixel)
+    {
+    return scale;
+    }
+  if (kind != vtkAstroUnits::JanskyPerBeam && kind != vtkAstroUnits::JanskyPerSteradian)
     {
     return 0.;
     }
   double values[4] = {0., 0., 0., 0.};
   const char* keys[4] = {"SlicerAstro.BMAJ", "SlicerAstro.BMIN", "SlicerAstro.CDELT1", "SlicerAstro.CDELT2"};
-  for (int index = 0; index < 4; index++)
+  // the beam only for the data per beam
+  for (int index = kind == vtkAstroUnits::JanskyPerSteradian ? 2 : 0; index < 4; index++)
     {
     const char* value = volumeNode->GetAttribute(keys[index]);
     if (!value || !strcmp(value, "UNDEFINED"))
@@ -7417,12 +7443,45 @@ double vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(vtkMRMLVolumeNode* volumeN
       }
     values[index] = StringToDouble(value);
     }
-  if (!(values[0] > 0.) || !(values[1] > 0.) || values[2] == 0. || values[3] == 0.)
+  if (values[2] == 0. || values[3] == 0.)
+    {
+    return 0.;
+    }
+  // solid angle of a pixel (deg2): |det| of the linear transformation of
+  // the celestial axes, CDELTi PCi_j (FITS WCS paper I, Greisen & Calabretta
+  // 2002); PCi_j: the identity if not given (|det| = 1 for a rotation: CROTA)
+  double pc[4] = {1., 0., 0., 1.};
+  const char* pcKeys[4] = {"SlicerAstro.PC1_1", "SlicerAstro.PC1_2", "SlicerAstro.PC2_1", "SlicerAstro.PC2_2"};
+  for (int index = 0; index < 4; index++)
+    {
+    const char* value = volumeNode->GetAttribute(pcKeys[index]);
+    if (value && strcmp(value, "UNDEFINED") != 0)
+      {
+      pc[index] = StringToDouble(value);
+      }
+    }
+  if (pc[0] == 0. && pc[1] == 0. && pc[2] == 0. && pc[3] == 0.)
+    {
+    // the placeholders of the FITS reader for a header without PCi_j
+    pc[0] = pc[3] = 1.;
+    }
+  const double pixelArea = fabs(values[2] * values[3] * (pc[0] * pc[3] - pc[1] * pc[2])); // deg2
+  if (!(pixelArea > 0.))
+    {
+    return 0.;
+    }
+  if (kind == vtkAstroUnits::JanskyPerSteradian)
+    {
+    // Jy/sr (MJy/sr, Jy/arcsec2): times the solid angle of a pixel, sr
+    const double degree = vtkMath::Pi() / 180.;
+    return scale * pixelArea * degree * degree;
+    }
+  if (!(values[0] > 0.) || !(values[1] > 0.))
     {
     return 0.;
     }
   const double beamArea = vtkMath::Pi() / (4. * log(2.)) * values[0] * values[1];
-  return fabs(values[2] * values[3]) / beamArea;
+  return scale * pixelArea / beamArea;
 }
 
 //----------------------------------------------------------------------------
@@ -7773,6 +7832,25 @@ std::string vtkSlicerAstroVolumeLogic::GetMomentMapName(vtkMRMLNode* cube, int o
 }
 
 //----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetMomentMapBType(const char* dataModel)
+{
+  const std::string model = dataModel ? dataModel : "";
+  if (model == "ZEROMOMENTMAP")
+    {
+    return "Intensity";
+    }
+  if (model == "FIRSTMOMENTMAP")
+    {
+    return "Velocity";
+    }
+  if (model == "SECONDMOMENTMAP")
+    {
+    return "Velocity Dispersion";
+    }
+  return std::string();
+}
+
+//----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::SetFreeProfileColor(vtkMRMLPlotChartNode* chart, vtkMRMLPlotSeriesNode* series)
 {
   if (!chart || !series)
@@ -8102,41 +8180,21 @@ double vtkSlicerAstroVolumeLogic::GetHIColumnDensityFactor(vtkMRMLVolumeNode* ma
     {
     return 0.;
     }
-  const char* unit = mapNode->GetAttribute("SlicerAstro.BUNIT");
-  std::string bunit = unit ? unit : "";
-  std::transform(bunit.begin(), bunit.end(), bunit.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-  bunit.erase(std::remove_if(bunit.begin(), bunit.end(),
-    [](char c) { return c == ' ' || c == '*' || c == '.' || c == '(' || c == ')'; }), bunit.end());
-  // brightness: Jy/beam or K; velocity: km/s or m/s
-  std::string brightness, velocity;
-  const char* brightnessUnits[] = {"JY/BEAM", "JY/B", "K"};
-  for (const char* candidate : brightnessUnits)
-    {
-    if (bunit.compare(0, strlen(candidate), candidate) == 0)
-      {
-      brightness = candidate;
-      velocity = bunit.substr(strlen(candidate));
-      break;
-      }
-    }
-  double velocityFactor = 0.;
-  if (velocity == "KM/S" || velocity == "KMS-1" || velocity == "KMS^-1" || velocity == "KM/SEC")
-    {
-    velocityFactor = 1.;
-    }
-  else if (velocity == "M/S" || velocity == "MS-1" || velocity == "MS^-1")
-    {
-    velocityFactor = 0.001;
-    }
-  if (brightness.empty() || velocityFactor == 0.)
+  // brightness per beam or K, times a velocity; scale: to Jy/beam km/s or
+  // K km/s (e.g. 0.001 for mJy/beam km/s or K m/s)
+  int kind = vtkAstroUnits::UnknownBrightness;
+  double scale = 0.;
+  bool velocity = false;
+  if (!vtkAstroUnits::ParseBrightnessUnit(mapNode->GetAttribute("SlicerAstro.BUNIT"), kind, scale, velocity) ||
+      !velocity || (kind != vtkAstroUnits::JanskyPerBeam && kind != vtkAstroUnits::Kelvin))
     {
     return 0.;
     }
   // N_HI = 1.8224e18 cm^-2 int(T_B dv / (K km/s)), optically thin
   const double columnDensityPerKelvinKms = 1.8224e18;
-  if (brightness == "K")
+  if (kind == vtkAstroUnits::Kelvin)
     {
-    return columnDensityPerKelvinKms * velocityFactor;
+    return columnDensityPerKelvinKms * scale;
     }
   // T_B = c^2 S / (2 k nu^2 Omega_beam), Omega_beam = pi / (4 ln 2) BMAJ BMIN
   const char* keys[2] = {"SlicerAstro.BMAJ", "SlicerAstro.BMIN"};
@@ -8161,7 +8219,7 @@ double vtkSlicerAstroVolumeLogic::GetHIColumnDensityFactor(vtkMRMLVolumeNode* ma
   const double frequencyHI = 1420405751.768;
   const double kelvinPerJyBeam = 1e-26 * speedOfLight * speedOfLight /
     (2. * boltzmann * frequencyHI * frequencyHI * beamSolidAngle);
-  return columnDensityPerKelvinKms * kelvinPerJyBeam * velocityFactor;
+  return columnDensityPerKelvinKms * kelvinPerJyBeam * scale;
 }
 
 //----------------------------------------------------------------------------

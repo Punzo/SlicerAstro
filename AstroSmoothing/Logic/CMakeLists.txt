@@ -8,6 +8,7 @@ set(${KIT}_INCLUDE_DIRECTORIES
   ${SlicerAstro_BINARY_DIR}
   ${vtkAstroImageFilters_INCLUDE_DIRS}
   ${vtkAstroReproject_INCLUDE_DIRS}
+  ${vtkAstroCoordinates_INCLUDE_DIRS}
   ${WCSLIB_INCLUDE_DIR}
   )
 
@@ -30,6 +31,7 @@ set(${KIT}_TARGET_LIBRARIES
   vtkSlicerAstroVolumeModuleLogic
   vtkAstroImageFilters
   vtkAstroReproject
+  vtkAstroCoordinates
   )
 
 if(VTK_SLICER_ASTRO_SUPPORT_OPENGL)

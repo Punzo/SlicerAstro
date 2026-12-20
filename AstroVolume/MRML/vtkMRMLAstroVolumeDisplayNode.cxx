@@ -1977,8 +1977,12 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetPixelString(double *ijk)
     double component = this->GetVolumeNode()->GetImageData()->
         GetScalarComponentAsDouble(ijk[0],ijk[1],ijk[2],0);
 
-    pixel = DoubleToString(component) + " " + this->GetVolumeNode()->GetAttribute("SlicerAstro.BUNIT") +
-            " " + this->GetVolumeNode()->GetAttribute("SlicerAstro.BTYPE");
+    const char* bunit = this->GetVolumeNode()->GetAttribute("SlicerAstro.BUNIT");
+    pixel = DoubleToString(component) + " " + (bunit ? bunit : "");
+    // the velocity definition of the cube of the map (e.g. " (VOPT)"; BTYPE
+    // is the quantity of the values: Intensity, Velocity...)
+    const char* definition = this->GetVolumeNode()->GetAttribute(GetVelocityDefinitionAttributeName());
+    pixel += definition ? definition : "";
     }
   else
     {
@@ -1987,7 +1991,8 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetPixelString(double *ijk)
       double component = this->GetVolumeNode()->GetImageData()->
           GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], ii);
 
-      pixel += DoubleToString(component) + "  " + this->GetVolumeNode()->GetAttribute("SlicerAstro.BUNIT");
+      const char* bunit = this->GetVolumeNode()->GetAttribute("SlicerAstro.BUNIT");
+      pixel += DoubleToString(component) + "  " + (bunit ? bunit : "");
       pixel += ",";
       }
 

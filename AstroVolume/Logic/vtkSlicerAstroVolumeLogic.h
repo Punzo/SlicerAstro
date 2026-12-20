@@ -689,10 +689,6 @@ public:
   /// True if the segmentation has the geometry (voxel grid) of the volume.
   static bool HasGeometryOfVolume(vtkMRMLSegmentationNode* segmentationNode, vtkMRMLVolumeNode* volumeNode);
 
-  /// Factor converting intensities in Jy/beam to fluxes in Jy per pixel:
-  /// pixel area / area of the Gaussian beam (pi / (4 ln 2) BMAJ BMIN). 0 if
-  /// the data are not in Jy/beam (BUNIT) or the beam or the pixel size are
-  /// not defined (missing, UNDEFINED or not positive, e.g. BMAJ = -1).
   /// Version of SlicerAstro (e.g. "2.0.0")
   static std::string GetSlicerAstroVersion();
   /// Versions of the libraries of SlicerAstro used by this logic, e.g.
@@ -700,7 +696,23 @@ public:
   /// libraries by ";")
   static std::string GetLibraryVersions();
 
-  static double GetJyBeamToJyFactor(vtkMRMLVolumeNode* volumeNode);
+  /// Factor converting the values of the volume to fluxes in Jy per pixel
+  /// (summed over pixels: the flux density in Jy).
+  /// - Intensities per beam (BUNIT Jy/beam, mJy/beam, uJy/beam, Jy beam-1,
+  ///   ...: vtkAstroUnits): the scale of the unit to Jy/beam times the
+  ///   pixel area over the area of the Gaussian beam
+  ///   (pi / (4 ln 2) BMAJ BMIN);
+  /// - fluxes per pixel (Jy/pixel, mJy/pixel): the scale of the unit;
+  /// - surface brightness per solid angle (MJy/sr of infrared maps,
+  ///   Jy/arcsec2): the scale of the unit to Jy/sr times the solid angle
+  ///   of a pixel.
+  /// The pixel area is |CDELT1 CDELT2 det(PC)| (the linear transformation
+  /// of the WCS at the reference pixel, as CASA and astropy).
+  /// 0 for other units (K, counts, ADU, erg/s/cm2/Angstrom, magnitudes, a
+  /// velocity integrated unit...: not convertible to Jy without a bandpass
+  /// or a calibration), or per beam without the beam or the pixel size
+  /// (missing, UNDEFINED or not positive, e.g. BMAJ = -1).
+  static double GetJyPerPixelFactor(vtkMRMLVolumeNode* volumeNode);
 
   /// Voxel offset between the grids of two astronomical volumes (WCS): voxel
   /// (i, j, k) of volumeA is voxel (i, j, k) + offset of volumeB. True if the
@@ -767,6 +779,13 @@ public:
   /// cube (role GetMomentMapReferenceRole(order)).
   static const char* GetMomentMapReferenceRole(int order);
   static std::string GetMomentMapName(vtkMRMLNode* cube, int order);
+  /// The quantity of the values of a moment map (FITS BTYPE, the image types
+  /// of CASA, casacore ImageInfo): "Intensity" for the velocity integrated
+  /// intensity (moment 0, data model ZEROMOMENTMAP), "Velocity" (moment 1,
+  /// FIRSTMOMENTMAP), "Velocity Dispersion" (moment 2, SECONDMOMENTMAP); ""
+  /// for other data models. BTYPE names the quantity of the values; their
+  /// velocity definition (e.g. VOPT) is that of the spectral axis of the cube.
+  static std::string GetMomentMapBType(const char* dataModel);
 
   /// Products renamed (e.g. in the Datasets drawer) stay products of their
   /// data: they keep the name they were made with (attribute
@@ -895,10 +914,11 @@ public:
   static bool GetContourSourceVisibility(vtkMRMLSegmentationNode* contours, const char* sourceID);
 
   /// HI column density per unit of a map of integrated intensity (cm^-2 per
-  /// Jy/beam km/s, or per K km/s): N_HI = 1.8224e18 cm^-2 int(T_B dv) with
-  /// T_B from the beam (Rayleigh-Jeans, at the HI rest frequency). 0 if the
-  /// map is not an integrated intensity (unit Jy/beam or K times km/s or
-  /// m/s) or a Jy/beam map has no beam.
+  /// unit of the map, e.g. per Jy/beam km/s, mJy/beam km/s, K km/s,
+  /// mK m/s): N_HI = 1.8224e18 cm^-2 int(T_B dv / (K km/s)) with T_B from
+  /// the beam (Rayleigh-Jeans, at the HI rest frequency). 0 if the map is
+  /// not an integrated intensity (a unit per beam or K times a velocity,
+  /// vtkAstroUnits) or a map per beam has no beam.
   static double GetHIColumnDensityFactor(vtkMRMLVolumeNode* mapNode);
 
   /// Mask of the voxels of data above a threshold (e.g. 3 sigma of smoothed

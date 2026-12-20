@@ -91,7 +91,8 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         for test in (self.test_AxisLabels, self.test_RenderingMethod, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
                      self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube,
-                     self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection):
+                     self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection,
+                     self.test_BrightnessUnits):
             self.setUp()
             test()
 
@@ -368,6 +369,101 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
             self.assertAlmostEqual(snapped[index], original[index], places=6)
         self.delayDisplay("Test passed")
 
+    def test_BrightnessUnits(self):
+        """Brightness units (BUNIT) read by vtkAstroUnits, as written by the
+        FITS standard and by the radio packages (prefixes, beam-1, products,
+        capitals), and the factors of the logic that use them: Jy per pixel
+        (profiles, total flux) and the HI column density (contours)."""
+        self.delayDisplay("Brightness units")
+        import math
+        from vtkAstroCoordinatesPython import vtkAstroUnits as U
+        beam, pixel, jansky, kelvin = U.JanskyPerBeam, U.JanskyPerPixel, U.Jansky, U.Kelvin
+        steradian = U.JanskyPerSteradian
+        arcsec2 = (180. * 3600. / math.pi) ** 2  # arcsec2 per sr
+        cases = (  # unit, kind, scale to the base unit (times km/s with a velocity), velocity
+            ("JY/BEAM", beam, 1., False), ("Jy/beam", beam, 1., False), ("mJy/beam", beam, 1.e-3, False),
+            ("uJy/beam", beam, 1.e-6, False), ("\u00b5Jy/beam", beam, 1.e-6, False),
+            ("Jy beam-1", beam, 1., False), ("beam-1 Jy", beam, 1., False), ("Jy beam^-1", beam, 1., False),
+            ("Jy beam**(-1)", beam, 1., False), ("Jy/(beam)", beam, 1., False), ("JY/B", beam, 1., False),
+            # capitals only: M is milli (AIPS, GIPSY); FITS case: M is mega
+            ("MJY/BEAM", beam, 1.e-3, False), ("MJy/beam", beam, 1.e6, False),
+            ("Jy/beam km/s", beam, 1., True), ("Jy/beam.km/s", beam, 1., True), ("JY/BEAM*KM/S", beam, 1., True),
+            ("Jy beam-1 km s-1", beam, 1., True), ("JY/BEAM M/S", beam, 1.e-3, True),
+            ("mJy/beam km s^-1", beam, 1.e-3, True),
+            ("K", kelvin, 1., False), ("mK", kelvin, 1.e-3, False), ("K km/s", kelvin, 1., True),
+            ("K.km.s-1", kelvin, 1., True), ("K m/s", kelvin, 1.e-3, True),
+            ("Jy/pixel", pixel, 1., False), ("JY/PIXEL", pixel, 1., False), ("mJy/pix", pixel, 1.e-3, False),
+            ("Jy", jansky, 1., False),
+            # surface brightness: MJy/sr (infrared maps; MJY/SR in capitals is
+            # mega too), Jy/arcsec2
+            ("MJy/sr", steradian, 1.e6, False), ("MJY/SR", steradian, 1.e6, False), ("Jy sr-1", steradian, 1., False),
+            ("Jy/arcsec2", steradian, arcsec2, False), ("Jy arcsec**-2", steradian, arcsec2, False),
+            ("mJy/arcsec^2", steradian, 1.e-3 * arcsec2, False), ("Jy/deg2", steradian, (180. / math.pi) ** 2, False))
+        for unit, kind, scale, velocity in cases:
+            self.assertEqual(U.GetBrightnessKind(unit), kind, unit)
+            self.assertAlmostEqual(U.GetBrightnessScale(unit) / scale, 1., places=12, msg=unit)
+            self.assertEqual(U.HasVelocityFactor(unit), velocity, unit)
+        # not convertible to Jy (no bandpass, zero point or calibration), or not understood
+        for unit in ("counts", "ADU", "mag", "10**(-20)*erg/s/cm**2/Angstrom", "UNDEFINED", "NONE", "", "W.U.",
+                     "Jy/beam/km/s", "Jy**2", "Jy/beam km", "Jy/arcsec", "K/sr", "Jy beam-", "Jy beam^"):
+            self.assertEqual(U.GetBrightnessKind(unit), U.UnknownBrightness, unit)
+            self.assertEqual(U.GetBrightnessScale(unit), 0., unit)
+            self.assertFalse(U.HasVelocityFactor(unit), unit)
+
+        L = slicer.vtkSlicerAstroVolumeLogic
+        node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", "units")
+        for key, value in (("BMAJ", "0.004"), ("BMIN", "0.003"), ("CDELT1", "-0.001"), ("CDELT2", "0.001")):
+            node.SetAttribute("SlicerAstro." + key, value)
+
+        def factor(unit, function=L.GetJyPerPixelFactor):
+            node.SetAttribute("SlicerAstro.BUNIT", unit)
+            return function(node)
+
+        # Jy per pixel: unit scale * pixel area / beam area (per beam), unit scale (per pixel)
+        perBeam = 1.e-6 / (math.pi / (4. * math.log(2.)) * 0.004 * 0.003)
+        for unit, scale in (("JY/BEAM", 1.), ("Jy beam-1", 1.), ("mJy/beam", 1.e-3), ("uJy/beam", 1.e-6),
+                            ("MJY/BEAM", 1.e-3)):
+            self.assertAlmostEqual(factor(unit) / (scale * perBeam), 1., places=12, msg=unit)
+        self.assertEqual(factor("Jy/pixel"), 1.)
+        # Jy/sr: times the pixel solid angle (sr), with or without a beam
+        pixelSr = 1.e-6 * (math.pi / 180.) ** 2
+        self.assertAlmostEqual(factor("MJy/sr") / (1.e6 * pixelSr), 1., places=12)
+        self.assertAlmostEqual(factor("Jy/arcsec2") / (1.e-6 * 3600. ** 2), 1., places=12)
+        # pixel area: |CDELT1 CDELT2 det(PC)| (a rotation keeps it; a skewed
+        # or scaled linear transformation changes it)
+        angle = math.radians(30.)
+        for pc, determinant in (((math.cos(angle), -math.sin(angle), math.sin(angle), math.cos(angle)), 1.),
+                                ((1., 0.3, 0., 0.5), 0.5), ((0., 0., 0., 0.), 1.)):
+            for key, value in zip(("PC1_1", "PC1_2", "PC2_1", "PC2_2"), pc):
+                node.SetAttribute("SlicerAstro." + key, repr(value))
+            self.assertAlmostEqual(factor("JY/BEAM") / (determinant * perBeam), 1., places=12, msg=str(pc))
+            self.assertAlmostEqual(factor("MJy/sr") / (determinant * 1.e6 * pixelSr), 1., places=12, msg=str(pc))
+        for key in ("PC1_1", "PC1_2", "PC2_1", "PC2_2"):
+            node.RemoveAttribute("SlicerAstro." + key)
+        self.assertAlmostEqual(factor("mJy/pixel"), 1.e-3, places=15)
+        for unit in ("K", "Jy/beam km/s", "counts", "Jy", "UNDEFINED"):
+            self.assertEqual(factor(unit), 0., unit)
+        node.SetAttribute("SlicerAstro.BMAJ", "UNDEFINED")
+        self.assertEqual(factor("mJy/beam"), 0.)
+        self.assertEqual(factor("mJy/pixel"), 1.e-3)
+        self.assertAlmostEqual(factor("MJy/sr") / (1.e6 * pixelSr), 1., places=12)
+        node.SetAttribute("SlicerAstro.BMAJ", "0.004")
+
+        # HI column density: N_HI = 1.8224e18 cm^-2 per K km/s; T_B = 606 S(mJy/beam) / (bmaj bmin, arcsec)
+        # (Rayleigh-Jeans at 21 cm), i.e. 1.104e24 cm^-2 per Jy/beam km/s / (bmaj bmin)
+        def columnDensity(unit):
+            return factor(unit, L.GetHIColumnDensityFactor)
+        perJyBeamKms = columnDensity("JY/BEAM km/s")
+        self.assertAlmostEqual(perJyBeamKms / (1.104e24 / (14.4 * 10.8)), 1., delta=1.e-3)
+        for unit, scale in (("Jy/beam km/s", 1.), ("Jy beam-1 km s-1", 1.), ("mJy/beam km/s", 1.e-3),
+                            ("mJy/beam.m/s", 1.e-6), ("JY/BEAM*M/S", 1.e-3)):
+            self.assertAlmostEqual(columnDensity(unit) / (scale * perJyBeamKms), 1., places=12, msg=unit)
+        for unit, value in (("K km/s", 1.8224e18), ("K.km.s-1", 1.8224e18), ("mK km/s", 1.8224e15),
+                            ("K m/s", 1.8224e15)):
+            self.assertAlmostEqual(columnDensity(unit) / value, 1., places=12, msg=unit)
+        for unit in ("JY/BEAM", "K", "Jy/pixel km/s", "Jy km/s", "km/s", "counts"):
+            self.assertEqual(columnDensity(unit), 0., unit)
+
     def test_BeamInInfo(self):
         """Beam in the Info section of the AstroVolume module: the beam of the
         header is shown; without beam nothing is estimated until the user
@@ -388,7 +484,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(major.value, 0.)
         self.assertIn("no beam", widget.beamStatus().lower())
         self.assertEqual(volumeNode.GetAttribute("SlicerAstro.BMAJ"), "UNDEFINED")
-        self.assertEqual(slicer.vtkSlicerAstroVolumeLogic.GetJyBeamToJyFactor(volumeNode), 0.)
+        self.assertEqual(slicer.vtkSlicerAstroVolumeLogic.GetJyPerPixelFactor(volumeNode), 0.)
 
         # estimate: the fields, not the data
         slicer.util.findChild(widget, "InfoEstimateBeam").click()
@@ -403,7 +499,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertAlmostEqual(float(volumeNode.GetAttribute("SlicerAstro.BMAJ")) * 3600., major.value, places=6)
         self.assertAlmostEqual(float(volumeNode.GetAttribute("SlicerAstro.BMIN")) * 3600., minor.value, places=6)
         self.assertAlmostEqual(float(volumeNode.GetAttribute("SlicerAstro.BPA")), angle.value, places=6)
-        self.assertGreater(slicer.vtkSlicerAstroVolumeLogic.GetJyBeamToJyFactor(volumeNode), 0.)
+        self.assertGreater(slicer.vtkSlicerAstroVolumeLogic.GetJyPerPixelFactor(volumeNode), 0.)
         self.assertIn("applied", widget.beamStatus())
 
         # a beam entered by the user

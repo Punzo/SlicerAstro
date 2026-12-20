@@ -143,6 +143,10 @@ struct wcsprm;
 /// Surface brightness (Jy/beam, K) is resampled as is; Jy/pixel is
 /// multiplied by the local ratio of the pixel solid angles (the Jacobian of
 /// the pixel map, or the exact areas): the total flux is kept.
+/// Units (BUNIT, read by vtkAstroUnits: mJy/beam, Jy beam-1, mK...): the
+/// output is in the unit of the first input; the other inputs in a unit of
+/// the same kind are converted (mJy/beam in Jy/beam: times 0.001, the noise
+/// too), in a unit of another kind (K and Jy/beam) they are refused.
 ///
 /// Spectral axes (Greisen et al. 2006, "Representations of spectral
 /// coordinates in FITS", A&A 446, 747, https://doi.org/10.1051/0004-6361:20053818,

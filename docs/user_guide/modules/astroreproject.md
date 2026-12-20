@@ -195,7 +195,10 @@ Lanczos-3 uses $w(x) = \mathrm{sinc}(x)\,\mathrm{sinc}(x/3)$ for $|x| < 3$
 $S \times S$ points of each output pixel; *Exact overlap* weights the input
 pixels by the area of their spherical overlap with the output pixel [6, 7].
 Jy/pixel data are multiplied by the ratio of the pixel solid angles, so the
-total flux is kept.
+total flux is kept. The output is in the unit of the first input: inputs in a
+unit of the same kind with another prefix or writing (mJy/beam with Jy/beam,
+Jy beam-1) are converted, and inputs of another kind (K with Jy/beam) are
+refused.
 
 **Spectral axes** [3]. With $f_0$ the rest frequency:
 

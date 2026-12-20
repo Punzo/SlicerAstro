@@ -275,13 +275,15 @@ bool vtkSlicerAstroProfilesLogic::StartCalculateProfile(vtkMRMLAstroProfilesPara
     maskVoxels = static_cast<unsigned char*>(maskImage->GetScalarPointer());
     }
 
-  // Jy/beam -> Jy (pixel area / beam area); without a beam (or data not in
-  // Jy/beam) the profile is the sum of the intensities
-  double unitBeamConv = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume);
+  // values -> Jy per pixel (Jy/beam, mJy/beam, Jy beam-1...: unit scale *
+  // pixel area / beam area; Jy/pixel: unit scale; Jy/sr: times the pixel
+  // solid angle); without a beam (or data in another unit) the profile is
+  // the sum of the intensities
+  double unitBeamConv = vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(inputVolume);
   if (unitBeamConv <= 0.)
     {
     vtkWarningMacro("vtkSlicerAstroProfilesLogic::CalculateProfile : the data have no beam (BMAJ, BMIN) or are "
-                    "not in Jy/beam: the profile is the sum of the intensities per channel.");
+                    "not in Jy/beam, Jy/pixel or Jy/sr: the profile is the sum of the intensities per channel.");
     unitBeamConv = 1.;
     }
 

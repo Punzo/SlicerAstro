@@ -251,6 +251,21 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
             nodes.append(node)
             maps.append(voxelArray(node)[0].astype(np.float64))
 
+        # BTYPE: the quantity of the values (CASA image types), not the
+        # velocity definition of the cube; the data probe shows the velocity
+        # definition of the spectral axis of the cube (e.g. " (VOPT)")
+        self.assertEqual([node.GetAttribute("SlicerAstro.BTYPE") for node in nodes],
+                         ["Intensity", "Velocity", "Velocity Dispersion"])
+        definition = volumeNode.GetAstroVolumeDisplayNode().AddVelocityInfoToDisplayStringZ("")
+        self.assertTrue(definition.startswith(" (V"), definition)
+        dims = volumeNode.GetImageData().GetDimensions()
+        for node in nodes:
+            ijk = [float(dims[0] // 2), float(dims[1] // 2), 0.]
+            pixel = node.GetAstroVolumeDisplayNode().GetPixelString(ijk)
+            self.assertIn(node.GetAttribute("SlicerAstro.BUNIT"), pixel, node.GetName())
+            self.assertTrue(pixel.endswith(definition), f"{node.GetName()}: {pixel!r} {definition!r}")
+            self.assertNotIn("Intensity", pixel)
+
         # colour-blind safe colour maps of SlicerAstro, as the thumbnails
         self.assertEqual([node.GetDisplayNode().GetColorNode().GetName() for node in nodes],
                          ["Observatory", "Doppler", "Ember"])

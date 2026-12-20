@@ -288,14 +288,16 @@ bool vtkSlicerAstroStatisticsLogic::StartCalculateStatistics(vtkMRMLAstroStatist
     return false;
     }
 
-  // Jy/beam -> Jy (pixel area / beam area); 0: no total flux (no beam, or
-  // data not in Jy/beam), the total flux is blank (the setting is kept)
-  const double unitBeamConv = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume);
+  // values -> Jy per pixel (any prefix: Jy/beam, mJy/beam, Jy beam-1 with the
+  // pixel area / beam area; Jy/pixel; Jy/sr with the pixel solid angle); 0:
+  // no total flux (no beam, or a unit that is not a flux per beam, per pixel
+  // or per solid angle), the total flux is blank (the setting is kept)
+  const double unitBeamConv = vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(inputVolume);
   if (pnode->GetTotalFlux() && unitBeamConv <= 0.)
     {
-    this->LastError = "The data have no beam or are not in Jy/beam: no total flux.";
+    this->LastError = "The data have no beam or are not in Jy/beam, Jy/pixel or Jy/sr: no total flux.";
     vtkWarningMacro("vtkSlicerAstroStatisticsLogic::CalculateStatistics : the data have no beam (BMAJ, BMIN) "
-                    "or are not in Jy/beam: the total flux can not be calculated.");
+                    "or are not in Jy/beam, Jy/pixel or Jy/sr: the total flux can not be calculated.");
     }
 
   const int *dims = inputVolume->GetImageData()->GetDimensions();

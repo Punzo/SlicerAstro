@@ -1096,8 +1096,11 @@ vtkMRMLAstroVolumeNode* vtkSlicerAstroMomentMapsLogic::CreateMomentMapVolume(
   map->GetAstroVolumeDisplayNode()->SetAttribute("SlicerAstro.NAXIS", "2");
   map->GetAstroVolumeDisplayNode()->CopyWCS(input->GetAstroVolumeDisplayNode());
   map->SetAttribute("SlicerAstro.BUNIT", unit ? unit : "");
-  const std::string btype = input->GetAstroVolumeDisplayNode()->AddVelocityInfoToDisplayStringZ(std::string());
-  map->SetAttribute("SlicerAstro.BTYPE", btype.c_str());
+  // the quantity of the values (not the velocity definition of the cube)
+  map->SetAttribute("SlicerAstro.BTYPE", vtkSlicerAstroVolumeLogic::GetMomentMapBType(datamodel).c_str());
+  // the velocity definition of the cube, for the data probe
+  map->SetAttribute(vtkMRMLAstroVolumeDisplayNode::GetVelocityDefinitionAttributeName(),
+    input->GetAstroVolumeDisplayNode()->AddVelocityInfoToDisplayStringZ(std::string()).c_str());
   const char* spectralKeys[] = {"NAXIS3", "CDELT3", "CROTA3", "CRPIX3", "CRVAL3", "CTYPE3", "CUNIT3", "DTYPE3",
                                 "DRVAL3", "DUNIT3", "PC1_3", "PC2_3", "PC3_1", "PC3_2", "PC3_3"};
   for (const char* key : spectralKeys)

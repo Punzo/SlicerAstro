@@ -44,9 +44,12 @@ def voxelArray(volumeNode):
 def referenceProfile(volumeNode, intensityMin, intensityMax, mask=None, aperture=False, channels=None):
     """Flux per channel: the sum of the voxels within (intensityMin,
     intensityMax], of the voxels of the mask, or (aperture) of all the voxels
-    in the sky area of the mask, converted from Jy/beam to Jy when the beam
-    is defined; 0 for channels without selected voxels; blank (NaN) for the
-    channels outside channels (first, last) and the channels without data."""
+    in the sky area of the mask, converted to Jy when the beam is defined
+    for data per beam in any prefix (Jy/beam, mJy/beam, Jy beam-1:
+    vtkAstroUnits); 0 for channels without selected voxels; blank (NaN) for
+    the channels outside channels (first, last) and the channels without
+    data."""
+    from vtkAstroCoordinatesPython import vtkAstroUnits
     cube = voxelArray(volumeNode).astype(np.float64)
     def attribute(key):
         try:
@@ -54,9 +57,12 @@ def referenceProfile(volumeNode, intensityMin, intensityMax, mask=None, aperture
         except (TypeError, ValueError):  # e.g. "UNDEFINED"
             return None
     bmaj, bmin = attribute("BMAJ"), attribute("BMIN")
-    jyBeam = (volumeNode.GetAttribute("SlicerAstro.BUNIT") or "").replace(" ", "").upper() == "JY/BEAM"
+    unit = volumeNode.GetAttribute("SlicerAstro.BUNIT") or ""
+    jyBeam = (vtkAstroUnits.GetBrightnessKind(unit) == vtkAstroUnits.JanskyPerBeam and
+              not vtkAstroUnits.HasVelocityFactor(unit))
     if jyBeam and bmaj and bmin and bmaj > 0 and bmin > 0:
-        unitBeamConv = abs(attribute("CDELT1") * attribute("CDELT2") / (np.pi / (4. * np.log(2.)) * bmaj * bmin))
+        unitBeamConv = vtkAstroUnits.GetBrightnessScale(unit) * abs(
+            attribute("CDELT1") * attribute("CDELT2") / (np.pi / (4. * np.log(2.)) * bmaj * bmin))
     else:
         unitBeamConv = 1.0  # beam not defined: the sum of the intensities
     with np.errstate(invalid="ignore"):
@@ -252,8 +258,9 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
 
     def test_VelocityRangeAndUnits(self):
         """Channels outside the velocity range are blank; with a beam the
-        profile is in Jy (pixel area / beam area), otherwise the sum of the
-        intensities."""
+        profile is in Jy (pixel area / beam area, whatever the writing of the
+        unit per beam: JY/BEAM, mJy/beam, Jy beam-1), otherwise the sum of the
+        intensities. BTYPE: "Flux Density" in Jy, none for a sum."""
         import os
         from AstroFITSIOTest import beamCards, celestialWCS, radioVelocityWCS, writeFITS
 
@@ -264,7 +271,8 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
         data[3:7, 4:8, 5:9] += 10.
         mainWindow = slicer.util.mainWindow()
         widget = None
-        for name, cards in (("beam", beamCards()), ("nobeam", [("BUNIT", "JY/BEAM")]), ("kelvin", beamCards("K"))):
+        for name, cards in (("beam", beamCards()), ("nobeam", [("BUNIT", "JY/BEAM")]), ("kelvin", beamCards("K")),
+                            ("mjybeam", beamCards("mJy/beam")), ("beamminus1", beamCards("Jy beam-1"))):
             path = os.path.join(directory, f"profile_{name}.fits")
             writeFITS(path, data, -32, celestialWCS(crpix=(7.5, 6.5)) + radioVelocityWCS() + cards)
             volumeNode = slicer.util.loadVolume(path)
@@ -296,15 +304,20 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
             title = slicer.util.getFirstNodeByName("ProfileChart").GetYAxisTitle()
             # the unit of the profile: that of its values (per channel, not
             # integrated over the velocities)
+            jansky = name in ("beam", "mjybeam", "beamminus1")
             self.assertEqual(profileNode.GetAttribute("SlicerAstro.BUNIT"),
-                             {"beam": "Jy", "nobeam": "JY/BEAM", "kelvin": "K"}[name])
-            if name == "beam":
+                             "Jy" if jansky else {"nobeam": "JY/BEAM", "kelvin": "K"}[name])
+            # BTYPE: the quantity of the values (not the velocity definition)
+            self.assertEqual(profileNode.GetAttribute("SlicerAstro.BTYPE"), "Flux Density" if jansky else None,
+                             name)
+            if jansky:
                 self.assertEqual(title, "Flux per channel (Jy)")
                 # Jy: the sum of the intensities times pixel area / beam area
-                # (CDELT 0.001 deg, beam 0.004 x 0.003 deg)
+                # (CDELT 0.001 deg, beam 0.004 x 0.003 deg), times 0.001 for mJy/beam
                 cube = voxelArray(volumeNode).astype(np.float64)
                 sums = np.where((cube > 3.) & (cube <= parametersNode.GetIntensityMax()), cube, 0.).sum(axis=(1, 2))
                 factor = 0.001 * 0.001 / (np.pi / (4. * np.log(2.)) * 0.004 * 0.003)
+                factor *= 0.001 if name == "mjybeam" else 1.
                 np.testing.assert_allclose(computed[2:8], sums[2:8] * factor, rtol=1e-5)
             else:
                 self.assertEqual(title, "Sum per channel (%s)" %

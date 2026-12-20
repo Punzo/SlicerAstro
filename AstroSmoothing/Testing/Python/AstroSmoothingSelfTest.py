@@ -538,6 +538,14 @@ class AstroSmoothingSelfTestTest(ScriptedLoadableModuleTest):
             fluxIn = cube[k].sum() / ((math.pi / (4 * math.log(2))) * beamPixels ** 2)
             fluxOut = computed[k].sum() / ((math.pi / (4 * math.log(2))) * (expectedBeam / cdelt) ** 2)
             self.assertAlmostEqual(fluxOut / fluxIn, 1.0, delta=1e-3)
+        # any unit per beam is scaled (mJy/beam, Jy beam-1: vtkAstroUnits);
+        # a brightness temperature (K) is not: the peak of the unresolved
+        # source drops to beam^2 / (beam^2 + kernel^2)
+        for unit, peakRatio in (("mJy/beam", 1.0), ("Jy beam-1", 1.0), ("K", beamPixels ** 2 / (beamPixels ** 2 + 9.0))):
+            volumeNode.SetAttribute("SlicerAstro.BUNIT", unit)
+            computed = self.smooth(parametersNode, gaussian)
+            self.assertAlmostEqual(computed[peak].max() / cube[peak].max(), peakRatio, delta=0.01, msg=unit)
+        volumeNode.SetAttribute("SlicerAstro.BUNIT", "JY/BEAM")
 
         # rotated elliptical kernel: FWHM 4 x 2 pixels, Rz 30 degrees; with
         # RA increasing to the left (CDELT1 < 0) its major axis is at

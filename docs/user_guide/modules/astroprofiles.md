@@ -16,5 +16,11 @@ voxels. The profile is a 1D volume and a plot.
 
 A channel without selected voxels is 0; channels without data are blank.
 Data in Jy/beam with a beam (BMAJ, BMIN) give fluxes in Jy (pixel area divided
-by the beam area, pi / (4 ln 2) BMAJ BMIN); otherwise the profile is the sum
-of the intensities, in the unit of the data (shown on the plot axis).
+by the beam area, pi / (4 ln 2) BMAJ BMIN), whatever the prefix and the
+writing of the unit (mJy/beam, uJy/beam, Jy beam-1, JY/BEAM); data in
+Jy/pixel give their sum in Jy, and data per solid angle (MJy/sr of infrared
+maps, Jy/arcsec²) are multiplied by the solid angle of a pixel. Units that
+can not be converted to Jy without a bandpass or a calibration (counts, ADU,
+erg/s/cm²/Å, magnitudes) and K are not converted. Otherwise the profile is the sum of the
+intensities, in the unit of the data (shown on the plot axis). A profile in Jy
+has BTYPE "Flux Density".

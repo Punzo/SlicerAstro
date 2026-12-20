@@ -167,7 +167,7 @@ class AstroReprojectTestTest(ScriptedLoadableModuleTest):
                      self.test_UnionAndIntersection, self.test_SpectralInterpolation,
                      self.test_SpectralUnionAndIntersection, self.test_RelativisticVelocity,
                      self.test_KinematicFrames, self.test_JyPerPixelInterpolation, self.test_MinimumCoverage,
-                     self.test_MosaicCombinations, self.test_AiryPrimaryBeam, self.test_PrimaryBeamVolume,
+                     self.test_MosaicCombinations, self.test_MosaicUnits, self.test_AiryPrimaryBeam, self.test_PrimaryBeamVolume,
                      self.test_NoiseWeighting, self.test_SensitivityAndSault, self.test_CommonBeamMosaic,
                      self.test_BeamsAndUnits, self.test_ObservationTime, self.test_EclipticFrame,
                      self.test_OutputFrames, self.test_ContinuumPrimaryBeam, self.test_ChannelOverlapBlanks,
@@ -1225,6 +1225,58 @@ class AstroReprojectTestTest(ScriptedLoadableModuleTest):
         output = self.reproject(self.parameters(nodes, ReferenceVolumeNodeID=nodes[0].GetID(),
                                                 SpatialGridMode=P.SpatialReference, Combination=P.CombineMean))
         np.testing.assert_allclose(voxelArray(output)[0], sky, rtol=2.e-5)
+
+    def test_MosaicUnits(self):
+        """Units (BUNIT, vtkAstroUnits): inputs whose units differ by a prefix
+        or by their writing (JY/BEAM, mJy/beam, Jy beam-1) are combined in the
+        unit of the first input; units of different kinds (K and Jy/beam) are
+        refused; mJy/pixel data convolved to a beam are in Jy/beam."""
+        self.delayDisplay("Mosaic units")
+        P = slicer.vtkMRMLAstroReprojectParametersNode
+        nodes = self.pointings()
+        lon, lat = self.skyPlane(nodes[0])
+        sky = np.vectorize(lambda lon, lat: 0.5 + gaussianSource(180., 0., 0.15)(lon, lat))(lon, lat)
+
+        def mosaic():
+            return self.parameters(nodes, ReferenceVolumeNodeID=nodes[0].GetID(),
+                                   SpatialGridMode=P.SpatialReference, Combination=P.CombineMean)
+
+        for unit, scale in (("mJy/beam", 1.e3), ("Jy beam-1", 1.), ("uJy/beam", 1.e6)):
+            nodes[1].SetAttribute("SlicerAstro.BUNIT", unit)
+            self.fill(nodes[0], sky)
+            self.fill(nodes[1], sky * scale)
+            output = self.reproject(mosaic())
+            np.testing.assert_allclose(voxelArray(output)[0], sky, rtol=2.e-5, err_msg=unit)
+            self.assertEqual(output.GetAttribute("SlicerAstro.BUNIT"), "JY/BEAM", unit)
+            slicer.mrmlScene.RemoveNode(output)
+        # the unit of the first input: mJy/beam
+        nodes[0].SetAttribute("SlicerAstro.BUNIT", "mJy/beam")
+        nodes[1].SetAttribute("SlicerAstro.BUNIT", "JY/BEAM")
+        self.fill(nodes[0], sky * 1.e3)
+        self.fill(nodes[1], sky)
+        output = self.reproject(mosaic())
+        np.testing.assert_allclose(voxelArray(output)[0], sky * 1.e3, rtol=2.e-5)
+        self.assertEqual(output.GetAttribute("SlicerAstro.BUNIT"), "mJy/beam")
+        slicer.mrmlScene.RemoveNode(output)
+        # different kinds: refused
+        nodes[1].SetAttribute("SlicerAstro.BUNIT", "K")
+        self.assertFalse(self.logic.Reproject(mosaic()))
+        self.assertIn("can not be combined", self.logic.GetLastError())
+
+        # mJy/pixel to a target beam: Jy/beam, as the same data in Jy/pixel
+        beam = 0.012
+        source = gaussianSource(180., 30., beam)
+        outputs = []
+        for name, unit, scale in (("jypixel", "JY/PIXEL", 1.), ("mjypixel", "mJy/pixel", 1.e3)):
+            node = self.volume(name, (1, 64, 64), celestialCards() + [("BUNIT", unit)],
+                               lambda lon, lat, scale=scale: scale * source(lon, lat))
+            output = self.reproject(self.parameters([node], SpatialGridMode=P.SpatialInput,
+                                                    ResolutionMode=P.ResolutionTarget,
+                                                    TargetBeamMajor=2. * beam * 3600.,
+                                                    TargetBeamMinor=2. * beam * 3600., TargetBeamPA=0.))
+            self.assertEqual(output.GetAttribute("SlicerAstro.BUNIT"), "JY/BEAM", name)
+            outputs.append(voxelArray(output).astype(float))
+        np.testing.assert_allclose(outputs[1], outputs[0], rtol=1.e-5, atol=1.e-9)
 
     def test_AiryPrimaryBeam(self):
         """Airy primary beam (uniformly illuminated dish) in a cube of three

@@ -91,7 +91,8 @@ struct Quantity
 
 const Quantity Quantities[] = {
   {"TotalFlux", "TotalFlux", "Total flux", "Total flux (Jy): the sum of the intensities (Jy/beam) times the pixel "
-                                           "area divided by the beam area (needs Jy/beam data with a beam)."},
+                                           "area divided by the beam area (needs data per beam with a beam; data in "
+                                           "Jy/pixel: their sum; in Jy/sr: times the pixel solid angle)."},
   {"Mean", "Mean", "Mean", "Mean of the voxels."},
   {"Std", "Std", "Std", "Standard deviation of the voxels."},
   {"Median", "Median", "Median", "Median of the voxels (slower: the voxels are sorted)."},
@@ -698,12 +699,13 @@ void qSlicerAstroStatisticsModuleWidget::onMRMLAstroStatisticsParametersNodeModi
     const QSignalBlocker blocker(d->QuantityButtons[i]);
     d->QuantityButtons[i]->setChecked(QuantityOn(d->parametersNode, i));
     }
-  // total flux (Jy) only for data in Jy/beam with a beam
-  const bool fluxDefined = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0.;
+  // total flux (Jy) only for data per beam (Jy/beam, mJy/beam...) with a
+  // beam, per pixel or per solid angle (MJy/sr)
+  const bool fluxDefined = vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(inputVolume) > 0.;
   d->QuantityButtons[0]->setEnabled(fluxDefined);
   d->QuantityButtons[0]->setToolTip(fluxDefined ? tr(Quantities[0].ToolTip) :
-    tr("Not available: the data have no beam (BMAJ, BMIN) or are not in Jy/beam, so the total flux in Jy can "
-       "not be calculated."));
+    tr("Not available: the data have no beam (BMAJ, BMIN) or are not in Jy/beam (or Jy/pixel, Jy/sr), so the "
+       "total flux in Jy can not be calculated."));
   const bool box = d->RegionButton->currentIndex() == Box;
   this->onROIVisibilityChanged(box && this->isEntered() && d->ROIVisibleButton->isChecked());
   d->RunButton->setEnabled(inputVolume != nullptr);

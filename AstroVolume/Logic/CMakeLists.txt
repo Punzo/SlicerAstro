@@ -11,6 +11,7 @@ set(${KIT}_INCLUDE_DIRECTORIES
    ${WCSLIB_INCLUDE_DIR}
    ${CFITSIO_INCLUDE_DIR}
    ${vtkFits_INCLUDE_DIRS}
+   ${vtkAstroCoordinates_INCLUDE_DIRS}
    ${Slicer_AstroLibs_INCLUDE_DIRS}
    ${vtkSlicerVolumeRenderingModuleLogic_INCLUDE_DIRS}
    ${vtkSlicerVolumeRenderingModuleMRML_INCLUDE_DIRS}
@@ -24,6 +25,7 @@ set(${KIT}_SRCS
 
 set(${KIT}_TARGET_LIBRARIES
   vtkSlicerAstroVolumeModuleMRML
+  vtkAstroCoordinates
   vtkSlicerVolumesModuleLogic
   vtkSlicerUnitsModuleLogic
   vtkSlicerVolumeRenderingModuleMRML

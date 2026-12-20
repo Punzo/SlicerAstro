@@ -1582,16 +1582,26 @@ void qSlicerAstroProfilesModuleWidget::onCalculate()
   ProfileVolume->GetAstroVolumeDisplayNode()->CopyWCS(inputVolume->GetAstroVolumeDisplayNode());
   // the unit of the values of the profile (as the plot and the table): the
   // flux density of each channel, in Jy, with a beam (the intensities summed
-  // over the sky and divided by the beam area in pixels); otherwise the sum
+  // over the sky and divided by the beam area in pixels, in Jy whatever the
+  // prefix of the unit of the data: mJy/beam, uJy/beam) or per pixel;
+  // otherwise the sum
   // per channel of the intensities, in their unit. Not integrated over the
   // velocities: no km/s (the moment-0 map is). "Jy" as written by the FITS
   // standard (units are case sensitive: "JY" is not a FITS unit).
+  // BTYPE: the quantity of the values, "Flux Density" in Jy; a sum of
+  // intensities in another unit has no quantity of its own (no BTYPE).
   const char* inputBunit = inputVolume->GetAttribute("SlicerAstro.BUNIT");
-  const std::string profileBunit = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0. ? "Jy" :
-    (inputBunit ? inputBunit : "");
+  const bool fluxDensity = vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(inputVolume) > 0.;
+  const std::string profileBunit = fluxDensity ? "Jy" : (inputBunit ? inputBunit : "");
   ProfileVolume->SetAttribute("SlicerAstro.BUNIT", profileBunit.c_str());
-  std::string Btype = inputVolume->GetAstroVolumeDisplayNode()->AddVelocityInfoToDisplayStringZ(std::string());
-  ProfileVolume->SetAttribute("SlicerAstro.BTYPE", Btype.c_str());
+  if (fluxDensity)
+    {
+    ProfileVolume->SetAttribute("SlicerAstro.BTYPE", "Flux Density");
+    }
+  else
+    {
+    ProfileVolume->RemoveAttribute("SlicerAstro.BTYPE");
+    }
   const char* spectralToFirst[] = {"NAXIS", "CROTA", "CRPIX", "CRVAL", "CTYPE", "CUNIT", "DTYPE", "DRVAL", "DUNIT"};
   for (const char* key : spectralToFirst)
     {
@@ -1691,9 +1701,9 @@ void qSlicerAstroProfilesModuleWidget::finishCalculation(bool success, vtkMRMLAs
     }
 
   // table (velocity, flux) for the plot and the export: flux in Jy with a
-  // beam, otherwise the sum of the intensities in the units of the data
+  // beam (or per pixel), otherwise the sum of the intensities in the units of the data
   const char* bunit = inputVolume->GetAttribute("SlicerAstro.BUNIT");
-  const bool jansky = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0.;
+  const bool jansky = vtkSlicerAstroVolumeLogic::GetJyPerPixelFactor(inputVolume) > 0.;
   const std::string fluxUnit = jansky ? "Jy" : (bunit && *bunit ? bunit : "");
 
   vtkNew<vtkTable> table;

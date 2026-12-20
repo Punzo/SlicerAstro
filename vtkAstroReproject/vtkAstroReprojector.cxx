@@ -22,6 +22,7 @@
 
 // SlicerAstro includes
 #include <vtkAstroFrames.h>
+#include <vtkAstroUnits.h>
 
 // VTK includes
 #include <vtkDoubleArray.h>
@@ -1300,14 +1301,18 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
   result = input.Data;
   bunit = input.BUnit;
   noiseFactor = 1.;
-  const bool perPixel = ContainsCaseInsensitive(input.BUnit, "/PIXEL");
-  const bool perBeam = ContainsCaseInsensitive(input.BUnit, "/BEAM");
+  // Jy/pixel, mJy/pixel...; Jy/beam, mJy/beam, Jy beam-1... (vtkAstroUnits)
+  const int kind = vtkAstroUnits::GetBrightnessKind(input.BUnit.c_str());
+  const bool perPixel = kind == vtkAstroUnits::JanskyPerPixel;
+  const bool perBeam = kind == vtkAstroUnits::JanskyPerBeam;
   double kernel[3] = {0., 0., 0.};
   if (perPixel)
     {
     // Jy/pixel: the kernel is the target beam (unit peak), Jy/beam result
+    // (in Jy/beam whatever the prefix of the unit of the data: mJy/pixel
+    // data are scaled by 0.001)
     std::copy(target, target + 3, kernel);
-    bunit = "JY/BEAM";
+    bunit = vtkAstroUnits::HasVelocityFactor(input.BUnit.c_str()) ? "JY/BEAM KM/S" : "JY/BEAM";
     }
   else
     {
@@ -1410,12 +1415,13 @@ bool ConvolveToBeam(const vtkAstroReprojector::Input& input, const double target
   // Omega_target / Omega_input, Omega = pi / (4 ln 2) * major * minor (CASA
   // Image2DConvolver: pixel area / kernel area * target area / input area;
   // volume is the kernel area in pixels). Jy/pixel: a unit peak kernel (the
-  // target beam itself) gives Jy/beam. Other units (K, surface brightness):
+  // target beam itself) gives Jy/beam (times the scale of the unit to
+  // Jy/pixel: mJy/pixel -> Jy/beam). Other units (K, surface brightness):
   // a unit-sum kernel keeps the brightness of extended emission.
   double scale = 1. / volume;
   if (perPixel)
     {
-    scale = 1.;
+    scale = vtkAstroUnits::GetBrightnessScale(input.BUnit.c_str());
     }
   else if (perBeam)
     {
@@ -2002,6 +2008,10 @@ struct PreparedInput
   vtkSmartPointer<vtkImageData> Data;
   int Dims[3] = {1, 1, 1};
   bool PerPixel = false;
+  /// values of Data -> values in the unit of the output (the unit of the
+  /// first input): the ratio of the scales of the two units (e.g. 0.001
+  /// for mJy/beam data in a mosaic in Jy/beam)
+  double UnitScale = 1.;
   /// rms noise of Data (after the convolution; 0: unknown)
   double Noise = 0.;
   // output pixel -> input pixel (from 0; NaN outside)
@@ -2199,6 +2209,10 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
   // --- preparation of the inputs
   std::vector<PreparedInput> prepared(inputs.size());
   std::string beamUnit = inputs[0].BUnit;
+  // the unit of the output: of the first input (after the convolution)
+  int outputKind = vtkAstroUnits::UnknownBrightness;
+  double outputScale = 0.;
+  bool outputVelocity = false;
   for (std::size_t p = 0; p < inputs.size(); p++)
     {
     const Input& input = inputs[p];
@@ -2222,12 +2236,37 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
         }
       }
     item.Noise = input.Noise > 0. ? input.Noise * noiseFactor : 0.;
+    // units: the inputs are combined in the unit of the first one. Units of
+    // the same kind (vtkAstroUnits: mJy/beam and JY/BEAM, Jy beam-1) are
+    // converted; units of different kinds (Jy/beam and K, Jy/pixel) can not
+    // be combined. Units not understood (e.g. counts) are combined as they
+    // are.
+    int kind = vtkAstroUnits::UnknownBrightness;
+    double unitScale = 0.;
+    bool velocity = false;
+    const bool knownUnit = vtkAstroUnits::ParseBrightnessUnit(bunit.c_str(), kind, unitScale, velocity);
     if (p == 0)
       {
       beamUnit = bunit;
+      outputKind = kind;
+      outputScale = unitScale;
+      outputVelocity = velocity;
+      }
+    else if (knownUnit && outputKind != vtkAstroUnits::UnknownBrightness)
+      {
+      if (kind != outputKind || velocity != outputVelocity)
+        {
+        outputs.Error = input.Name + ": the unit of the data (" + bunit + ") can not be combined with the unit of " +
+          inputs[0].Name + " (" + beamUnit + ")";
+        return false;
+        }
+      item.UnitScale = unitScale / outputScale;
+      item.Noise *= item.UnitScale;
       }
     item.Data->GetDimensions(item.Dims);
-    item.PerPixel = ContainsCaseInsensitive(bunit, "/PIXEL");
+    // flux per pixel (Jy/pixel, or another quantity per pixel: counts/pixel)
+    item.PerPixel = kind == vtkAstroUnits::JanskyPerPixel ||
+      (!knownUnit && ContainsCaseInsensitive(bunit, "/PIX"));
     if (options.NoiseWeighting && !(item.Noise > 0.))
       {
       outputs.Error = input.Name + ": the noise of the data is needed for noise weighting";
@@ -2849,6 +2888,7 @@ bool vtkAstroReprojector::Run(const std::vector<Input>& inputs, const wcsprm* ou
               {
               continue;
               }
+            value *= item.UnitScale;
             covered = std::min(covered, 1.);
             // primary beam
             double A = 1.;

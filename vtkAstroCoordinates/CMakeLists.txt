@@ -3,13 +3,16 @@ project(vtkAstroCoordinates)
 # --------------------------------------------------------------------------
 # Astronomical reference frames: celestial (ICRS, FK5, FK4, Galactic,
 # Supergalactic) and spectral (topocentric, geocentric, barycentric, LSRK,
-# LSRD, galactocentric, Local Group, CMB) conversions, with ERFA.
+# LSRD, galactocentric, Local Group, CMB) conversions, with ERFA; brightness
+# units of the data (FITS BUNIT: Jy/beam, mJy/beam, Jy beam-1 km s-1, K...).
 # --------------------------------------------------------------------------
 set(KIT ${PROJECT_NAME})
 
 set(${KIT}_SRCS
   vtkAstroFrames.cxx
   vtkAstroFrames.h
+  vtkAstroUnits.cxx
+  vtkAstroUnits.h
   )
 
 set(lib_name ${PROJECT_NAME})

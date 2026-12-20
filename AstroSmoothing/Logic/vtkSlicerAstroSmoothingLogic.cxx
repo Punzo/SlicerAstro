@@ -46,6 +46,7 @@
 #include <vtkMRMLAstroVolumeDisplayNode.h>
 #include <vtkSMPTools.h>
 #include <vtkAstroBeams.h>
+#include <vtkAstroUnits.h>
 #include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
 #include <vtkMath.h>
@@ -425,18 +426,18 @@ int vtkSlicerAstroSmoothingLogic::RunSmoothingFilter(vtkMRMLAstroSmoothingParame
       int wasModifying = outputVolume->StartModify();
       outputVolume->SetAndObserveImageData(outputImage);
       // Gaussian smoothing: the beam of the output is the beam of the input
-      // convolved with the kernel; Jy/beam data are scaled by the ratio of the
-      // beam areas, so that point sources keep their peak (CASA imsmooth)
+      // convolved with the kernel; data per beam (Jy/beam, mJy/beam,
+      // Jy beam-1, Jy/beam km/s...: vtkAstroUnits) are scaled by the ratio of
+      // the beam areas, so that point sources keep their peak (CASA
+      // imsmooth). Surface brightness (K) and fluxes per pixel are kept by
+      // the unit-sum kernel.
       double newBeam[3], kernel[3];
       if (ComputeSmoothedBeam(inputVolume, parametersCopy, newBeam, kernel))
         {
-        const char* unit = inputVolume->GetAttribute("SlicerAstro.BUNIT");
-        std::string bunit = unit ? unit : "";
-        std::transform(bunit.begin(), bunit.end(), bunit.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        bunit.erase(std::remove(bunit.begin(), bunit.end(), ' '), bunit.end());
         double oldBeam[2] = {atof(inputVolume->GetAttribute("SlicerAstro.BMAJ")) * 3600.,
                              atof(inputVolume->GetAttribute("SlicerAstro.BMIN")) * 3600.};
-        if (bunit == "JY/BEAM")
+        if (vtkAstroUnits::GetBrightnessKind(inputVolume->GetAttribute("SlicerAstro.BUNIT")) ==
+            vtkAstroUnits::JanskyPerBeam)
           {
           const double scale = vtkAstroBeams::Area(newBeam[0], newBeam[1]) / vtkAstroBeams::Area(oldBeam[0], oldBeam[1]);
           vtkDataArray* scalars = outputImage->GetPointData()->GetScalars();

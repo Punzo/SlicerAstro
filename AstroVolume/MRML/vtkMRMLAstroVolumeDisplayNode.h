@@ -341,6 +341,14 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// \return string value formatted with velocity information
   virtual std::string AddVelocityInfoToDisplayStringZ(std::string value);
 
+  /// Attribute of a map made from a cube (moment maps): the velocity
+  /// definition of the spectral axis of the cube, as written by
+  /// AddVelocityInfoToDisplayStringZ (e.g. " (VOPT)"), shown by the data
+  /// probe after the values of the map. A map has no spectral axis of its
+  /// own; BTYPE is the quantity of its values (Intensity, Velocity...).
+  /// MRML only (kept in scenes, not in FITS files).
+  static const char* GetVelocityDefinitionAttributeName() { return "AstroVolume.VelocityDefinition"; }
+
 protected:
   char* Space;
   vtkStringArray* SpaceQuantities;

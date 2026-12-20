@@ -225,9 +225,12 @@ bool vtkSlicerAstroPVSliceLogic::Calculate0thMomentMap(vtkMRMLAstroPVSliceParame
   std::string Bunit = bunit ? bunit : "";
   Bunit += " km/s";
   MomentMapNode->SetAttribute("SlicerAstro.BUNIT", Bunit.c_str());
-  std::string Btype = "";
-  Btype = astroMrmlDisplayNode->AddVelocityInfoToDisplayStringZ(Btype);
-  MomentMapNode->SetAttribute("SlicerAstro.BTYPE", Btype.c_str());
+  // the quantity of the values (not the velocity definition of the cube)
+  MomentMapNode->SetAttribute("SlicerAstro.BTYPE",
+                              vtkSlicerAstroVolumeLogic::GetMomentMapBType("ZEROMOMENTMAP").c_str());
+  // the velocity definition of the cube, for the data probe
+  MomentMapNode->SetAttribute(vtkMRMLAstroVolumeDisplayNode::GetVelocityDefinitionAttributeName(),
+    astroMrmlDisplayNode->AddVelocityInfoToDisplayStringZ(std::string()).c_str());
   MomentMapNode->RemoveAttribute("SlicerAstro.NAXIS3");
   MomentMapNode->RemoveAttribute("SlicerAstro.CROTA3");
   MomentMapNode->RemoveAttribute("SlicerAstro.CRPIX3");

@@ -108,7 +108,7 @@ class AstroStatisticsSelfTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         for test in (self.test_AstroStatisticsSelfTest, self.test_Box, self.test_Mask,
                      self.test_MaskDoubleSharedLayer, self.test_SelectedQuantities,
-                     self.test_TotalFluxWithoutBeam, self.test_WholeDataAndResults):
+                     self.test_TotalFluxWithoutBeam, self.test_TotalFluxUnits, self.test_WholeDataAndResults):
             self.setUp()
             test()
 
@@ -264,6 +264,36 @@ class AstroStatisticsSelfTestTest(ScriptedLoadableModuleTest):
         parametersNode.SetInputVolumeNodeID(withBeam.GetID())
         slicer.app.processEvents()
         self.assertTrue(totalFluxCheckBox.enabled)
+
+    def test_TotalFluxUnits(self):
+        """The total flux (Jy) of data per beam whatever the writing of their
+        unit (mJy/beam: values in mJy; Jy beam-1), of data per pixel (the
+        sum, in Jy) and per solid angle (MJy/sr: times the pixel solid angle);
+        not available for other units (K, erg/s/cm2/Angstrom)."""
+        random = np.random.default_rng(7)
+        data = random.normal(0., 1., self.SHAPE).astype(np.float32)
+        data += 5.
+        beamPixels = np.pi / (4. * np.log(2.)) * BEAM * BEAM / (CDELT * CDELT)
+        for index, (unit, factor) in enumerate((("mJy/beam", 1.e-3 / beamPixels), ("Jy beam-1", 1. / beamPixels),
+                                                ("Jy/pixel", 1.), ("mJy/pixel", 1.e-3),
+                                                ("MJy/sr", 1.e6 * (CDELT * np.pi / 180.) ** 2), ("K", None),
+                                                ("10**(-20)*erg/s/cm**2/Angstrom", None))):
+            cards = [(key, unit) if key == "BUNIT" else (key, value) for key, value in CUBE_CARDS]
+            path = os.path.join(self.directory, f"unit{index}.fits")
+            writeFITS(path, data, cards)
+            volumeNode = slicer.util.loadVolume(path)
+            self.assertEqual(volumeNode.GetAttribute("SlicerAstro.BUNIT"), unit)
+            widget, parametersNode = self.openModule(volumeNode)
+            widget.setRegion(0)
+            parametersNode.SetTotalFlux(True)
+            slicer.app.processEvents()
+            self.assertEqual(slicer.util.findChild(widget, "Quantity_TotalFlux").enabled, factor is not None, unit)
+            computed = self.compute(widget, parametersNode)
+            if factor is None:
+                self.assertTrue(np.isnan(computed["TotalFlux"]), unit)
+                continue
+            expected = data.astype(np.float64).sum() * factor
+            self.assertAlmostEqual(computed["TotalFlux"], expected, delta=1e-5 * max(1., abs(expected)), msg=unit)
 
     def test_SelectedQuantities(self):
         """Quantities switched off in the widget are not computed (NaN in the table)."""
