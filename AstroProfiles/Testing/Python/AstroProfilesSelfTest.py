@@ -297,7 +297,7 @@ class AstroProfilesSelfTestTest(ScriptedLoadableModuleTest):
             # the unit of the profile: that of its values (per channel, not
             # integrated over the velocities)
             self.assertEqual(profileNode.GetAttribute("SlicerAstro.BUNIT"),
-                             {"beam": "JY", "nobeam": "JY/BEAM", "kelvin": "K"}[name])
+                             {"beam": "Jy", "nobeam": "JY/BEAM", "kelvin": "K"}[name])
             if name == "beam":
                 self.assertEqual(title, "Flux per channel (Jy)")
                 # Jy: the sum of the intensities times pixel area / beam area

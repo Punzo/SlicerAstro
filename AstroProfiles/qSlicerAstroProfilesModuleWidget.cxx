@@ -1580,11 +1580,14 @@ void qSlicerAstroProfilesModuleWidget::onCalculate()
   ProfileVolume->SetAttribute("SlicerAstro.NAXIS", "1");
   ProfileVolume->GetAstroVolumeDisplayNode()->SetAttribute("SlicerAstro.NAXIS", "1");
   ProfileVolume->GetAstroVolumeDisplayNode()->CopyWCS(inputVolume->GetAstroVolumeDisplayNode());
-  // the unit of the values of the profile (as the plot and the table): Jy
-  // per channel with a beam, otherwise the sum per channel of the
-  // intensities, in their unit (not integrated over the velocities)
+  // the unit of the values of the profile (as the plot and the table): the
+  // flux density of each channel, in Jy, with a beam (the intensities summed
+  // over the sky and divided by the beam area in pixels); otherwise the sum
+  // per channel of the intensities, in their unit. Not integrated over the
+  // velocities: no km/s (the moment-0 map is). "Jy" as written by the FITS
+  // standard (units are case sensitive: "JY" is not a FITS unit).
   const char* inputBunit = inputVolume->GetAttribute("SlicerAstro.BUNIT");
-  const std::string profileBunit = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0. ? "JY" :
+  const std::string profileBunit = vtkSlicerAstroVolumeLogic::GetJyBeamToJyFactor(inputVolume) > 0. ? "Jy" :
     (inputBunit ? inputBunit : "");
   ProfileVolume->SetAttribute("SlicerAstro.BUNIT", profileBunit.c_str());
   std::string Btype = inputVolume->GetAstroVolumeDisplayNode()->AddVelocityInfoToDisplayStringZ(std::string());
