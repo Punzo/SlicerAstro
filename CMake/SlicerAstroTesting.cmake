@@ -9,12 +9,27 @@ set(SLICERASTRO_UNITTEST_RUNNER_DIR ${CMAKE_CURRENT_LIST_DIR})
 # SlicerAstro module is a CLI or uses one: the tests do not depend on them (the
 # start of Slicer runs each CLI for its XML description, a CLI that fails it
 # fails the test), then the module paths of the extension.
+#
+# With a multi-configuration generator (Visual Studio, Xcode) the libraries of
+# the loadable modules are in a folder of the configuration
+# (qt-loadable-modules/Release), which _slicer_python_test_append_module_paths
+# does not list: Slicer looks for the modules only in the folders given, not
+# in their subfolders, so no loadable module of the extension was found
+# (AstroVolume "failed to be loaded" as a dependency of every module). The
+# folder of the configuration of the test ($<CONFIG>, ctest -C) is added, as
+# Slicer lists it in the launcher of an extension build
+# (SlicerExtensionCPack: qt-loadable-modules/<config>).
 function(_slicerastro_python_test_slicer_args var)
   set(_args ${${var}})
   if(NOT "--disable-cli-modules" IN_LIST _args)
     list(APPEND _args --disable-cli-modules)
   endif()
   _slicer_python_test_append_module_paths(_args)
+  if(CMAKE_CONFIGURATION_TYPES
+     AND "--additional-module-paths" IN_LIST _args
+     AND NOT "--disable-loadable-modules" IN_LIST _args)
+    list(APPEND _args ${CMAKE_BINARY_DIR}/${Slicer_QTLOADABLEMODULES_LIB_DIR}/$<CONFIG>)
+  endif()
   set(${var} ${_args} PARENT_SCOPE)
 endfunction()
 
