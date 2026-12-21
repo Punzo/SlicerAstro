@@ -5,7 +5,10 @@ voxels. The profile is a 1D volume and a plot.
 
 - **Threshold**: the voxels within the threshold range, in the channels of
   the velocity range (the other channels are blank). Faint emission below the
-  threshold is not included and noise peaks above it are.
+  threshold is not included and noise peaks above it are. By default the
+  range is from 3σ (the noise of the data) to the maximum of the data
+  (included), and the velocity range has all the channels, from the centre
+  of the first one to the centre of the last one.
 - **Mask, aperture** (default with a mask): all the voxels in the sky area of
   the mask segment (its voxels in any channel), in all the channels. The faint
   emission of the wings is included and the noise averages out: the global

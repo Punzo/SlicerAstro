@@ -15,6 +15,12 @@ Loads astronomical data (FITS) and sets how they are shown.
   (**Line**): the velocities follow it, and it is saved in the file.
 - Brightness units (`BUNIT`) and beam (`BMAJ`, `BMIN`, `BPA`); the noise of
   the data is estimated when they are loaded (*Display threshold*).
+- `DATAMIN` and `DATAMAX` are the range of the data, computed when they are
+  loaded: those of a header can be stale (e.g. written before the data were
+  processed). They are saved with the file.
+- The values of the header are kept exactly: a value changed in SlicerAstro
+  (e.g. the beam, the rest frequency) is saved with all its digits (the
+  shortest writing that reads back the same value), not rounded.
 - *Dataset Information*: the FITS header and the properties of the volume.
 
 ## 2D display

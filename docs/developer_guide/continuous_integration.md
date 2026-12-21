@@ -69,7 +69,9 @@ handles this as follows:
 
 - Every compilation goes through **ccache**. The cache (up to 4.5 GB per job,
   the two jobs sharing the 10 GB of GitHub Actions cache of the repository) is
-  saved even when the job fails or is stopped.
+  saved even when the job fails or is stopped, once it was restored whole and
+  the build started: a run cancelled before (e.g. during the restore) leaves
+  the caches as they are.
 - The 3D Slicer build stops after `SLICER_TIME_LIMIT` (290 minutes), so there
   is time left to save the cache. The script then exits with code 124 and the
   log says "run again".

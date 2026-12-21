@@ -34,10 +34,18 @@ The package is not signed. At the first start, Windows SmartScreen shows
 :::{tab-item} macOS
 Open the `.dmg` and drag SlicerAstro into *Applications*.
 
-The package is not signed. At the first start, macOS reports that the
-application "cannot be opened because the developer cannot be verified".
-Right-click (or Ctrl-click) the application, choose *Open*, then *Open*
-again (or allow it in *System Settings* > *Privacy & Security*).
+The package is not notarized by Apple (it has no Apple Developer ID), so
+macOS does not open it at the first start ("Apple could not verify
+“SlicerAstro” is free of malware"). Allow it once:
+
+- macOS 15 (Sequoia) and later: click *Done*, then in *System Settings* >
+  *Privacy & Security* click *Open Anyway* beside the message about
+  SlicerAstro, and confirm with *Open Anyway* (your password).
+- macOS 14 and earlier: right-click (or Ctrl-click) the application, choose
+  *Open*, then *Open* again.
+
+Or remove the quarantine of the download in the Terminal:
+`xattr -dr com.apple.quarantine /Applications/SlicerAstro*.app`
 :::
 
 ::::

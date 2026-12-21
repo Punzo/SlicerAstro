@@ -27,6 +27,8 @@ Qt 6) and comes as an application of its own.
 - The coordinates of each dataset shown in its own sky and spectral frame.
 - Corrected GIPSY optical-velocity headers (FREQ-OHEL, FREQ-OLSR) and DSS
   images with an unusable plate solution.
+- `DATAMIN` and `DATAMAX` from the data (those of a header can be stale), and
+  the values of the header saved without rounding.
 - New samples: NGC 2403, NGC 891, NGC 3198, NGC 4631, the Antennae (HI,
   CO, MUSE, optical), WEIN069 with its SoFiA mask and catalogue.
 
@@ -50,6 +52,8 @@ Qt 6) and comes as an application of its own.
 - AstroModeling: 3DBarolo 1.8, corrected rotation curves.
 - AstroSoFiACatalog: catalogues editable in a table and saved again.
 - All long computations in the background, with progress and cancel.
+- AstroProfiles and AstroMomentMaps: default ranges with all the data (up
+  to the brightest voxel, all the channels).
 
 ## Changes from SlicerAstro 1.x
 
