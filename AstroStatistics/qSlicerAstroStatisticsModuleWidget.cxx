@@ -472,7 +472,12 @@ void qSlicerAstroStatisticsModuleWidgetPrivate::init()
                    q, SLOT(setMRMLAstroStatisticsParametersNode(vtkMRMLNode*)));
   QObject::connect(this->InputVolumeNodeSelector, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
                    q, SLOT(onInputVolumeChanged(vtkMRMLNode*)));
-  QObject::connect(this->ROINodeComboBox, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
+  // the box chosen (or created) by the user only: the selector also changes
+  // when its list is made again (at the end of a scene close, after the
+  // parameters got the box of the new scene), which must not change them
+  QObject::connect(this->ROINodeComboBox, SIGNAL(nodeActivated(vtkMRMLNode*)),
+                   q, SLOT(onInputROIChanged(vtkMRMLNode*)));
+  QObject::connect(this->ROINodeComboBox, SIGNAL(nodeAddedByUserAction(vtkMRMLNode*)),
                    q, SLOT(onInputROIChanged(vtkMRMLNode*)));
   QObject::connect(this->TableNodeComboBox, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
                    q, SLOT(onTableNodeChanged(vtkMRMLNode*)));

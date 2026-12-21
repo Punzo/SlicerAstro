@@ -414,7 +414,12 @@ void qSlicerAstroMaskingModuleWidgetPrivate::init()
                    q, SLOT(onInputVolumeChanged(vtkMRMLNode*)));
   QObject::connect(this->OutputVolumeNodeSelector, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
                    q, SLOT(onOutputVolumeChanged(vtkMRMLNode*)));
-  QObject::connect(this->ROINodeComboBox, SIGNAL(currentNodeChanged(vtkMRMLNode*)),
+  // the box chosen (or created) by the user only: the selector also changes
+  // when its list is made again (at the end of a scene close, after the
+  // parameters got the box of the new scene), which must not change them
+  QObject::connect(this->ROINodeComboBox, SIGNAL(nodeActivated(vtkMRMLNode*)),
+                   q, SLOT(onInputROIChanged(vtkMRMLNode*)));
+  QObject::connect(this->ROINodeComboBox, SIGNAL(nodeAddedByUserAction(vtkMRMLNode*)),
                    q, SLOT(onInputROIChanged(vtkMRMLNode*)));
   for (QObject* selector : std::vector<QObject*>{this->InputVolumeNodeSelector, this->ParametersNodeComboBox,
          this->OutputVolumeNodeSelector, this->ROINodeComboBox, this->SegmentationNodeComboBox,
@@ -1155,7 +1160,8 @@ void qSlicerAstroMaskingModuleWidget::onMRMLAstroMaskingParametersNodeModified()
   d->InputVolumeNodeSelector->setCurrentNode(inputVolumeNodeID ? this->mrmlScene()->GetNodeByID(inputVolumeNodeID) : nullptr);
   const char *outputVolumeNodeID = d->parametersNode->GetOutputVolumeNodeID();
   d->OutputVolumeNodeSelector->setCurrentNode(outputVolumeNodeID ? this->mrmlScene()->GetNodeByID(outputVolumeNodeID) : nullptr);
-  d->ROINodeComboBox->setCurrentNode(d->parametersNode->GetROINode());
+  d->InputROINode = d->parametersNode->GetROINode();
+  d->ROINodeComboBox->setCurrentNode(d->InputROINode);
 
   const bool maskMode = d->parametersNode->GetMode() && !strcmp(d->parametersNode->GetMode(), "Segmentation");
   d->RegionButton->setCurrentIndex(maskMode ? 1 : 0);
