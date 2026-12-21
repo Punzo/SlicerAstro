@@ -519,8 +519,18 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertAlmostEqual(major.value, 0.0082401093 * 3600., places=2)
         self.assertNotIn("no beam", widget.beamStatus().lower())
         header = withBeam.GetAttribute("SlicerAstro.BMAJ")
+        headerMinor = withBeam.GetAttribute("SlicerAstro.BMIN")
         slicer.util.findChild(widget, "InfoApplyBeam").click()
         self.assertEqual(withBeam.GetAttribute("SlicerAstro.BMAJ"), header)
+        # only the position angle edited: the axes of the header kept exactly
+        # (not converted back from the arcsec of the fields), the angle as
+        # entered (the shortest exact string, not 17 digits)
+        angle.value = -70.25
+        slicer.util.findChild(widget, "InfoApplyBeam").click()
+        self.assertEqual(float(withBeam.GetAttribute("SlicerAstro.BMAJ")), float(header))
+        self.assertEqual(float(withBeam.GetAttribute("SlicerAstro.BMIN")), float(headerMinor))
+        self.assertEqual(withBeam.GetAttribute("SlicerAstro.BMAJ"), "0.0082401093")
+        self.assertEqual(withBeam.GetAttribute("SlicerAstro.BPA"), "-70.25")
         self.delayDisplay("Test passed")
 
     def test_AllBlankCube(self):

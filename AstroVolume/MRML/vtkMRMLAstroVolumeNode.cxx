@@ -105,13 +105,8 @@ const char *vtkMRMLAstroVolumeNode::GetROIAlignmentTransformNodeReferenceRole()
   return vtkMRMLAstroVolumeNode::ROI_ALIGNMENTTRANSFORM_REFERENCE_ROLE;
 }
 
-namespace
-{
 //----------------------------------------------------------------------------
-// the shortest string that reads back as the same value (15 to 17 significant
-// digits): the attributes are values of the data (e.g. DATAMAX, the maximum
-// a threshold must keep), a rounding of them would not be
-std::string DoubleToString(double Value)
+std::string vtkMRMLAstroVolumeNode::DoubleToString(double value)
 {
   std::string stringValue;
   for (int precision = std::numeric_limits<double>::digits10;
@@ -119,12 +114,12 @@ std::string DoubleToString(double Value)
     {
     std::ostringstream strstream;
     strstream.imbue(std::locale::classic());
-    strstream << std::setprecision(precision) << Value;
+    strstream << std::setprecision(precision) << value;
     stringValue = strstream.str();
     std::istringstream readBack(stringValue);
     readBack.imbue(std::locale::classic());
     double readValue = 0.;
-    if ((readBack >> readValue) && readValue == Value)
+    if ((readBack >> readValue) && readValue == value)
       {
       break;
       }
@@ -132,6 +127,8 @@ std::string DoubleToString(double Value)
   return stringValue;
 }
 
+namespace
+{
 //----------------------------------------------------------------------------
 template <typename T> T StringToNumber(const char* num)
 {

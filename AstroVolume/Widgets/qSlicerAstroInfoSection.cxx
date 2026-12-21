@@ -1326,16 +1326,22 @@ bool qSlicerAstroInfoSection::applyBeam()
     {
     return false;
     }
-  // the beam of the header keeps its precision when it is not changed: the
-  // fields hold the values set from it exactly (they show 2 decimals), and
-  // converted back (arcsec to degrees) they would differ in the last digits
+  // a value of the header not changed is kept exactly: the fields hold the
+  // values set from it (they show 2 decimals), and converted back (arcsec to
+  // degrees) they could differ in the last digits (e.g. BMAJ when only BPA
+  // is edited)
   double current[3] = {0., 0., 0.};
-  bool unchanged = vtkSlicerAstroVolumeLogic::GetBeam(d->Volume, current);
-  for (int i = 0; i < 3 && unchanged; i++)
+  const bool hasBeam = vtkSlicerAstroVolumeLogic::GetBeam(d->Volume, current);
+  double beam[3] = {0., 0., 0.};
+  bool unchanged = hasBeam;
+  for (int i = 0; i < 3; i++)
     {
-    unchanged = d->Beam[i]->value() == (i < 2 ? current[i] * 3600. : current[i]);
+    const double scale = i < 2 ? 3600. : 1.;
+    const double value = d->Beam[i]->value();
+    const bool kept = hasBeam && value == current[i] * scale;
+    beam[i] = kept ? current[i] : value / scale;
+    unchanged = unchanged && kept;
     }
-  const double beam[3] = {d->Beam[0]->value() / 3600., d->Beam[1]->value() / 3600., d->Beam[2]->value()};
   if (!unchanged && !vtkSlicerAstroVolumeLogic::SetBeam(d->Volume, beam))
     {
     d->BeamStatus->setText(tr("Enter positive major and minor axes"));

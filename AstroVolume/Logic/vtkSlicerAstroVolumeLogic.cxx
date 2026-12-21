@@ -179,12 +179,10 @@ int StringToInt(const char* str)
 }
 
 //----------------------------------------------------------------------------
-std::string DoubleToString(double value)
+std::string DoubleToString(double Value)
 {
-  std::ostringstream stream;
-  stream.precision(17);
-  stream << value;
-  return stream.str();
+  // exact (see vtkMRMLAstroVolumeNode::DoubleToString)
+  return vtkMRMLAstroVolumeNode::DoubleToString(Value);
 }
 
 //----------------------------------------------------------------------------

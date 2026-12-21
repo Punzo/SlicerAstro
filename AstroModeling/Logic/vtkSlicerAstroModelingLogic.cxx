@@ -538,7 +538,8 @@ std::string IntToString(int Value)
 //----------------------------------------------------------------------------
 std::string DoubleToString(double Value)
 {
-  return NumberToString<double>(Value);
+  // exact (see vtkMRMLAstroVolumeNode::DoubleToString)
+  return vtkMRMLAstroVolumeNode::DoubleToString(Value);
 }
 
 //----------------------------------------------------------------------------

@@ -1209,6 +1209,14 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         processed), and are saved as the same values (no rounding: a DATAMAX
         below the maximum would exclude it from the default thresholds)."""
         self.delayDisplay("Data range")
+        # the strings of the values: the shortest that read back the same
+        # (header attributes, parameters of the operations)
+        toString = slicer.vtkMRMLAstroVolumeNode.DoubleToString
+        for value, text in ((0.3, "0.3"), (0.1 + 0.2, "0.30000000000000004"), (-70.25, "-70.25"),
+                            (1420405751.7667, "1420405751.7667"), (float(np.float32(10.12341)), "10.12341022491455"),
+                            (1e-300, "1e-300")):
+            self.assertEqual(toString(value), text)
+            self.assertEqual(float(toString(value)), value)
         for bitpix, dtype in ((-32, np.float32), (-64, np.float64)):
             data = cubeData(dtype=dtype) * dtype(0.001)
             # a maximum that 6 significant digits round down (10.1234)

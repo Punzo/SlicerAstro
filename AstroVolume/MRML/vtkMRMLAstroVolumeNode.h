@@ -163,6 +163,12 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
   /// to the user (e.g. "Surfaces at 3σ, 7σ, 15σ"); the name for nodes
   /// without the attribute
   static std::string GetPresetIdentifier(vtkMRMLNode* presetNode);
+
+  /// The shortest string that reads back as the same value (15 to 17
+  /// significant digits, classic locale): the attributes of the header and
+  /// the parameters of the operations are values of the data, a rounding of
+  /// them (e.g. 6 digits) would change them.
+  static std::string DoubleToString(double value);
   static const char* GetPresetIdentifierAttributeName() { return "SlicerAstro.Preset"; }
 
   /// The 3D colour functions, in the order of presets.xml (the index in the

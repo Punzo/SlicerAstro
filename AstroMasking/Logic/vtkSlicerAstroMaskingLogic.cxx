@@ -101,9 +101,8 @@ std::string IntToString(int Value)
 //----------------------------------------------------------------------------
 std::string DoubleToString(double Value)
 {
-  std::stringstream strstream;
-  strstream << std::setprecision(std::numeric_limits<double>::digits10) << Value;
-  return strstream.str();
+  // exact (see vtkMRMLAstroVolumeNode::DoubleToString)
+  return vtkMRMLAstroVolumeNode::DoubleToString(Value);
 }
 
 }// end namespace
