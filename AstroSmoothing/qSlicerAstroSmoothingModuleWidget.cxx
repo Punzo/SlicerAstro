@@ -745,10 +745,10 @@ void qSlicerAstroSmoothingModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSmoothingModuleWidget::initializeNodes(bool forceNew /*= false*/)
+void qSlicerAstroSmoothingModuleWidget::initializeNodes()
 {
-  this->initializeParameterNode(forceNew);
-  this->initializeSegmentations(forceNew);
+  this->initializeParameterNode();
+  this->initializeSegmentations();
 }
 
 //-----------------------------------------------------------------------------
@@ -763,7 +763,7 @@ void qSlicerAstroSmoothingModuleWidget::onEndCloseEvent()
     qCritical() << "qSlicerAstroSmoothingModuleWidget::onEndCloseEvent : selectionNode not found!";
     return;
     }
-  this->initializeNodes(true);
+  this->initializeNodes();
   this->onMRMLAstroSmoothingParametersNodeModified();
 }
 
@@ -791,7 +791,7 @@ void qSlicerAstroSmoothingModuleWidget::onStartImportEvent()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSmoothingModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroSmoothingModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroSmoothingModuleWidget);
 
@@ -802,7 +802,7 @@ void qSlicerAstroSmoothingModuleWidget::initializeParameterNode(bool forceNew /*
 
   vtkMRMLAstroSmoothingParametersNode *astroParametersNode = nullptr;
   unsigned int numNodes = this->mrmlScene()->GetNumberOfNodesByClass("vtkMRMLAstroSmoothingParametersNode");
-  if(numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     astroParametersNode = vtkMRMLAstroSmoothingParametersNode::SafeDownCast
       (this->mrmlScene()->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroSmoothingParametersNode"));
@@ -824,10 +824,9 @@ void qSlicerAstroSmoothingModuleWidget::initializeParameterNode(bool forceNew /*
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroSmoothingModuleWidget::initializeSegmentations(bool forceNew /*= false*/)
+void qSlicerAstroSmoothingModuleWidget::initializeSegmentations()
 {
   Q_D(qSlicerAstroSmoothingModuleWidget);
-  Q_UNUSED(forceNew);
 
   if (!this->mrmlScene())
     {

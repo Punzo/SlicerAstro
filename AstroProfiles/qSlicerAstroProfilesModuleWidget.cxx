@@ -888,13 +888,13 @@ void qSlicerAstroProfilesModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroProfilesModuleWidget::initializeNodes(bool forceNew  /*= false*/)
+void qSlicerAstroProfilesModuleWidget::initializeNodes()
 {
-  this->initializeParameterNode(forceNew);
+  this->initializeParameterNode();
 
-  this->initializeSegmentations(forceNew);
+  this->initializeSegmentations();
 
-  this->initializePlotNodes(forceNew);
+  this->initializePlotNodes();
 }
 
 //-----------------------------------------------------------------------------
@@ -918,7 +918,7 @@ void qSlicerAstroProfilesModuleWidget::onEndCloseEvent()
     return;
     }
 
-  this->initializeNodes(true);
+  this->initializeNodes();
   this->onMRMLAstroProfilesParametersNodeModified();
 }
 
@@ -948,7 +948,7 @@ void qSlicerAstroProfilesModuleWidget::onEndImportEvent()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroProfilesModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroProfilesModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroProfilesModuleWidget);
 
@@ -959,7 +959,7 @@ void qSlicerAstroProfilesModuleWidget::initializeParameterNode(bool forceNew /*=
 
   vtkMRMLAstroProfilesParametersNode *astroParametersNode = nullptr;
   unsigned int numNodes = this->mrmlScene()->GetNumberOfNodesByClass("vtkMRMLAstroProfilesParametersNode");
-  if(numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     astroParametersNode = vtkMRMLAstroProfilesParametersNode::SafeDownCast
       (this->mrmlScene()->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroProfilesParametersNode"));
@@ -982,7 +982,7 @@ void qSlicerAstroProfilesModuleWidget::initializeParameterNode(bool forceNew /*=
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroProfilesModuleWidget::initializePlotNodes(bool forceNew  /*= false*/)
+void qSlicerAstroProfilesModuleWidget::initializePlotNodes()
 {
   Q_D(qSlicerAstroProfilesModuleWidget);
 
@@ -991,12 +991,14 @@ void qSlicerAstroProfilesModuleWidget::initializePlotNodes(bool forceNew  /*= fa
     return;
     }
 
-  // Check (and create) PlotChart node
-  if (!d->plotChartNodeProfile || forceNew)
+  // the chart of the scene: kept while it is in the scene (not after a
+  // close), else the ProfileChart of the scene (e.g. created by the other
+  // panel of the module after a close), created if missing
+  if (!d->plotChartNodeProfile || d->plotChartNodeProfile->GetScene() != this->mrmlScene())
     {
     vtkMRMLPlotChartNode* existing = vtkMRMLPlotChartNode::SafeDownCast(
       this->mrmlScene()->GetFirstNode("ProfileChart", "vtkMRMLPlotChartNode"));
-    if (!existing || forceNew)
+    if (!existing)
       {
       d->plotChartNodeProfile.TakeReference(vtkMRMLPlotChartNode::SafeDownCast
         (this->mrmlScene()->CreateNodeByClass("vtkMRMLPlotChartNode")));
@@ -1022,7 +1024,7 @@ void qSlicerAstroProfilesModuleWidget::initializePlotNodes(bool forceNew  /*= fa
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroProfilesModuleWidget::initializeSegmentations(bool forceNew /*= false*/)
+void qSlicerAstroProfilesModuleWidget::initializeSegmentations()
 {
   Q_D(qSlicerAstroProfilesModuleWidget);
 
@@ -1052,7 +1054,7 @@ void qSlicerAstroProfilesModuleWidget::initializeSegmentations(bool forceNew /*=
 
   this->onSegmentEditorNodeModified(d->segmentEditorNode);
 
-  if (!d->segmentEditorNode->GetSegmentationNode() || forceNew)
+  if (!d->segmentEditorNode->GetSegmentationNode())
     {
     // the mask of the active astronomical volume (no segmentation without data)
     vtkSlicerAstroVolumeLogic* astroVolumeLogic = d->logic() ? d->logic()->GetAstroVolumeLogic() : nullptr;

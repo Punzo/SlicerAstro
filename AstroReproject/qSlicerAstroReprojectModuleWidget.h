@@ -91,7 +91,7 @@ protected:
   virtual void setMRMLScene(vtkMRMLScene* scene);
 
   /// The parameters node of the scene (created if needed)
-  void initializeParameterNode(bool forceNew = false);
+  void initializeParameterNode();
 
 protected slots:
   /// Update widget GUI from MRML parameter node

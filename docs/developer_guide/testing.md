@@ -40,7 +40,10 @@ How the tests run in parallel:
   of the run.
 - **Time limit.** A test fails after 15 minutes (e.g. waiting on a dialog)
   instead of blocking the others. Tests never show modal dialogs in testing
-  mode.
+  mode. Where the tests render much slower (a software OpenGL), configure a
+  longer limit: `-DSlicerAstro_TEST_TIMEOUT:STRING=<seconds>` (the CI of
+  SlicerAstroApp: 30 minutes on macOS, whose runners render with Apple's
+  software OpenGL).
 
 `AstroFITSRealDataTest` reads FITS files of real instruments and archives
 (NVSS, 2MASS, SDSS, HST, Chandra from the `TestingData-v1` release; WSRT,

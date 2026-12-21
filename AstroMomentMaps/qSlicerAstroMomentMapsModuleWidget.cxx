@@ -849,11 +849,11 @@ void qSlicerAstroMomentMapsModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMomentMapsModuleWidget::initializeNodes(bool forceNew)
+void qSlicerAstroMomentMapsModuleWidget::initializeNodes()
 {
-  this->initializeParameterNode(forceNew);
+  this->initializeParameterNode();
 
-  this->initializeSegmentations(forceNew);
+  this->initializeSegmentations();
 }
 
 //-----------------------------------------------------------------------------
@@ -877,7 +877,7 @@ void qSlicerAstroMomentMapsModuleWidget::onEndCloseEvent()
     return;
     }
 
-  this->initializeNodes(true);
+  this->initializeNodes();
   this->onMRMLAstroMomentMapsParametersNodeModified();
 }
 
@@ -907,7 +907,7 @@ void qSlicerAstroMomentMapsModuleWidget::onEndImportEvent()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMomentMapsModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroMomentMapsModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroMomentMapsModuleWidget);
 
@@ -918,7 +918,7 @@ void qSlicerAstroMomentMapsModuleWidget::initializeParameterNode(bool forceNew /
 
   vtkMRMLAstroMomentMapsParametersNode *astroParametersNode = nullptr;
   unsigned int numNodes = this->mrmlScene()->GetNumberOfNodesByClass("vtkMRMLAstroMomentMapsParametersNode");
-  if(numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     astroParametersNode = vtkMRMLAstroMomentMapsParametersNode::SafeDownCast
       (this->mrmlScene()->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroMomentMapsParametersNode"));
@@ -944,7 +944,7 @@ void qSlicerAstroMomentMapsModuleWidget::initializeParameterNode(bool forceNew /
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMomentMapsModuleWidget::initializeSegmentations(bool forceNew /*= false*/)
+void qSlicerAstroMomentMapsModuleWidget::initializeSegmentations()
 {
   Q_D(qSlicerAstroMomentMapsModuleWidget);
 
@@ -974,7 +974,7 @@ void qSlicerAstroMomentMapsModuleWidget::initializeSegmentations(bool forceNew /
 
   this->onSegmentEditorNodeModified(d->segmentEditorNode);
 
-  if (!d->segmentEditorNode->GetSegmentationNode() || forceNew)
+  if (!d->segmentEditorNode->GetSegmentationNode())
     {
     // the mask of the active astronomical volume (no segmentation without data)
     vtkSlicerAstroVolumeLogic* astroVolumeLogic = d->logic() ? d->logic()->GetAstroVolumeLogic() : nullptr;

@@ -78,16 +78,16 @@ protected:
   virtual void setMRMLScene(vtkMRMLScene* scene);
 
   /// Initialization of MRML nodes
-  void initializeNodes(bool forceNew = false);
+  void initializeNodes();
 
   /// Initialization of MRML parameter node
-  void initializeParameterNode(bool forceNew = false);
+  void initializeParameterNode();
 
   /// Initialization of MRML plot nodes
-  void initializePlotNodes(bool forceNew = false);
+  void initializePlotNodes();
 
   /// Initialization of MRML segmentation nodes
-  void initializeSegmentations(bool forceNew = false);
+  void initializeSegmentations();
 
   /// Set the segment selected in the segments table as the input mask
   /// (segmentation and segment IDs in the MRML parameter node of the module)

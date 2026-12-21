@@ -60,9 +60,9 @@ protected:
 
   virtual void setMRMLScene(vtkMRMLScene*);
 
-  void initializeNodes(bool forceNew = false);
-  void initializeParameterNode(bool forceNew = false);
-  void initializeSegmentations(bool forceNew = false);
+  void initializeNodes();
+  void initializeParameterNode();
+  void initializeSegmentations();
 
 protected slots:
   void onInputVolumeChanged(vtkMRMLNode* mrmlNode);

@@ -194,6 +194,11 @@ endif()
 #   with VTK_DEBUG_LEAKS, the default for Debug builds); the exit code of the
 #   application does not change when objects leak.
 if(BUILD_TESTING)
+  # the time limit of a test (a test waiting forever, e.g. on a modal dialog,
+  # fails instead of blocking the suite): longer on the machines that render
+  # much slower (e.g. a software OpenGL, the macOS runners of GitHub)
+  set(SlicerAstro_TEST_TIMEOUT 900 CACHE STRING
+    "Time limit of a test of SlicerAstro (seconds), unless the test sets its own")
   function(slicerastro_configure_tests directory)
     get_property(_tests DIRECTORY ${directory} PROPERTY TESTS)
     foreach(_test IN LISTS _tests)
@@ -239,11 +244,9 @@ if(BUILD_TESTING)
       endif()
       set_property(TEST ${_test} DIRECTORY ${directory} APPEND
         PROPERTY FAIL_REGULAR_EXPRESSION "vtkDebugLeaks has detected LEAKS")
-      # a test waiting forever (e.g. on a modal dialog) fails instead of
-      # blocking the suite
       get_property(_timeout TEST ${_test} DIRECTORY ${directory} PROPERTY TIMEOUT)
       if(NOT _timeout)
-        set_property(TEST ${_test} DIRECTORY ${directory} PROPERTY TIMEOUT 900)
+        set_property(TEST ${_test} DIRECTORY ${directory} PROPERTY TIMEOUT ${SlicerAstro_TEST_TIMEOUT})
       endif()
     endforeach()
     get_property(_subdirectories DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)

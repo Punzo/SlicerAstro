@@ -557,7 +557,7 @@ void qSlicerAstroStatisticsModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroStatisticsModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroStatisticsModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroStatisticsModuleWidget);
   if (!this->mrmlScene() || !d->selectionNode)
@@ -566,7 +566,7 @@ void qSlicerAstroStatisticsModuleWidget::initializeParameterNode(bool forceNew /
     }
   vtkMRMLAstroStatisticsParametersNode* parametersNode = nullptr;
   const int numNodes = this->mrmlScene()->GetNumberOfNodesByClass("vtkMRMLAstroStatisticsParametersNode");
-  if (numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     parametersNode = vtkMRMLAstroStatisticsParametersNode::SafeDownCast(
       this->mrmlScene()->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroStatisticsParametersNode"));
@@ -642,7 +642,7 @@ void qSlicerAstroStatisticsModuleWidget::onEndCloseEvent()
   Q_D(qSlicerAstroStatisticsModuleWidget);
   vtkSlicerApplicationLogic* appLogic = this->module() ? this->module()->appLogic() : nullptr;
   d->selectionNode = appLogic ? appLogic->GetSelectionNode() : nullptr;
-  this->initializeParameterNode(true);
+  this->initializeParameterNode();
   this->initializeSegmentations();
   this->onMRMLAstroStatisticsParametersNodeModified();
   d->Message->clearMessage();

@@ -73,7 +73,7 @@ protected:
 
   void setMRMLScene(vtkMRMLScene*) override;
   void setup() override;
-  void initializeParameterNode(bool forceNew = false);
+  void initializeParameterNode();
   void initializeSegmentations();
 
 protected slots:

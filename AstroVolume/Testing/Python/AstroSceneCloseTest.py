@@ -52,11 +52,52 @@ class AstroSceneCloseTestTest(AstroSceneTest.AstroSceneTestTest):
         self.selectModule("AstroPVSlice")
         self.assertIsNotNone(slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroPVSliceParametersNode"))
 
+    # the modules with a second panel in SlicerAstroApp: the one embedded in
+    # the Workbench (AstroWorkbenchLib.Inspector), not made with --testing
+    EMBEDDED_MODULES = ("AstroSmoothing", "AstroMasking", "AstroMomentMaps", "AstroProfiles", "AstroPVSlice",
+                        "AstroPVDiagram", "AstroReproject", "AstroModeling", "AstroStatistics")
+
+    def embedPanels(self):
+        """A second panel of each module, as the Workbench makes it."""
+        self.embeddedPanels = {}
+        for moduleName in self.EMBEDDED_MODULES:
+            panel = slicer.util.getModule(moduleName).createNewWidgetRepresentation()
+            self.assertIsNotNone(panel, moduleName)
+            panel.setObjectName(f"PipelinePanel_{moduleName}")
+            panel.setProperty("astroEmbedded", True)
+            self.embeddedPanels[moduleName] = panel
+        slicer.app.processEvents()
+
+    def assertOneOfEach(self, when):
+        """One parameters node per module (and one helper node of each kind),
+        shared by the module panel and the embedded panel."""
+        counts = {}
+        for node in slicer.util.getNodesByClass("vtkMRMLNode"):
+            className = node.GetClassName()
+            if className.startswith("vtkMRMLAstro") and className.endswith("ParametersNode"):
+                counts[className] = counts.get(className, 0) + 1
+        self.assertEqual({className: count for className, count in counts.items() if count != 1}, {}, when)
+        for name, className in (("MaskingROI", "vtkMRMLMarkupsROINode"), ("StatisticsROI", "vtkMRMLMarkupsROINode"),
+                                ("ProfileChart", "vtkMRMLPlotChartNode")):
+            self.assertLessEqual(len([node for node in slicer.util.getNodesByClass(className)
+                                      if node.GetName().startswith(name)]), 1, f"{name} {when}")
+        for moduleName, panel in self.embeddedPanels.items():
+            embedded = slicer.util.findChildren(panel, "ParametersNodeComboBox")
+            if not embedded:
+                continue
+            modulePanel = slicer.util.getModule(moduleName).widgetRepresentation()
+            self.assertIs(embedded[0].currentNode(),
+                          slicer.util.findChild(modulePanel, "ParametersNodeComboBox").currentNode(),
+                          f"{moduleName} {when}: the two panels show other parameters")
+
     def test_CloseSceneAndRepeat(self):
-        """File > Close Scene (Ctrl+W) after using every module: nothing of
-        SlicerAstro is left, and the same work done again gives the same
-        scene (the modules observe the new scene)."""
+        """File > Close Scene (Ctrl+W) after using every module, with the
+        panels embedded in the Workbench as in SlicerAstroApp: nothing of
+        SlicerAstro is left, every module has one parameters node shared by
+        its two panels, and the same work done again gives the same scene
+        (the modules observe the new scene)."""
         self.delayDisplay("Every module used")
+        self.embedPanels()
         self.buildScene()
         self.useOtherModules()
         expected = self.sceneState()
@@ -73,10 +114,12 @@ class AstroSceneCloseTestTest(AstroSceneTest.AstroSceneTestTest):
                     if not (node.IsA("vtkMRMLTableNode") and node.GetNumberOfRows() == 0) and
                     not (node.IsA("vtkMRMLMarkupsNode") and node.GetNumberOfDefinedControlPoints() == 0)]
             self.assertEqual(left, [], className)
+        self.assertOneOfEach("after the close")
 
         self.delayDisplay("Same work again")
         self.tracked = []
         self.buildScene()
         self.useOtherModules()
         self.assertSameState(expected, self.sceneState(), "after close")
+        self.assertOneOfEach("after the work done again")
         self.delayDisplay("Test passed")

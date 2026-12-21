@@ -1570,7 +1570,7 @@ void qSlicerAstroReprojectModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 //-----------------------------------------------------------------------------
 void qSlicerAstroReprojectModuleWidget::onEndCloseEvent()
 {
-  this->initializeParameterNode(true);
+  this->initializeParameterNode();
 }
 
 //-----------------------------------------------------------------------------
@@ -1594,7 +1594,7 @@ void qSlicerAstroReprojectModuleWidget::onStartImportEvent()
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroReprojectModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroReprojectModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroReprojectModuleWidget);
   vtkMRMLScene* scene = this->mrmlScene();
@@ -1604,7 +1604,7 @@ void qSlicerAstroReprojectModuleWidget::initializeParameterNode(bool forceNew /*
     }
   vtkMRMLAstroReprojectParametersNode* parametersNode = nullptr;
   const int numNodes = scene->GetNumberOfNodesByClass("vtkMRMLAstroReprojectParametersNode");
-  if (numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     parametersNode = vtkMRMLAstroReprojectParametersNode::SafeDownCast(
       scene->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroReprojectParametersNode"));

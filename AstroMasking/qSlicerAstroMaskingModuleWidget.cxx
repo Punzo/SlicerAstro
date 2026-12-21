@@ -656,13 +656,13 @@ void qSlicerAstroMaskingModuleWidget::setMRMLScene(vtkMRMLScene* scene)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMaskingModuleWidget::initializeNodes(bool forceNew /*= false*/)
+void qSlicerAstroMaskingModuleWidget::initializeNodes()
 {
-  this->initializeParameterNode(forceNew);
+  this->initializeParameterNode();
 
-  this->initializeSegmentations(forceNew);
+  this->initializeSegmentations();
 
-  this->initializeROINode(forceNew);
+  this->initializeROINode();
 }
 
 //-----------------------------------------------------------------------------
@@ -686,7 +686,7 @@ void qSlicerAstroMaskingModuleWidget::onEndCloseEvent()
     return;
     }
 
-  this->initializeNodes(true);
+  this->initializeNodes();
   this->onMRMLAstroMaskingParametersNodeModified();
 
   if (!this->isEntered())
@@ -741,7 +741,7 @@ void qSlicerAstroMaskingModuleWidget::onInputROIChanged(vtkMRMLNode *mrmlNode)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMaskingModuleWidget::initializeParameterNode(bool forceNew /*= false*/)
+void qSlicerAstroMaskingModuleWidget::initializeParameterNode()
 {
   Q_D(qSlicerAstroMaskingModuleWidget);
 
@@ -752,7 +752,7 @@ void qSlicerAstroMaskingModuleWidget::initializeParameterNode(bool forceNew /*= 
 
   vtkMRMLAstroMaskingParametersNode *astroParametersNode = nullptr;
   unsigned int numNodes = this->mrmlScene()->GetNumberOfNodesByClass("vtkMRMLAstroMaskingParametersNode");
-  if(numNodes > 0 && !forceNew)
+  if (numNodes > 0)
     {
     astroParametersNode = vtkMRMLAstroMaskingParametersNode::SafeDownCast
       (this->mrmlScene()->GetNthNodeByClass(numNodes - 1, "vtkMRMLAstroMaskingParametersNode"));
@@ -774,7 +774,7 @@ void qSlicerAstroMaskingModuleWidget::initializeParameterNode(bool forceNew /*= 
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMaskingModuleWidget::initializeROINode(bool forceNew /*= false*/)
+void qSlicerAstroMaskingModuleWidget::initializeROINode()
 {
   Q_D(qSlicerAstroMaskingModuleWidget);
 
@@ -783,42 +783,40 @@ void qSlicerAstroMaskingModuleWidget::initializeROINode(bool forceNew /*= false*
     return;
     }
 
+  // the ROI of the parameters, or a MaskingROI of the scene (e.g. created by
+  // the other panel of the module after a scene close), created if missing
   vtkSmartPointer<vtkMRMLNode> roiNode = nullptr;
-
-  if (!forceNew)
+  if (d->parametersNode->GetROINode())
     {
-    if (d->parametersNode->GetROINode())
-      {
-      roiNode = d->parametersNode->GetROINode();
-      }
-    else
-      {
-      vtkSmartPointer<vtkCollection> roiNodes = vtkSmartPointer<vtkCollection>::Take
-          (this->mrmlScene()->GetNodesByClass("vtkMRMLMarkupsROINode"));
+    roiNode = d->parametersNode->GetROINode();
+    }
+  else
+    {
+    vtkSmartPointer<vtkCollection> roiNodes = vtkSmartPointer<vtkCollection>::Take
+        (this->mrmlScene()->GetNodesByClass("vtkMRMLMarkupsROINode"));
 
-      for (int ii = roiNodes->GetNumberOfItems() - 1; ii >= 0 ; ii--)
+    for (int ii = roiNodes->GetNumberOfItems() - 1; ii >= 0 ; ii--)
+      {
+      vtkMRMLNode* tempROINode = vtkMRMLNode::SafeDownCast(roiNodes->GetItemAsObject(ii));
+      if (!tempROINode)
         {
-        vtkMRMLNode* tempROINode = vtkMRMLNode::SafeDownCast(roiNodes->GetItemAsObject(ii));
-        if (!tempROINode)
-          {
-          continue;
-          }
-        std::string ROIName = tempROINode->GetName();
-        std::size_t found = ROIName.find("MaskingROI");
-        if (found != std::string::npos)
-          {
-          roiNode = tempROINode;
-          break;
-          }
+        continue;
+        }
+      std::string ROIName = tempROINode->GetName();
+      std::size_t found = ROIName.find("MaskingROI");
+      if (found != std::string::npos)
+        {
+        roiNode = tempROINode;
+        break;
         }
       }
+    }
 
-    if (roiNode)
-      {
-      d->InputROINode = vtkMRMLMarkupsROINode::SafeDownCast(roiNode);
-      d->parametersNode->SetROINode(d->InputROINode);
-      return;
-      }
+  if (roiNode)
+    {
+    d->InputROINode = vtkMRMLMarkupsROINode::SafeDownCast(roiNode);
+    d->parametersNode->SetROINode(d->InputROINode);
+    return;
     }
 
   vtkMRMLNode * foo = this->mrmlScene()->CreateNodeByClass("vtkMRMLMarkupsROINode");
@@ -837,7 +835,7 @@ void qSlicerAstroMaskingModuleWidget::initializeROINode(bool forceNew /*= false*
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMaskingModuleWidget::initializeSegmentations(bool forceNew /*= false*/)
+void qSlicerAstroMaskingModuleWidget::initializeSegmentations()
 {
   Q_D(qSlicerAstroMaskingModuleWidget);
 
@@ -867,7 +865,7 @@ void qSlicerAstroMaskingModuleWidget::initializeSegmentations(bool forceNew /*= 
 
   this->onSegmentEditorNodeModified(d->segmentEditorNode);
 
-  if (!d->segmentEditorNode->GetSegmentationNode() || forceNew)
+  if (!d->segmentEditorNode->GetSegmentationNode())
     {
     // the mask of the active astronomical volume (no segmentation without data)
     vtkSlicerAstroVolumeLogic* astroVolumeLogic = d->logic() ? d->logic()->GetAstroVolumeLogic() : nullptr;
