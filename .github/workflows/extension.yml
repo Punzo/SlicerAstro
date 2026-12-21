@@ -64,6 +64,7 @@ jobs:
           grep '^Qt6_DIR=' qt.txt >> "$GITHUB_ENV"
 
       - name: Restore the compiler cache
+        id: ccache
         uses: actions/cache/restore@v6
         with:
           path: /mnt/work/ccache
@@ -71,6 +72,7 @@ jobs:
           restore-keys: ccache-linux-qt6-
 
       - name: Build and test
+        id: build
         run: |
           set -o pipefail
           .github/ci/build-extension.sh "$GITHUB_WORKSPACE" "$WORK/build" 2>&1 | tee "$WORK/build.log"
@@ -87,8 +89,8 @@ jobs:
         run: |
           set -o pipefail
           .github/ci/coverage/coverage.sh "$GITHUB_WORKSPACE" "$WORK/build/Slicer-build/Slicer-build" "$WORK/coverage-work" 2>&1 | tee "$WORK/coverage.log"
-          echo "::notice title=C++ coverage::$(grep -E '^lines' $WORK/coverage-work/coverage/cxx-summary.txt | head -1)"
-          echo "::notice title=Python coverage::$(cat $WORK/coverage-work/coverage/python-summary.txt)"
+          echo "::notice title=C++ coverage::$(grep -E '^lines' "$WORK/coverage-work/coverage/cxx-summary.txt" | head -1)"
+          echo "::notice title=Python coverage::$(cat "$WORK/coverage-work/coverage/python-summary.txt")"
 
       - name: Coverage reports
         if: always() && steps.coverage.outcome != 'skipped'
@@ -136,7 +138,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save the compiler cache
-        if: always()
+        # also when the build fails or is stopped (what it built), but only a
+        # cache restored whole and a build that ran: a run cancelled during
+        # the restore would save the part restored so far as the newest
+        # cache, the one the next run restores
+        if: always() && steps.ccache.outcome == 'success' && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v6
         with:
           path: /mnt/work/ccache
@@ -169,6 +175,7 @@ jobs:
           df -h / /mnt
 
       - name: Restore the compiler cache
+        id: ccache
         uses: actions/cache/restore@v6
         with:
           path: /mnt/work/ccache
@@ -176,6 +183,7 @@ jobs:
           restore-keys: ccache-linux-qt5-
 
       - name: Build and test (Kitware build environment)
+        id: build
         run: |
           set -o pipefail
           docker pull -q "$IMAGE"
@@ -195,7 +203,11 @@ jobs:
         run: bash .github/ci/annotate-errors.sh "$WORK/build.log" "Build and test errors (Qt 5)"
 
       - name: Save the compiler cache
-        if: always()
+        # also when the build fails or is stopped (what it built), but only a
+        # cache restored whole and a build that ran: a run cancelled during
+        # the restore would save the part restored so far as the newest
+        # cache, the one the next run restores
+        if: always() && steps.ccache.outcome == 'success' && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v6
         with:
           path: /mnt/work/ccache
