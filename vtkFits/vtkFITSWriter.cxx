@@ -23,6 +23,7 @@
 #include <atomic>
 #include <chrono>
 #include <vtkAstroFITSErrors.h>
+#include <vtkAstroFITSLock.h>
 #include <map>
 #include <set>
 #include <cctype>
@@ -358,6 +359,8 @@ void vtkFITSWriter::WriteData()
 
   //allocate FITS struct
   FITSOutputFile output(this->GetFileName());
+  vtkAstroFITSLock lock;
+  lock.Acquire();
   // (a file of the disk, its name as it is: in the names of fits_create_file,
   // (, [ and others have a meaning, e.g. in "cube (1).fits" of a web browser)
   if (fits_create_diskfile(&fptr, output.GetDataName().c_str(), &WriteStatus))
@@ -582,6 +585,7 @@ void vtkFITSWriter::WriteData()
           break;
           }
         this->WriteProgress = dataProgress * static_cast<double>(first + size) / dim;
+        lock.GiveWay();
         }
       break;
       }
@@ -600,6 +604,8 @@ void vtkFITSWriter::WriteData()
       }
     this->WriteErrorOn();
     }
+  // (the compression does not use CFITSIO)
+  lock.Release();
   if (!this->WriteError && output.IsCompressed() &&
       !this->CompressFile(output.GetDataName(), output.GetTemporaryName(), dataProgress))
     {

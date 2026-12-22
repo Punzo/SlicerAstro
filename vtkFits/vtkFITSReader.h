@@ -23,6 +23,7 @@
 
 // std includes
 #include <atomic>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -314,6 +315,8 @@ protected:
                      int numberOfPlanes, int* anyNull);
   /// Progress of the reading: fraction of the voxels read (any type)
   void SetVoxelsProgress(double fraction);
+  /// Called after each block of voxels (see vtkAstroFITSLock)
+  std::function<void()> BetweenBlocks;
   /// Reads all the voxels (or the sub-cube), block by block
   bool ReadFITSVoxels(int fitsType, void* nullValue, vtkImageData* data);
   /// Reads the labels of a mask; the scalars become wider if the labels need it

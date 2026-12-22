@@ -19,6 +19,7 @@ set(vtkFits_SRCS
   vtkFITSReader.cxx
   vtkFITSReader.h
   vtkAstroFitsio.h
+  vtkAstroFITSLock.h
   vtkFITSWriter.cxx
   vtkFITSWriter.h
   )

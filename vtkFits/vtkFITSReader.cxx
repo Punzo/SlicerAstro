@@ -23,6 +23,7 @@
 #include <cmath>
 #include <vtkAstroWCSErrors.h>
 #include <vtkAstroFITSErrors.h>
+#include <vtkAstroFITSLock.h>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -497,6 +498,7 @@ public:
         *status = FILE_NOT_OPENED;
         return *status;
         }
+      this->Lock.Acquire();
       // cfitsio keeps the address of these two variables while the file is open
       this->HeadersAddress = this->Headers.data();
       this->HeadersSize = this->Headers.size();
@@ -519,6 +521,7 @@ public:
   /// Opens a (not compressed as a whole) file at an HDU (0: the first with data)
   int OpenAt(const char* fileName, int hdu, int* status)
   {
+    this->Lock.Acquire();
     // (a file of the disk, its name as it is: in the names of fits_open_file and
     // fits_open_data, [, ( and others have a meaning, e.g. in "cube[2].fits")
     if (fits_open_diskfile(this->File, fileName, READONLY, status))
@@ -593,7 +596,12 @@ public:
     return *status;
   }
 
+  /// Between two blocks of voxels: another thread can use CFITSIO
+  void GiveWay() { this->Lock.GiveWay(); }
+
 private:
+  // (until the end of the opener: the messages of CFITSIO are read after)
+  vtkAstroFITSLock Lock;
   fitsfile** File;
   DecompressProgress Progress;
   std::vector<char> Headers;
@@ -3740,6 +3748,7 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   int nullInt = 0;
   // load the data
   bool success = false;
+  this->BetweenBlocks = [&opener]() { opener.GiveWay(); };
   switch (this->DataType)
     {
     case VTK_DOUBLE:
@@ -3762,6 +3771,7 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
       vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: Could not load data");
       break;
     }
+  this->BetweenBlocks = nullptr;
   if (!success)
     {
     // the voxels are not (all) read: the users of the reader check the error
@@ -4086,6 +4096,10 @@ void vtkFITSReader::SetVoxelsProgress(double fraction)
   // (half of the progress is for the decompression)
   const double start = IsCompressedFileName(this->GetFileName()) ? 0.5 : 0.;
   this->ReadProgress = start + (1. - start) * fraction;
+  if (this->BetweenBlocks)
+    {
+    this->BetweenBlocks();
+    }
 }
 
 //----------------------------------------------------------------------------
@@ -4387,6 +4401,8 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
     return count;
     }
 
+  vtkAstroFITSLock lock;
+  lock.Acquire();
   fitsfile* file = nullptr;
   int status = 0;
   if (fits_open_diskfile(&file, fileName, READONLY, &status))
