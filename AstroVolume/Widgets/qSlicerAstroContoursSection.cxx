@@ -37,10 +37,13 @@
 
 // VTK includes
 #include <vtkCommand.h>
+#include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkImageData.h>
 #include <vtkIntArray.h>
 #include <vtkNew.h>
+#include <vtkOrientedImageData.h>
+#include <vtkPointData.h>
 #include <vtkStringArray.h>
 #include <vtkSmartPointer.h>
 #include <vtkSegmentationConverter.h>
@@ -656,12 +659,17 @@ void qSlicerAstroContoursSection::setContoursSmooth(bool smooth)
 
   // Closed surfaces of the contours, in the background (one segment at a
   // time: progress and cancel). The worker converts segments of its own
-  // (no scene objects) whose labelmaps are the labelmaps of the contours
-  // (shared, read only, not copied); the surfaces are added to the segments
-  // of the contours afterwards, in the GUI thread.
+  // (no scene objects), with images and arrays of its own that share the
+  // voxels of the contours (not copied): a contour removed meanwhile can
+  // replace the voxels of a labelmap that other contours use, or erase its
+  // label there, which the surfaces of the others do not see. The arrays of the
+  // contours are held too: VTK reuses the memory of an array (here shared with
+  // the worker) when nothing else refers to it. The surfaces are
+  // added to the segments of the contours afterwards, in the GUI thread.
   std::vector<std::string> segmentIDs;
   segmentation->GetSegmentIDs(segmentIDs);
   std::vector<vtkSmartPointer<vtkSegmentation> > copies;
+  std::vector<vtkSmartPointer<vtkDataArray> > sharedArrays;
   for (const std::string& segmentID : segmentIDs)
     {
     vtkSmartPointer<vtkSegmentation> copy = vtkSmartPointer<vtkSegmentation>::New();
@@ -669,7 +677,21 @@ void qSlicerAstroContoursSection::setContoursSmooth(bool smooth)
     vtkSegment* segment = segmentation->GetSegment(segmentID);
     vtkNew<vtkSegment> segmentCopy;
     segmentCopy->DeepCopyMetadata(segment);
-    segmentCopy->AddRepresentation(labelmapName, segment->GetRepresentation(labelmapName));
+    vtkOrientedImageData* labelmap =
+      vtkOrientedImageData::SafeDownCast(segment->GetRepresentation(labelmapName));
+    if (labelmap)
+      {
+      vtkNew<vtkOrientedImageData> labelmapCopy;
+      labelmapCopy->ShallowCopy(labelmap);
+      if (vtkDataArray* scalars = labelmap->GetPointData()->GetScalars())
+        {
+        vtkSmartPointer<vtkDataArray> scalarsCopy = vtkSmartPointer<vtkDataArray>::Take(scalars->NewInstance());
+        scalarsCopy->ShallowCopy(scalars);
+        labelmapCopy->GetPointData()->SetScalars(scalarsCopy);
+        sharedArrays.push_back(scalars);
+        }
+      segmentCopy->AddRepresentation(labelmapName, labelmapCopy);
+      }
     copy->AddSegment(segmentCopy, segmentID);
     copies.push_back(copy);
     }
@@ -677,11 +699,13 @@ void qSlicerAstroContoursSection::setContoursSmooth(bool smooth)
   struct SmoothJob
     {
     std::vector<vtkSmartPointer<vtkSegmentation> > Copies;
+    std::vector<vtkSmartPointer<vtkDataArray> > SharedArrays;
     std::atomic<int> Converted{0};
     std::atomic<bool> Cancelled{false};
     };
   std::shared_ptr<SmoothJob> job = std::make_shared<SmoothJob>();
   job->Copies = copies;
+  job->SharedArrays = sharedArrays;
   const int total = static_cast<int>(copies.size());
   const std::string surface = surfaceName;
   const std::function<void()> work = [job, surface]()
