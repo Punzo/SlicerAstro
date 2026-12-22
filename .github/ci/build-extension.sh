@@ -37,7 +37,7 @@ else
   exit 1
 fi
 SLICER_REPOSITORY=${SLICER_REPOSITORY:-https://github.com/Slicer/Slicer.git}
-SLICER_SHA=${SLICER_SHA:-68c53a076dd5e7c30555b45ec7a344290510be2c}
+SLICER_SHA=${SLICER_SHA:-441b66f8face06abda97fd33b7816f3c2dc9a936}
 JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK"
 cd "$WORK"
