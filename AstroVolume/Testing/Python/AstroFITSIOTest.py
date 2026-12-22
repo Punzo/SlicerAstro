@@ -196,7 +196,8 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
                      self.test_WavelengthsWithoutLine, self.test_DisplayOptions,
-                     self.test_Compression, self.test_DamagedFile, self.test_PathNotASCII, self.test_FailedSave,
+                     self.test_Compression, self.test_DamagedFile, self.test_PathNotASCII,
+                     self.test_NamesWithBrackets, self.test_FailedSave,
                      self.test_RoundTrip, self.test_RoundTripHeaders, self.test_DataRange,
                      self.test_Memory, self.test_LargeCube):
             self.setUp()
@@ -1060,6 +1061,36 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         saved = os.path.join(directory, "sauv\u00e9.fits")
         self.assertTrue(slicer.util.saveNode(node, saved))
         self.assertVoxels(self.load(saved), data)
+        self.delayDisplay("Test passed")
+
+    def test_NamesWithBrackets(self):
+        """Names that have a meaning for CFITSIO (a template in parentheses, an
+        extension or a part in square brackets), e.g. "cube (1).fits" of a web
+        browser: loaded, saved over themselves and under another name, plain
+        and compressed; no other file is left."""
+        data = cubeData()
+        directory = os.path.join(self.directory, "run (2) [old]")
+        os.makedirs(directory)
+        names = ("cube (1).fits", "cube[1].fits", "cube[2:3,*,*] (3).fits", "a+1.fits",
+                 "cube (1).fits.gz", "cube[2].fits.gz")
+        for name in names:
+            writeFITS(os.path.join(directory, name), data, -32, celestialWCS() + radioVelocityWCS())
+        self.assertEqual(sorted(os.listdir(directory)), sorted(names))
+        for count, name in enumerate(names):
+            path = os.path.join(directory, name)
+            # (loadVolume tries the other readers when one fails)
+            node = slicer.util.loadNodeFromFile(path, "AstroVolumeFile")
+            self.assertIsNotNone(node, name)
+            self.assertVoxels(node, data)
+            changed = data + count
+            voxelArray(node)[:] = changed
+            node.GetImageData().Modified()
+            self.assertTrue(slicer.util.saveNode(node, path), name)
+            self.assertEqual(sorted(os.listdir(directory)), sorted(names), name)
+            self.assertVoxels(slicer.util.loadNodeFromFile(path, "AstroVolumeFile"), changed)
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(2) == b"\x1f\x8b", name.endswith(".gz"), name)
+            slicer.mrmlScene.Clear()
         self.delayDisplay("Test passed")
 
     def test_FailedSave(self):

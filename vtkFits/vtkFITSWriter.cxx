@@ -49,14 +49,16 @@
 
 // STD includes
 #include <sstream>
+#include <vector>
 
 namespace
 {
 //----------------------------------------------------------------------------
 /// The file written, renamed to the one asked when it is complete: a save
 /// that fails, is cancelled or is interrupted leaves an existing file as it
-/// was. In the same directory (a rename does not copy), with the same
-/// extensions (CFITSIO compresses the files named .gz).
+/// was. In the same directory (a rename does not copy). A file named .gz is
+/// written uncompressed first (GetDataName), then compressed: CFITSIO would
+/// keep all of it in memory.
 class FITSOutputFile
 {
 public:
@@ -84,21 +86,27 @@ public:
         }
       }
     std::ostringstream unique;
-    unique << name << ".saving-" << std::chrono::steady_clock::now().time_since_epoch().count() << "-" << counter++
-           << extension;
-    this->Temporary = this->Target.parent_path() / unique.str();
+    unique << name << ".saving-" << std::chrono::steady_clock::now().time_since_epoch().count() << "-" << counter++;
+    this->Temporary = this->Target.parent_path() / (unique.str() + extension);
+    this->Compressed = extension.size() >= 3 && extension.compare(extension.size() - 3, 3, ".gz") == 0;
+    this->Data = this->Compressed ? this->Target.parent_path() / (unique.str() + ".data.fits") : this->Temporary;
   }
 
   ~FITSOutputFile()
   {
     std::error_code error;
     std::filesystem::remove(this->Temporary, error);
+    std::filesystem::remove(this->Data, error);
   }
 
   FITSOutputFile(const FITSOutputFile&) = delete;
   FITSOutputFile& operator=(const FITSOutputFile&) = delete;
 
+  /// The FITS file to write, and the one that takes the place of the target:
+  /// the same, or the first one compressed
+  std::string GetDataName() const { return this->Data.string(); }
   std::string GetTemporaryName() const { return this->Temporary.string(); }
+  bool IsCompressed() const { return this->Compressed; }
 
   /// The complete file takes the place of the previous one (at once: rename)
   bool Commit(std::string& message)
@@ -117,6 +125,8 @@ public:
 private:
   std::filesystem::path Target;
   std::filesystem::path Temporary;
+  std::filesystem::path Data;
+  bool Compressed{ false };
 };
 }
 
@@ -128,7 +138,6 @@ vtkStandardNewMacro(vtkFITSWriter);
 vtkFITSWriter::vtkFITSWriter()
 {
   this->FileName = nullptr;
-  this->UseCompression = 0;
   this->FileType = VTK_BINARY;
   this->WriteErrorOff();
   this->Attributes = new AttributeMapType;
@@ -272,31 +281,39 @@ int vtkFITSWriter::FillInputPortInformation(
 
 }
 
-// Utility function for compressing files
 //----------------------------------------------------------------------------
-bool vtkFITSWriter::compress_one_file(const char *infilename, const char *outfilename)
+bool vtkFITSWriter::CompressFile(const std::string& fileName, const std::string& compressedName, double progressStart)
 {
-  FILE *infile = fopen(infilename, "rb");
-  gzFile outfile = gzopen(outfilename, "wb");
-  if (!infile || !outfile)
+  FILE* input = fopen(fileName.c_str(), "rb");
+  // (level 1, as CFITSIO: noise compresses little, whatever the time spent)
+  gzFile output = input ? gzopen(compressedName.c_str(), "wb1") : nullptr;
+  bool success = output != nullptr;
+  if (success)
     {
-    return false;
+    std::error_code error;
+    const double size = std::max(1., static_cast<double>(std::filesystem::file_size(fileName, error)));
+    double done = 0.;
+    std::vector<char> buffer(1 << 20);
+    size_t read = 0;
+    while (success && !this->WriteCancelled && (read = fread(buffer.data(), 1, buffer.size(), input)) > 0)
+      {
+      success = gzwrite(output, buffer.data(), static_cast<unsigned int>(read)) == static_cast<int>(read);
+      done += read;
+      this->WriteProgress = progressStart + (1. - progressStart) * std::min(1., done / size);
+      }
+    success = success && !ferror(input);
     }
-
-  char inbuffer[128];
-  int num_read = 0;
-  unsigned long total_read = 0;
-  while ((num_read = fread(inbuffer, 1, sizeof(inbuffer), infile)) > 0)
+  // (the last bytes are written when the file is closed)
+  if (output && gzclose(output) != Z_OK)
     {
-    total_read += num_read;
-    gzwrite(outfile, inbuffer, num_read);
+    success = false;
     }
-  fclose(infile);
-  gzclose(outfile);
-
-  return true;
+  if (input)
+    {
+    fclose(input);
+    }
+  return success;
 }
-
 
 //----------------------------------------------------------------------------
 // Writes all the data from the input.
@@ -341,8 +358,16 @@ void vtkFITSWriter::WriteData()
 
   //allocate FITS struct
   FITSOutputFile output(this->GetFileName());
-  const std::string outputName = output.GetTemporaryName();
-  fits_create_file(&fptr, outputName.c_str(), &WriteStatus);
+  // (a file of the disk, its name as it is: in the names of fits_create_file,
+  // (, [ and others have a meaning, e.g. in "cube (1).fits" of a web browser)
+  if (fits_create_diskfile(&fptr, output.GetDataName().c_str(), &WriteStatus))
+    {
+    vtkErrorMacro("Write: Error creating " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+    this->WriteErrorOn();
+    return;
+    }
+  // the part of the progress that writes the data (the compression is slower)
+  const double dataProgress = output.IsCompressed() ? 0.2 : 1.;
 
   switch (vtkType){
     case  VTK_DOUBLE:
@@ -556,7 +581,7 @@ void vtkFITSWriter::WriteData()
           this->WriteErrorOn();
           break;
           }
-        this->WriteProgress = static_cast<double>(first + size) / dim;
+        this->WriteProgress = dataProgress * static_cast<double>(first + size) / dim;
         }
       break;
       }
@@ -573,6 +598,12 @@ void vtkFITSWriter::WriteData()
       {
       vtkErrorMacro("Write: Error closing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
       }
+    this->WriteErrorOn();
+    }
+  if (!this->WriteError && output.IsCompressed() &&
+      !this->CompressFile(output.GetDataName(), output.GetTemporaryName(), dataProgress))
+    {
+    vtkErrorMacro("Write: Error compressing " << this->GetFileName());
     this->WriteErrorOn();
     }
   if (this->WriteCancelled)
@@ -596,29 +627,9 @@ void vtkFITSWriter::WriteData()
     this->WriteErrorOn();
     return;
     }
-
-  if (!this->GetUseCompression())
-    {
-    return;
-    }
-
-  // Compress file
-  std::string FileName = this->GetFileName();
-  std::string compressedName = FileName + ".gz";
-
-  if(!vtkFITSWriter::compress_one_file(FileName.c_str(), compressedName.c_str()))
-    {
-    vtkErrorMacro(<<"vtkFITSWriter::WriteData Error: Compression failed.");
-    }
-
-  if (remove(this->GetFileName()) != 0)
-    {
-    vtkErrorMacro("vtkFITSWriter::WriteData Error: Error deleting the decompressed file: "<< this->GetFileName() << ":");
-    }
-
-  return;
 }
 
+//----------------------------------------------------------------------------
 void vtkFITSWriter::PrintSelf(ostream& os, vtkIndent indent)
 {
   this->Superclass::PrintSelf(os,indent);

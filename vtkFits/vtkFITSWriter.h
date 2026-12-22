@@ -62,10 +62,6 @@ public:
   vtkSetStringMacro(FileName);
   vtkGetStringMacro(FileName);
 
-  vtkSetMacro(UseCompression,int);
-  vtkGetMacro(UseCompression,int);
-  vtkBooleanMacro(UseCompression,int);
-
   vtkSetClampMacro(FileType,int,VTK_ASCII,VTK_BINARY);
   vtkGetMacro(FileType,int);
   void SetFileTypeToASCII() {this->SetFileType(VTK_ASCII);};
@@ -108,7 +104,6 @@ protected:
 
   char *FileName;
 
-  int UseCompression;
   int FileType;
 
   AttributeMapType *Attributes;
@@ -119,7 +114,9 @@ protected:
   std::atomic<bool> WriteCancelled{false};
   vtkMTimeType VoxelsTime{0};
 
-  static bool compress_one_file(const char *infilename, const char *outfilename);
+  /// Compresses a file with gzip, the progress from progressStart to 1. False
+  /// if it fails (true when it is stopped by CancelWrite).
+  bool CompressFile(const std::string& fileName, const std::string& compressedName, double progressStart);
 
 private:
   vtkFITSWriter(const vtkFITSWriter&);  /// Not implemented.

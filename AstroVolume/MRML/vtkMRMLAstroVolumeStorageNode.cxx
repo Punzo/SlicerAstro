@@ -580,7 +580,6 @@ int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode *refNode)
   // named .fits.gz. The compression of the writer (gzip of the written file,
   // then removal of the file) would leave the storage node pointing to a
   // file that no longer exists.
-  writer->SetUseCompression(0);
 
   // pass down all MRML attributes
   std::vector<std::string> attributeNames = volNode->GetAttributeNames();

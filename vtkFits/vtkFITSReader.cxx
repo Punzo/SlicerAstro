@@ -484,17 +484,7 @@ public:
         {
         return *status;
         }
-      // first HDU with data
-      int hduType = IMAGE_HDU;
-      int naxis = 0;
-      fits_get_hdu_type(*this->File, &hduType, status);
-      fits_get_img_dim(*this->File, &naxis, status);
-      while (*status == 0 && hduType == IMAGE_HDU && naxis == 0)
-        {
-        fits_movrel_hdu(*this->File, 1, &hduType, status);
-        fits_get_img_dim(*this->File, &naxis, status);
-        }
-      return *status;
+      return this->GoToFirstHDUWithData(status);
       }
     this->TemporaryFileName = TemporaryFITSFileName(fileName);
     if (!DecompressFile(fileName, this->TemporaryFileName))
@@ -508,19 +498,66 @@ public:
   /// Opens a (not compressed as a whole) file at an HDU (0: the first with data)
   int OpenAt(const char* fileName, int hdu, int* status)
   {
+    // (a file of the disk, its name as it is: in the names of fits_open_file and
+    // fits_open_data, [, ( and others have a meaning, e.g. in "cube[2].fits")
+    if (fits_open_diskfile(this->File, fileName, READONLY, status))
+      {
+      return *status;
+      }
     if (hdu <= 0)
       {
-      return fits_open_data(this->File, fileName, READONLY, status);
+      return this->GoToFirstHDUWithData(status);
       }
     int hduType = IMAGE_HDU;
-    if (fits_open_file(this->File, fileName, READONLY, status) ||
-        fits_movabs_hdu(*this->File, hdu, &hduType, status))
+    if (fits_movabs_hdu(*this->File, hdu, &hduType, status))
       {
       return *status;
       }
     if (hduType != IMAGE_HDU)
       {
       *status = NOT_IMAGE;
+      }
+    return *status;
+  }
+
+  /// Moves to the HDU where fits_open_data opens a file: the first one that is
+  /// not an empty image nor a table of time intervals (the first one of all
+  /// if there is none).
+  int GoToFirstHDUWithData(int* status)
+  {
+    int hduType = IMAGE_HDU;
+    fits_get_hdu_type(*this->File, &hduType, status);
+    while (*status == 0)
+      {
+      if (hduType == IMAGE_HDU)
+        {
+        int naxis = 0;
+        LONGLONG sizes[9] = { 0 };
+        fits_get_img_dim(*this->File, &naxis, status);
+        fits_get_img_sizell(*this->File, 9, sizes, status);
+        if (*status == 0 && naxis > 0 && std::find(sizes, sizes + std::min(naxis, 9), 0) == sizes + std::min(naxis, 9))
+          {
+          break;
+          }
+        }
+      else
+        {
+        char name[FLEN_VALUE] = { 0 };
+        int nameStatus = 0;
+        fits_read_key(*this->File, TSTRING, "EXTNAME", name, nullptr, &nameStatus);
+        fits_uppercase(name);
+        if (!strstr(name, "GTI") && strncmp(name, "OBSTABLE", 8) != 0)
+          {
+          break;
+          }
+        }
+      if (*status == 0 && fits_movrel_hdu(*this->File, 1, &hduType, status) == END_OF_FILE)
+        {
+        *status = 0;
+        fits_clear_errmsg();
+        fits_movabs_hdu(*this->File, 1, &hduType, status);
+        break;
+        }
       }
     return *status;
   }
@@ -4225,7 +4262,7 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
 
   fitsfile* file = nullptr;
   int status = 0;
-  if (fits_open_file(&file, fileName, READONLY, &status))
+  if (fits_open_diskfile(&file, fileName, READONLY, &status))
     {
     fits_clear_errmsg();
     return -1;

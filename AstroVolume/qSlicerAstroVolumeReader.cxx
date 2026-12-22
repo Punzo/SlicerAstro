@@ -22,6 +22,7 @@
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QSettings>
@@ -214,10 +215,12 @@ QString qSlicerAstroVolumeReader::pictureToFITS(const QString& picture, QString*
 
   int status = 0;
   fitsfile* file = nullptr;
-  // ("!": an earlier FITS file of the picture is replaced)
-  const QByteArray name = QString("!" + fits).toLocal8Bit();
+  // an earlier FITS file of the picture is replaced
+  QFile::remove(fits);
+  const QByteArray name = fits.toLocal8Bit();
   long axes[2] = {width, height};
-  fits_create_file(&file, name.constData(), &status);
+  // (a file of the disk, its name as it is: ( and [ have a meaning for fits_create_file)
+  fits_create_diskfile(&file, name.constData(), &status);
   fits_create_img(file, FLOAT_IMG, 2, axes, &status);
   const QByteArray object = info.completeBaseName().left(68).toUtf8();
   fits_write_key_str(file, "OBJECT", object.constData(), "name of the picture", &status);

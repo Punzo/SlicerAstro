@@ -768,7 +768,6 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
   vtkNew<vtkFITSWriter> writer;
   writer->SetFileName(fullName.c_str());
   writer->SetInputDataObject(mask);
-  writer->SetUseCompression(0);
   for (const std::pair<const std::string, std::string>& keyValue : header)
     {
     writer->SetAttribute(keyValue.first, keyValue.second);
