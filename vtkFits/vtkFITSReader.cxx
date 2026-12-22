@@ -3625,6 +3625,7 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
     {
     vtkErrorMacro(<< "vtkFITSReader::ExecuteDataWithInformation: "
                      "data not allocated.");
+    this->SetErrorCode(vtkErrorCode::UnknownError);
     return;
     }
 
@@ -3662,62 +3663,42 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   // 0 (background) for masks
   // (each of the type of the data: cfitsio reads the null value with the
   // type of the voxels)
-  float nullptrval = NAN;
+  float nullFloat = NAN;
   double nullDouble = NAN;
   short nullShort = 0;
   int nullInt = 0;
-  int anynullptr = 0;
+  int anyNull = 0;
   // load the data
+  bool success = false;
   switch (this->DataType)
     {
     case VTK_DOUBLE:
-      if(this->ReadFITSVoxels(TDOUBLE, &nullDouble, ptr, numberOfElements, &anynullptr))
-        {
-        vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                      << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
-        vtkErrorMacro(<< "vtkFITSReader::ExecuteDataWithInformation: data is nullptr.");
-        return;
-        }
+      success = !this->ReadFITSVoxels(TDOUBLE, &nullDouble, ptr, numberOfElements, &anyNull);
       break;
     case VTK_FLOAT:
-      if(this->ReadFITSVoxels(TFLOAT, &nullptrval, ptr, numberOfElements, &anynullptr))
-        {
-        vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                      << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
-        vtkErrorMacro(<< "vtkFITSReader::ExecuteDataWithInformation: data is nullptr.");
-        return;
-        }
+      success = !this->ReadFITSVoxels(TFLOAT, &nullFloat, ptr, numberOfElements, &anyNull);
       break;
-  case VTK_SHORT:
-    if(this->ReadFITSVoxels(TSHORT, &nullShort, ptr, numberOfElements, &anynullptr))
-      {
-      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
-      vtkErrorMacro(<< "vtkFITSReader::ExecuteDataWithInformation: data is nullptr.");
-      return;
-      }
-    break;
-  case VTK_INT:
-    if(this->ReadFITSVoxels(TINT, &nullInt, ptr, numberOfElements, &anynullptr))
-      {
-      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
-      return;
-      }
-    break;
-  case VTK_UNSIGNED_CHAR:
-    if (!this->ReadMaskVoxels(data))
-      {
-      this->SetErrorCode(vtkErrorCode::PrematureEndOfFileError);
-      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
-      return;
-      }
-    vtkDataObject::SetPointDataActiveScalarInfo(outInfo, data->GetScalarType(), 1);
-    break;
+    case VTK_SHORT:
+      success = !this->ReadFITSVoxels(TSHORT, &nullShort, ptr, numberOfElements, &anyNull);
+      break;
+    case VTK_INT:
+      success = !this->ReadFITSVoxels(TINT, &nullInt, ptr, numberOfElements, &anyNull);
+      break;
+    case VTK_UNSIGNED_CHAR:
+      success = this->ReadMaskVoxels(data);
+      vtkDataObject::SetPointDataActiveScalarInfo(outInfo, data->GetScalarType(), 1);
+      break;
     default:
       vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: Could not load data");
-      return;
+      break;
+    }
+  if (!success)
+    {
+    // the voxels are not (all) read: the users of the reader check the error
+    this->SetErrorCode(vtkErrorCode::PrematureEndOfFileError);
+    vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
+                  << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+    return;
     }
 
   // The data has been read: report what was found in the header

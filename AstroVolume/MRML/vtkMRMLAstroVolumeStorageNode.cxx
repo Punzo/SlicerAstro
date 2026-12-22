@@ -27,6 +27,7 @@
 #include <vtkMRMLAstroVolumeDisplayNode.h>
 #include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
+#include <vtkMRMLMessageCollection.h>
 #include <vtkMRMLScene.h>
 #include <vtkMRMLVolumeNode.h>
 
@@ -37,6 +38,7 @@
 
 // VTK includes
 #include <vtkDataSetAttributes.h>
+#include <vtkErrorCode.h>
 #include <vtkImageData.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
@@ -340,6 +342,15 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
     }
 
   reader->Update();
+
+  if (reader->GetErrorCode() != vtkErrorCode::NoError)
+    {
+    // e.g. a truncated file: its voxels are undefined
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroVolumeStorageNode::ReadDataInternal",
+                                     "the voxels of " << fullName << " could not be read: the file is not complete "
+                                     "or it is damaged, or there is not enough memory.");
+    return 0;
+    }
 
   if (reader->GetWCSStruct() == nullptr)
     {

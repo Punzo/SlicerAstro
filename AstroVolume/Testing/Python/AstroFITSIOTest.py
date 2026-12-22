@@ -196,7 +196,8 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
                      self.test_WavelengthsWithoutLine, self.test_DisplayOptions,
-                     self.test_Compression, self.test_RoundTrip, self.test_RoundTripHeaders, self.test_DataRange,
+                     self.test_Compression, self.test_DamagedFile, self.test_PathNotASCII, self.test_FailedSave,
+                     self.test_RoundTrip, self.test_RoundTripHeaders, self.test_DataRange,
                      self.test_Memory, self.test_LargeCube):
             self.setUp()
             test()
@@ -1022,6 +1023,78 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertEqual((sorted(os.listdir(self.directory)), sorted(os.listdir(readOnlyDirectory))), filesBefore)
         self.assertEqual(readerFiles(), temporaryFiles)
         os.chmod(readOnlyDirectory, stat.S_IRWXU)
+        self.delayDisplay("Test passed")
+
+    def test_DamagedFile(self):
+        """A truncated cube or mask is not loaded: its voxels are undefined."""
+        data = cubeData((40, 50, 60))
+        wcs = celestialWCS() + radioVelocityWCS()
+        for bitpix, dtype in ((-32, np.float32), (-64, np.float64), (16, np.int16), (32, np.int32)):
+            path = os.path.join(self.directory, f"complete{bitpix}.fits")
+            writeFITS(path, data.astype(dtype), bitpix, wcs)
+            self.assertIsNotNone(self.load(path))
+            with open(path, "rb") as f:
+                content = f.read()
+            for extension in ("fits", "fits.gz"):
+                truncated = os.path.join(self.directory, f"truncated{bitpix}.{extension}")
+                with (gzip.open if extension.endswith("gz") else open)(truncated, "wb") as f:
+                    f.write(content[:len(content) // 2])
+                numberOfVolumes = slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLVolumeNode")
+                self.assertIsNone(self.load(truncated), truncated)
+                self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLVolumeNode"), numberOfVolumes)
+        with self.assertRaises(RuntimeError):
+            slicer.util.loadSegmentation(os.path.join(self.directory, "truncated32.fits"))
+        self.delayDisplay("Test passed")
+
+    def test_PathNotASCII(self):
+        """A path with accents and other scripts."""
+        data = cubeData()
+        directory = os.path.join(self.directory, "donn\u00e9es")
+        os.makedirs(directory)
+        path = os.path.join(directory, "cub\u00e9 \u6e2c.fits")
+        writeFITS(path, data, -32, celestialWCS() + radioVelocityWCS())
+        # (loadVolume tries the other readers when one fails)
+        node = slicer.util.loadNodeFromFile(path, "AstroVolumeFile")
+        self.assertIsNotNone(node)
+        self.assertVoxels(node, data)
+        saved = os.path.join(directory, "sauv\u00e9.fits")
+        self.assertTrue(slicer.util.saveNode(node, saved))
+        self.assertVoxels(self.load(saved), data)
+        self.delayDisplay("Test passed")
+
+    def test_FailedSave(self):
+        """A save that fails (here: the size of the files limited, as a full
+        disk) leaves the existing file as it was, and no other file."""
+        try:
+            import resource
+            import signal
+        except ImportError:
+            return  # Windows: no such limit
+        data = cubeData((40, 200, 200))
+        path = os.path.join(self.directory, "existing.fits")
+        writeFITS(path, data, -32, celestialWCS() + radioVelocityWCS())
+        with open(path, "rb") as f:
+            content = f.read()
+        node = self.load(path)
+        storageNode = node.GetStorageNode()
+        files = sorted(os.listdir(self.directory))
+        handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, limits[1]))
+        try:
+            self.assertEqual(storageNode.WriteData(node), 0)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+            signal.signal(signal.SIGXFSZ, handler)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), content)
+        self.assertEqual(sorted(os.listdir(self.directory)), files)
+        # and with room on the disk
+        node.GetImageData().GetPointData().GetScalars().Fill(7.)
+        node.GetImageData().Modified()
+        self.assertEqual(storageNode.WriteData(node), 1)
+        self.assertEqual(sorted(os.listdir(self.directory)), files)
+        self.assertVoxels(self.load(path), np.full_like(data, 7.))
         self.delayDisplay("Test passed")
 
     def peakMemoryOfLoad(self, path):
