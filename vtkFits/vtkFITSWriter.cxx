@@ -363,6 +363,7 @@ void vtkFITSWriter::WriteData()
   lock.Acquire();
   // (a file of the disk, its name as it is: in the names of fits_create_file,
   // (, [ and others have a meaning, e.g. in "cube (1).fits" of a web browser)
+  fitsfile* fptr = nullptr;
   if (fits_create_diskfile(&fptr, output.GetDataName().c_str(), &WriteStatus))
     {
     vtkErrorMacro("Write: Error creating " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));

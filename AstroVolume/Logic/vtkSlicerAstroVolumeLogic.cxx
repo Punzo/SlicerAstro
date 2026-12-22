@@ -5322,14 +5322,14 @@ bool vtkSlicerAstroVolumeLogic::HasFITSMaskHeader(vtkMRMLSegmentationNode* segme
 }
 
 //----------------------------------------------------------------------------
-bool vtkSlicerAstroVolumeLogic::SaveFITSMask(vtkMRMLSegmentationNode* segmentationNode,
-                                             vtkMRMLAstroVolumeNode* referenceVolume, const char* fileName)
+bool vtkSlicerAstroVolumeLogic::PrepareFITSMaskStorage(vtkMRMLSegmentationNode* segmentationNode,
+                                                       vtkMRMLAstroVolumeNode* referenceVolume)
 {
   this->LastMaskSaveError.clear();
   vtkMRMLScene* scene = this->GetMRMLScene();
-  if (!segmentationNode || !scene || segmentationNode->GetScene() != scene || !fileName || !*fileName)
+  if (!segmentationNode || !scene || segmentationNode->GetScene() != scene)
     {
-    this->LastMaskSaveError = "No mask or no file name.";
+    this->LastMaskSaveError = "No mask.";
     return false;
     }
   if (vtkSlicerAstroVolumeLogic::IsContoursSegmentation(segmentationNode))
@@ -5369,14 +5369,39 @@ bool vtkSlicerAstroVolumeLogic::SaveFITSMask(vtkMRMLSegmentationNode* segmentati
     this->LastMaskSaveError = "The FITS mask storage could not be created.";
     return false;
     }
-  std::string path = fileName;
+  storageNode->GetUserMessages()->ClearMessages();
+  return true;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkSlicerAstroVolumeLogic::GetFITSMaskFileName(const char* fileName)
+{
+  std::string path = fileName ? fileName : "";
   const std::string lower = vtksys::SystemTools::LowerCase(path);
-  if (!vtksys::SystemTools::StringEndsWith(lower, ".fits") && !vtksys::SystemTools::StringEndsWith(lower, ".fits.gz"))
+  if (!path.empty() && !vtksys::SystemTools::StringEndsWith(lower, ".fits") &&
+      !vtksys::SystemTools::StringEndsWith(lower, ".fits.gz"))
     {
     path += ".fits";
     }
+  return path;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::SaveFITSMask(vtkMRMLSegmentationNode* segmentationNode,
+                                             vtkMRMLAstroVolumeNode* referenceVolume, const char* fileName)
+{
+  const std::string path = vtkSlicerAstroVolumeLogic::GetFITSMaskFileName(fileName);
+  if (path.empty())
+    {
+    this->LastMaskSaveError = "No file name.";
+    return false;
+    }
+  if (!this->PrepareFITSMaskStorage(segmentationNode, referenceVolume))
+    {
+    return false;
+    }
+  vtkMRMLStorageNode* storageNode = segmentationNode->GetStorageNode();
   storageNode->SetFileName(path.c_str());
-  storageNode->GetUserMessages()->ClearMessages();
   if (!storageNode->WriteData(segmentationNode))
     {
     this->LastMaskSaveError = "The mask could not be saved as FITS mask: " +

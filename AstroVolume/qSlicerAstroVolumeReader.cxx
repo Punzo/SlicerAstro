@@ -25,15 +25,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QSettings>
 
 // SlicerQt includes
 #include "qSlicerAstroVolumeIOOptionsWidget.h"
 #include "qSlicerAstroVolumeReader.h"
 #include "qSlicerAstroSubCubePage.h"
-#include "qSlicerAstroTheme.h"
 #include <qSlicerApplication.h>
-#include <QMainWindow>
 #include <vtkAstroFitsio.h>
 #include <vtkFITSReader.h>
 #include <vtkNew.h>
@@ -256,17 +253,6 @@ qSlicerIOOptions* qSlicerAstroVolumeReader::options()const
   return options;
 }
 
-namespace
-{
-/// Data larger than this fraction of the memory: a part may be loaded
-/// (SlicerAstro settings, default 25%)
-double LargeDataFraction()
-{
-  const double fraction = QSettings().value("SlicerAstro/LargeDataFraction", 0.25).toDouble();
-  return fraction > 0. ? fraction : 0.25;
-}
-}
-
 //-----------------------------------------------------------------------------
 bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
 {
@@ -331,11 +317,19 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
   // the extension (HDU) and the part of the file to read: properties "hdu"
   // (cfitsio HDU number; default the first image HDU with data) and
   // "subExtent" (6 voxel indices i0, i1, j0, j1, k0, k1 of the data of the
-  // file): given to the storage node created for this load
-  int hdu = properties.value("hdu", 0).toInt();
+  // file): given to the storage node created for this load.
+  // Data that would take a large part of the memory: the user chooses the
+  // whole data or a part (only that part is read), and the extension
+  QVariantMap part = properties;
+  part["fileName"] = fileName;
+  if (!qSlicerAstroSubCubePage::askLargeData(part))
+    {
+    return false;
+    }
+  int hdu = part.value("hdu", 0).toInt();
   int subExtent[6] = {0, -1, 0, -1, 0, -1};
   bool useSubExtent = false;
-  const QVariantList extent = properties.value("subExtent").toList();
+  const QVariantList extent = part.value("subExtent").toList();
   if (extent.size() == 6)
     {
     for (int index = 0; index < 6; index++)
@@ -344,33 +338,13 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
       }
     useSubExtent = true;
     }
-  // data that would take a large part of the memory: the user chooses the
-  // whole data or a part (only that part is read), and the extension;
-  // property "askLargeData" false: not asked (e.g. already chosen)
-  qSlicerApplication* app = qSlicerApplication::application();
-  if (!useSubExtent && properties.value("askLargeData", true).toBool() && app && app->mainWindow() &&
-      !app->testAttribute(qSlicerCoreApplication::AA_EnableTesting))
-    {
-    const double bytes = qSlicerAstroSubCubePage::dataBytes(fileName, hdu);
-    const double memory = qSlicerAstroSubCubePage::physicalMemory();
-    if (bytes > 0. && memory > 0. && bytes > LargeDataFraction() * memory)
-      {
-      const QList<QWidget*> hiddenProgress = qSlicerAstroTheme::suspendProgressDialogs();
-      const int choice = qSlicerAstroSubCubePage::ask(fileName, &hdu, app->mainWindow(), subExtent);
-      qSlicerAstroTheme::resumeProgressDialogs(hiddenProgress);
-      if (choice == qSlicerAstroSubCubePage::Cancelled)
-        {
-        return false;
-        }
-      useSubExtent = choice == qSlicerAstroSubCubePage::SubCube;
-      }
-    }
   if (hdu > 0 && !properties.contains("name"))
     {
     // the name of the extension in the name of the data (e.g. cube_STAT)
     vtkNew<vtkIntArray> numbers;
     vtkNew<vtkStringArray> names;
-    vtkFITSReader::GetImageHDUs(fileName.toUtf8().constData(), numbers, names, nullptr);
+    // (up to this one: finding the next ones may take long in a .gz file)
+    vtkFITSReader::FindImageHDUs(fileName.toUtf8().constData(), numbers, names, nullptr, hdu, nullptr);
     for (vtkIdType index = 0; index < numbers->GetNumberOfValues(); index++)
       {
       if (numbers->GetValue(index) == hdu && index > 0)
@@ -437,13 +411,11 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
       d->Logic->GetApplicationLogic();
     vtkMRMLSelectionNode* selectionNode =
       appLogic ? appLogic->GetSelectionNode() : 0;
-    if (selectionNode)
+    // (property "show" as for the volumes of 3D Slicer, default true)
+    if (selectionNode && properties.value("show", true).toBool())
       {
       selectionNode->SetActiveVolumeID(node->GetID());
-      if (appLogic)
-        {
-        appLogic->PropagateVolumeSelection(); // includes FitSliceToAll by default
-        }
+      appLogic->PropagateVolumeSelection(); // includes FitSliceToAll by default
       }
     this->setLoadedNodes(QStringList(QString(node->GetID())));
     }

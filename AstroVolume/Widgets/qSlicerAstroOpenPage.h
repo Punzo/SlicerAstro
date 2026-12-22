@@ -59,7 +59,9 @@ public:
   /// The extension and the part of the chosen FITS data file
   Q_INVOKABLE qSlicerAstroSubCubeWidget* partWidget() const;
   /// Open files (see loadFiles); the IDs of the nodes loaded, the page
-  /// closes when all were loaded (otherwise it says what failed)
+  /// closes when all were loaded (otherwise it says what failed). When the
+  /// files are loaded in the background (qSlicerAstroFileLoader::isEnabled)
+  /// the page closes at once and no ID is returned.
   Q_INVOKABLE QStringList openFiles(const QStringList& paths);
   /// The message of the last opening (what failed)
   Q_INVOKABLE QString lastMessage() const;
@@ -78,6 +80,12 @@ public:
   /// packages in packages), for the user to choose (qSlicerAstroPackagePage)
   static QStringList loadFiles(const QStringList& paths, QStringList* messages = nullptr,
                                QStringList* packages = nullptr, QStringList* packageFiles = nullptr);
+  /// Load files as loadFiles, in the background (qSlicerAstroFileLoader):
+  /// returns when they are given to the loader (the number of files), which
+  /// has the progress and the errors of each. The first data become active
+  /// when they are loaded.
+  static int loadFilesInBackground(const QStringList& paths, QStringList* messages = nullptr,
+                                   QStringList* packages = nullptr, QStringList* packageFiles = nullptr);
   /// The files of unpacked tar packages (see loadFiles): the user chooses
   /// those to load on a page (qSlicerAstroPackagePage, in the main window),
   /// which shows the messages too; true: the page is shown
@@ -88,6 +96,7 @@ public:
   static qSlicerAstroOpenPage* showOpen(QWidget* parent = nullptr);
 
 signals:
+  /// Files were opened (loaded in the background: no ID yet)
   void filesOpened(const QStringList& nodeIDs);
 
 protected:

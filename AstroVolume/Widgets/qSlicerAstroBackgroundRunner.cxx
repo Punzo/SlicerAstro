@@ -131,6 +131,12 @@ bool qSlicerAstroBackgroundRunner::isRunning()
 }
 
 //---------------------------------------------------------------------------
+bool qSlicerAstroBackgroundRunner::isBlocking()
+{
+  return RunDepth > 0;
+}
+
+//---------------------------------------------------------------------------
 int qSlicerAstroBackgroundRunner::runningJobs()
 {
   int count = 0;

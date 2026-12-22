@@ -25,6 +25,8 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
+#include <string>
 #include <vector>
 
 // VTK includes
@@ -35,12 +37,9 @@ class vtkIntArray;
 class vtkMatrix4x4;
 class vtkStringArray;
 
-// FITS includes
-#include "vtkAstroFitsio.h"
-
-// WCS includes
+// WCS includes (not CFITSIO: on Windows it brings windows.h, whose macros
+// rename the methods of the headers included later, e.g. GetTempFileName)
 #include "wcslib.h"
-#include "getwcstab.h"
 
 #include "vtkFitsWin32Header.h"
 
@@ -167,6 +166,18 @@ public:
   /// number, -1 if the file can not be read.
   static int GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkStringArray* names,
                           vtkStringArray* descriptions);
+#ifndef __VTK_WRAP__
+  ///
+  /// The same up to an HDU (lastHDU: its number; 0: the one opened by default;
+  /// -1: all). To find the HDUs of a file compressed as a whole (.gz, .bz2),
+  /// the data before them are decompressed: progress is called meanwhile with
+  /// the fraction done, false stops it (then -1 is returned). The headers found
+  /// are kept until the file changes, those of a file that was read too.
+  /// complete: the HDUs of the whole file are known.
+  static int FindImageHDUs(const char* fileName, vtkIntArray* numbers, vtkStringArray* names,
+                           vtkStringArray* descriptions, int lastHDU,
+                           const std::function<bool(double)>& progress, bool* complete = nullptr);
+#endif
 
   ///
   /// Scalar type of the voxels of masks (DATAMODEL = MASK): VTK_SHORT
@@ -257,6 +268,11 @@ public:
   void CancelRead() { this->ReadCancelled = true; }
   bool IsReadCancelled() const { return this->ReadCancelled; }
 
+  /// A reading cancelled is not a failure of the pipeline, which would log an
+  /// error.
+  vtkTypeBool ProcessRequest(vtkInformation* request, vtkInformationVector** inputVector,
+                             vtkInformationVector* outputVector) override;
+
 protected:
   vtkFITSReader();
   ~vtkFITSReader();
@@ -270,7 +286,9 @@ protected:
   int NumberOfComponents;
   bool UseNativeOrigin;
 
-  fitsfile *fptr;
+  /// The file being read (CFITSIO)
+  struct OpenFile;
+  std::unique_ptr<OpenFile> File;
   int ReadStatus;
 
   struct wcsprm *WCS;

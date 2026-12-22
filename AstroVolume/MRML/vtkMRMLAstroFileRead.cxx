@@ -40,8 +40,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <new>
 #include <set>
+#include <system_error>
 
 //----------------------------------------------------------------------------
 vtkStandardNewMacro(vtkMRMLAstroFileRead);
@@ -252,6 +254,10 @@ bool vtkMRMLAstroFileRead::ReadFile()
     return false;
     }
   this->Reader->UpdateInformation();
+  if (this->IsCancelled())
+    {
+    return false;
+    }
   if (mask)
     {
     const char* dataModel = this->Reader->GetHeaderValue("SlicerAstro.DATAMODEL");
@@ -327,6 +333,10 @@ bool vtkMRMLAstroFileRead::ProcessDataCube()
     this->ErrorMessage = "the range of the voxels of " + this->FileName + " could not be calculated";
     return false;
     }
+  if (this->IsCancelled())
+    {
+    return false;
+    }
   const char* threshold = this->Reader->GetHeaderValue("SlicerAstro.DisplayThreshold");
   if (threshold && !strcmp(threshold, "0."))
     {
@@ -368,7 +378,10 @@ bool vtkMRMLAstroFileRead::ProcessMask()
 //----------------------------------------------------------------------------
 bool vtkMRMLAstroFileRead::HasSameData(vtkMRMLAstroFileRead* other) const
 {
-  return this->FileName == other->FileName && this->Content == other->Content &&
+  // (the same file, also with its path written in another way)
+  std::error_code error;
+  return (this->FileName == other->FileName || std::filesystem::equivalent(this->FileName, other->FileName, error)) &&
+         this->Content == other->Content &&
          this->HDUNumber == other->HDUNumber && this->CenterImage == other->CenterImage &&
          this->UseSubExtent == other->UseSubExtent &&
          (!this->UseSubExtent || std::equal(this->SubExtent, this->SubExtent + 6, other->SubExtent));

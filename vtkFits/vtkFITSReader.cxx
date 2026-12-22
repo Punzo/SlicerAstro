@@ -26,6 +26,7 @@
 #include <vtkAstroFITSLock.h>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <stdio.h>
@@ -38,7 +39,12 @@
 
 // Qt includes
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <regex>
+#include <system_error>
 #include <vector>
 
 // VTK includes
@@ -142,6 +148,10 @@ bool IsCompressedFileName(const char* fileName)
   return !CompressionSuffix(fileName).empty();
 }
 
+/// Called while a compressed file is read, with the fraction done (0 to 1);
+/// false: stop
+using FITSFileProgress = std::function<bool(double)>;
+
 //----------------------------------------------------------------------------
 /// The decompressed bytes of a gzip- or bzip2-compressed file, read in
 /// order. A bzip2 file may hold several streams (e.g. written by pbzip2 or
@@ -151,6 +161,9 @@ class CompressedStream
 public:
   explicit CompressedStream(const char* fileName)
   {
+    std::error_code error;
+    const std::uintmax_t size = std::filesystem::file_size(fileName, error);
+    this->FileSize = error ? 0. : static_cast<double>(size);
     if (CompressionSuffix(fileName) == ".bz2")
       {
       this->File = fopen(fileName, "rb");
@@ -254,16 +267,17 @@ public:
                         (this->File ? static_cast<long long>(ftell(this->File)) : 0);
   }
 
-  /// Skip bytes (decompressed); false: the end or an error
-  bool Skip(long long bytes)
+  /// Skip bytes (decompressed: they are read, in blocks); false: the end, an
+  /// error, or stopped by progress (called with the fraction of the file read)
+  bool Skip(long long bytes, const FITSFileProgress& progress)
   {
-    if (this->Gzip)
-      {
-      return gzseek(this->Gzip, static_cast<z_off_t>(bytes), SEEK_CUR) >= 0;
-      }
     std::vector<char> buffer(static_cast<size_t>(std::min<long long>(bytes, 1 << 20)));
     while (bytes > 0)
       {
+      if (progress && !progress(this->FileSize > 0. ? std::min(1., this->GetFilePosition() / this->FileSize) : 0.))
+        {
+        return false;
+        }
       const size_t chunk = static_cast<size_t>(std::min<long long>(bytes, static_cast<long long>(buffer.size())));
       if (this->Read(buffer.data(), chunk) != static_cast<long long>(chunk))
         {
@@ -314,6 +328,7 @@ private:
 
   gzFile Gzip{nullptr};
   FILE* File{nullptr};
+  double FileSize{0.};
   bool Bzip2{false};
   BZFILE* Stream{nullptr};
   std::vector<char> Unused;
@@ -322,59 +337,312 @@ private:
 };
 
 //----------------------------------------------------------------------------
-// The headers of a compressed FITS file, up to the header of the first
-// HDU with data (headers of HDUs without data, e.g. an empty primary HDU, are
-// followed directly by the next header): only these blocks are decompressed.
-bool ReadCompressedHeaders(const char* fileName, std::vector<char>& headers)
+/// The bytes of a file that is not compressed (as CompressedStream)
+class PlainStream
 {
-  headers.clear();
+public:
+  explicit PlainStream(const std::string& fileName)
+    : File(fileName, std::ios::binary)
+  {
+  }
+  bool IsOpen() const { return this->File.is_open(); }
+  long long Read(char* buffer, size_t size)
+  {
+    this->File.read(buffer, static_cast<std::streamsize>(size));
+    return static_cast<long long>(this->File.gcount());
+  }
+  bool Skip(long long bytes, const FITSFileProgress& progress)
+  {
+    if (progress && !progress(0.))
+      {
+      return false;
+      }
+    return static_cast<bool>(this->File.seekg(static_cast<std::streamoff>(bytes), std::ios::cur));
+  }
+
+private:
+  std::ifstream File;
+};
+
+//----------------------------------------------------------------------------
+/// The header of an HDU of a compressed file
+struct CompressedHDU
+{
+  /// The blocks of the header
+  std::vector<char> Header;
+  bool HasAxes{false};
+  /// An image with voxels
+  bool Image{false};
+  /// Where a file is opened by default (as fits_open_data): the first HDU
+  /// that is not an empty image nor a table of time intervals
+  bool Data{false};
+  std::string Name;
+  std::string Description;
+};
+
+/// The headers of the first HDUs of a compressed file (Complete: of all)
+struct CompressedHeaders
+{
+  std::vector<CompressedHDU> HDUs;
+  bool Complete{false};
+  std::uintmax_t FileSize{0};
+  std::filesystem::file_time_type FileTime;
+
+  /// The index of the HDU opened by default, -1: none
+  int GetDefaultIndex() const
+  {
+    for (size_t index = 0; index < this->HDUs.size(); index++)
+      {
+      if (this->HDUs[index].Data)
+        {
+        return static_cast<int>(index);
+        }
+      }
+    return -1;
+  }
+  /// The headers up to lastHDU are there (HDU number; 0: up to the one opened
+  /// by default, -1: all)
+  bool Has(int lastHDU) const
+  {
+    return this->Complete || (lastHDU > 0 && static_cast<int>(this->HDUs.size()) >= lastHDU) ||
+           (lastHDU == 0 && this->GetDefaultIndex() >= 0);
+  }
+};
+
+//----------------------------------------------------------------------------
+/// Reads the headers of the HDUs of a stream, up to lastHDU (see
+/// CompressedHeaders::Has): the data between them are skipped. Not Complete:
+/// more HDUs may follow, or it was stopped by progress.
+template <typename Stream>
+void ReadHeaders(Stream& file, int lastHDU, const FITSFileProgress& progress, CompressedHeaders& headers)
+{
+  bool stopped = false;
+  const FITSFileProgress check = [&progress, &stopped](double fraction)
+    {
+    stopped = progress && !progress(fraction);
+    return !stopped;
+    };
+  std::vector<char> block(FITSBlockSize);
+  for (int number = 1; number < 10000; number++)
+    {
+    CompressedHDU hdu;
+    std::map<std::string, std::string> cards;
+    bool end = false;
+    // headers longer than 10000 blocks (about 29 MB) are not FITS headers
+    for (int blockIndex = 0; blockIndex < 10000 && !end; blockIndex++)
+      {
+      if (file.Read(block.data(), FITSBlockSize) != static_cast<long long>(FITSBlockSize) ||
+          (blockIndex == 0 && strncmp(block.data(), number == 1 ? "SIMPLE  =" : "XTENSION=", 9) != 0))
+        {
+        break;
+        }
+      hdu.Header.insert(hdu.Header.end(), block.begin(), block.end());
+      for (size_t position = 0; position < FITSBlockSize; position += FITSCardSize)
+        {
+        const std::string card(block.data() + position, FITSCardSize);
+        std::string key = card.substr(0, 8);
+        if (key == "END     ")
+          {
+          end = true;
+          break;
+          }
+        if (card[8] != '=')
+          {
+          continue;
+          }
+        std::string value = card.substr(10);
+        const size_t slash = value.find('/', value.find('\'') != std::string::npos ? value.rfind('\'') : 0);
+        if (slash != std::string::npos)
+          {
+          value = value.substr(0, slash);
+          }
+        value.erase(std::remove(value.begin(), value.end(), '\''), value.end());
+        value.erase(0, value.find_first_not_of(' '));
+        value.erase(value.find_last_not_of(' ') + 1);
+        key.erase(key.find_last_not_of(' ') + 1);
+        cards[key] = value;
+        }
+      }
+    if (!end)
+      {
+      headers.Complete = true;
+      return;
+      }
+    const long long bitpix = cards.count("BITPIX") ? std::llabs(std::atoll(cards["BITPIX"].c_str())) : 8;
+    const int naxis = cards.count("NAXIS") ? std::atoi(cards["NAXIS"].c_str()) : 0;
+    long long size = naxis > 0 ? 1 : 0;
+    for (int axis = 1; axis <= naxis; axis++)
+      {
+      const std::string value = cards["NAXIS" + std::to_string(axis)];
+      size *= std::atoll(value.c_str());
+      hdu.Description += (axis > 1 ? " x " : "") + value;
+      }
+    if (cards.count("BUNIT") && !cards["BUNIT"].empty())
+      {
+      hdu.Description += " · " + cards["BUNIT"];
+      }
+    const bool image = number == 1 || cards["XTENSION"] == "IMAGE";
+    hdu.HasAxes = naxis > 0;
+    hdu.Image = image && size > 0;
+    std::string extension = cards["EXTNAME"];
+    hdu.Name = !extension.empty() ? extension : (number == 1 ? "PRIMARY" : "HDU " + std::to_string(number));
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    hdu.Data = image ? hdu.Image :
+      (extension.find("GTI") == std::string::npos && extension.compare(0, 8, "OBSTABLE") != 0);
+    const long long pcount = cards.count("PCOUNT") ? std::atoll(cards["PCOUNT"].c_str()) : 0;
+    const long long gcount = cards.count("GCOUNT") ? std::atoll(cards["GCOUNT"].c_str()) : 1;
+    headers.HDUs.push_back(std::move(hdu));
+    if (headers.Has(lastHDU))
+      {
+      return;
+      }
+    // the data (and the extra bytes of tables), padded to the FITS blocks
+    const long long bytes = bitpix / 8 * gcount * (pcount + size);
+    const long long padded = (bytes + static_cast<long long>(FITSBlockSize) - 1) /
+                             static_cast<long long>(FITSBlockSize) * static_cast<long long>(FITSBlockSize);
+    if (padded > 0 && !file.Skip(padded, check))
+      {
+      // (the end of a truncated file: no more HDUs)
+      headers.Complete = !stopped;
+      return;
+      }
+    }
+  headers.Complete = true;
+}
+
+//----------------------------------------------------------------------------
+/// The headers read from the compressed files are kept (as long as the file
+/// is not changed): finding an HDU after a large one decompresses all the data
+/// before it. For all the threads.
+class CompressedHeadersCache
+{
+public:
+  static CompressedHeadersCache& Instance()
+  {
+    static CompressedHeadersCache cache;
+    return cache;
+  }
+
+  static bool Identify(const std::string& fileName, CompressedHeaders& headers)
+  {
+    std::error_code sizeError;
+    std::error_code timeError;
+    headers.FileSize = std::filesystem::file_size(fileName, sizeError);
+    headers.FileTime = std::filesystem::last_write_time(fileName, timeError);
+    return !sizeError && !timeError;
+  }
+
+  std::shared_ptr<const CompressedHeaders> Get(const std::string& fileName)
+  {
+    CompressedHeaders current;
+    if (!Identify(fileName, current))
+      {
+      return nullptr;
+      }
+    const std::lock_guard<std::mutex> lock(this->Mutex);
+    const auto it = this->Files.find(fileName);
+    if (it == this->Files.end() || it->second->FileSize != current.FileSize ||
+        it->second->FileTime != current.FileTime)
+      {
+      return nullptr;
+      }
+    return it->second;
+  }
+
+  void Set(const std::string& fileName, const std::shared_ptr<const CompressedHeaders>& headers)
+  {
+    const std::lock_guard<std::mutex> lock(this->Mutex);
+    if (this->Files.size() >= 64)
+      {
+      this->Files.clear();
+      }
+    this->Files[fileName] = headers;
+  }
+
+private:
+  std::mutex Mutex;
+  std::map<std::string, std::shared_ptr<const CompressedHeaders>> Files;
+};
+
+//----------------------------------------------------------------------------
+/// The headers of a compressed file up to lastHDU (see CompressedHeaders::Has),
+/// read if they are not known; nullptr: it can not be opened, or stopped
+std::shared_ptr<const CompressedHeaders> GetCompressedHeaders(const char* fileName, int lastHDU,
+                                                              const FITSFileProgress& progress)
+{
+  std::shared_ptr<const CompressedHeaders> known = CompressedHeadersCache::Instance().Get(fileName);
+  if (known && known->Has(lastHDU))
+    {
+    return known;
+    }
+  std::shared_ptr<CompressedHeaders> headers = std::make_shared<CompressedHeaders>();
+  const bool identified = CompressedHeadersCache::Identify(fileName, *headers);
   CompressedStream file(fileName);
   if (!file.IsOpen())
     {
-    return false;
+    return nullptr;
     }
-  std::vector<char> block(FITSBlockSize);
-  bool firstBlockOfHeader = true;
-  bool firstHeader = true;
-  long naxis = 0;
-  bool found = false;
-  // headers longer than 10000 blocks (about 29 MB) are not FITS headers
-  for (int blockIndex = 0; blockIndex < 10000 && !found; blockIndex++)
+  ReadHeaders(file, lastHDU, progress, *headers);
+  if (!headers->Has(lastHDU))
     {
-    if (file.Read(block.data(), FITSBlockSize) != static_cast<long long>(FITSBlockSize))
+    return nullptr;
+    }
+  if (identified)
+    {
+    CompressedHeadersCache::Instance().Set(fileName, headers);
+    }
+  return headers;
+}
+
+//----------------------------------------------------------------------------
+/// The headers of all the HDUs of a compressed file, from its decompressed
+/// copy (nothing to decompress again)
+void KeepHeadersOfDecompressedFile(const char* fileName, const std::string& decompressedFileName)
+{
+  const std::shared_ptr<const CompressedHeaders> known = CompressedHeadersCache::Instance().Get(fileName);
+  if (known && known->Complete)
+    {
+    return;
+    }
+  std::shared_ptr<CompressedHeaders> headers = std::make_shared<CompressedHeaders>();
+  PlainStream file(decompressedFileName);
+  if (!file.IsOpen() || !CompressedHeadersCache::Identify(fileName, *headers))
+    {
+    return;
+    }
+  ReadHeaders(file, -1, FITSFileProgress(), *headers);
+  CompressedHeadersCache::Instance().Set(fileName, headers);
+}
+
+//----------------------------------------------------------------------------
+/// The bytes of a FITS file without data that has the header of an HDU of a
+/// compressed file, and the number of the HDU in it: the first one, or after a
+/// primary HDU without data (that of the file if it has none).
+int MakeHeaderFile(const CompressedHeaders& headers, int index, std::vector<char>& content)
+{
+  content.clear();
+  if (index > 0)
+    {
+    if (!headers.HDUs[0].HasAxes)
       {
-      break;
+      content = headers.HDUs[0].Header;
       }
-    if (firstBlockOfHeader &&
-        strncmp(block.data(), firstHeader ? "SIMPLE  =" : "XTENSION=", 9) != 0)
+    else
       {
-      break;
-      }
-    firstBlockOfHeader = false;
-    headers.insert(headers.end(), block.begin(), block.end());
-    for (size_t position = 0; position < FITSBlockSize; position += FITSCardSize)
-      {
-      const char* card = block.data() + position;
-      if (!strncmp(card, "NAXIS   =", 9))
+      std::string primary;
+      for (const char* card : {"SIMPLE  =                    T", "BITPIX  =                    8",
+                               "NAXIS   =                    0", "EXTEND  =                    T", "END"})
         {
-        naxis = strtol(card + 10, nullptr, 10);
+        primary += card;
+        primary.resize((primary.size() + FITSCardSize - 1) / FITSCardSize * FITSCardSize, ' ');
         }
-      else if (!strncmp(card, "END", 3) &&
-               std::all_of(card + 3, card + FITSCardSize, [](char c) { return c == ' '; }))
-        {
-        if (naxis > 0)
-          {
-          found = true;
-          }
-        // no data (NAXIS = 0): the next block starts the next header
-        firstBlockOfHeader = true;
-        firstHeader = false;
-        naxis = 0;
-        break;
-        }
+      primary.resize(FITSBlockSize, ' ');
+      content.assign(primary.begin(), primary.end());
       }
     }
-  return found;
+  content.insert(content.end(), headers.HDUs[index].Header.begin(), headers.HDUs[index].Header.end());
+  return index > 0 ? 2 : 1;
 }
 
 //----------------------------------------------------------------------------
@@ -405,12 +673,8 @@ std::string TemporaryFITSFileName(const char* fileName)
   return (directory / unique.str()).string();
 }
 
-// Called while a file is decompressed with the fraction done (0 to 1);
-// false: stop
-using DecompressProgress = std::function<bool(double)>;
-
 //----------------------------------------------------------------------------
-bool DecompressFile(const char* fileName, const std::string& outputFileName, const DecompressProgress& progress)
+bool DecompressFile(const char* fileName, const std::string& outputFileName, const FITSFileProgress& progress)
 {
   CompressedStream input(fileName);
   if (!input.IsOpen())
@@ -454,14 +718,15 @@ bool DecompressFile(const char* fileName, const std::string& outputFileName, con
 //----------------------------------------------------------------------------
 // Opens a FITS file with cfitsio at its first HDU with data (as
 // fits_open_data). cfitsio inflates gzip- and bzip2-compressed files in memory: instead,
-// for reading the header only the header blocks are decompressed (in memory),
+// for reading the header only the headers are kept (in memory; what is before
+// the HDU is decompressed, see CompressedHeadersCache),
 // and for reading the data the file is decompressed to a temporary file.
 // The file is closed, and the temporary file removed, at destruction.
 class FITSFileOpener
 {
 public:
   /// progress: called while a compressed file is decompressed (may stop it)
-  explicit FITSFileOpener(fitsfile** file, const DecompressProgress& progress = DecompressProgress())
+  explicit FITSFileOpener(fitsfile** file, const FITSFileProgress& progress = FITSFileProgress())
     : File(file)
     , Progress(progress)
   {
@@ -489,15 +754,17 @@ public:
       {
       return OpenAt(fileName, hdu, status);
       }
-    // another HDU of a compressed file: from the decompressed file
-    // (the headers are decompressed only up to the first HDU with data)
-    if (headerOnly && hdu <= 0)
+    if (headerOnly)
       {
-      if (!ReadCompressedHeaders(fileName, this->Headers))
+      const std::shared_ptr<const CompressedHeaders> headers =
+        GetCompressedHeaders(fileName, std::max(hdu, 0), this->Progress);
+      const int index = headers ? (hdu > 0 ? hdu - 1 : headers->GetDefaultIndex()) : -1;
+      if (index < 0 || index >= static_cast<int>(headers->HDUs.size()))
         {
-        *status = FILE_NOT_OPENED;
+        *status = headers && hdu > 0 ? BAD_HDU_NUM : FILE_NOT_OPENED;
         return *status;
         }
+      const int number = MakeHeaderFile(*headers, index, this->Headers);
       this->Lock.Acquire();
       // cfitsio keeps the address of these two variables while the file is open
       this->HeadersAddress = this->Headers.data();
@@ -507,7 +774,11 @@ public:
         {
         return *status;
         }
-      return this->GoToFirstHDUWithData(status);
+      if (hdu > 0)
+        {
+        return this->GoToImage(number, status);
+        }
+      return fits_movabs_hdu(*this->File, number, nullptr, status);
       }
     this->TemporaryFileName = TemporaryFITSFileName(fileName);
     if (!DecompressFile(fileName, this->TemporaryFileName, this->Progress))
@@ -515,6 +786,7 @@ public:
       *status = FILE_NOT_OPENED;
       return *status;
       }
+    KeepHeadersOfDecompressedFile(fileName, this->TemporaryFileName);
     return OpenAt(this->TemporaryFileName.c_str(), hdu, status);
   }
 
@@ -532,6 +804,12 @@ public:
       {
       return this->GoToFirstHDUWithData(status);
       }
+    return this->GoToImage(hdu, status);
+  }
+
+  /// Moves to an HDU, which must be an image (or a tile-compressed one)
+  int GoToImage(int hdu, int* status)
+  {
     int hduType = IMAGE_HDU;
     if (fits_movabs_hdu(*this->File, hdu, &hduType, status))
       {
@@ -603,7 +881,7 @@ private:
   // (until the end of the opener: the messages of CFITSIO are read after)
   vtkAstroFITSLock Lock;
   fitsfile** File;
-  DecompressProgress Progress;
+  FITSFileProgress Progress;
   std::vector<char> Headers;
   void* HeadersAddress = nullptr;
   size_t HeadersSize = 0;
@@ -661,12 +939,18 @@ private:
 }
 
 //----------------------------------------------------------------------------
+struct vtkFITSReader::OpenFile
+{
+  fitsfile* fptr{nullptr};
+};
+
+//----------------------------------------------------------------------------
 vtkFITSReader::vtkFITSReader()
 {
   this->RasToIjkMatrix = nullptr;
   this->CurrentFileName = nullptr;
   this->UseNativeOrigin = true;
-  this->fptr = nullptr;
+  this->File = std::make_unique<OpenFile>();
   this->ReadStatus = 0;
   // wcslib releases wcsprm structs with free(): allocate them with calloc.
   this->WCS = static_cast<struct wcsprm*>(calloc(1, sizeof(struct wcsprm)));
@@ -895,11 +1179,15 @@ int vtkFITSReader::CanReadFile(const char* filename)
 //----------------------------------------------------------------------------
 bool vtkFITSReader::AstroExecuteInformation()
 {
-  FITSFileOpener opener(&this->fptr);
+  const FITSFileProgress whileNotCancelled = [this](double) { return !this->ReadCancelled; };
+  FITSFileOpener opener(&this->File->fptr, whileNotCancelled);
   if(opener.Open(this->GetFileName(), true, &this->ReadStatus, this->HDUNumber))
     {
-    vtkErrorMacro("vtkFITSReader::AstroExecuteInformation: could not open "
-                  << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+    if (!this->ReadCancelled)
+      {
+      vtkErrorMacro("vtkFITSReader::AstroExecuteInformation: could not open "
+                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+      }
     return false;
     }
 
@@ -1001,11 +1289,15 @@ void vtkFITSReader::ExecuteInformation()
   this->CurrentFileName = new char[1 + strlen(this->GetFileName())];
   strcpy (this->CurrentFileName, this->GetFileName());
 
-  FITSFileOpener opener(&this->fptr);
+  const FITSFileProgress whileNotCancelled = [this](double) { return !this->ReadCancelled; };
+  FITSFileOpener opener(&this->File->fptr, whileNotCancelled);
   if(opener.Open(this->GetFileName(), true, &this->ReadStatus, this->HDUNumber))
     {
-    vtkErrorMacro("vtkFITSReader::ExecuteInformation: could not open "
-                  << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+    if (!this->ReadCancelled)
+      {
+      vtkErrorMacro("vtkFITSReader::ExecuteInformation: could not open "
+                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+      }
     return;
     }
 
@@ -1154,7 +1446,7 @@ bool vtkFITSReader::AllocateHeader()
 
    int nkeys, ii;
 
-   if (!this->fptr)
+   if (!this->File->fptr)
      {
      vtkErrorMacro("vtkFITSReader::AllocateHeader :"
                    " fptr file pointer not found.");
@@ -1162,7 +1454,7 @@ bool vtkFITSReader::AllocateHeader()
      }
 
    // cards of the uncompressed image for tile-compressed images (.fz)
-   UncompressedHeader headerFile(this->fptr);
+   UncompressedHeader headerFile(this->File->fptr);
    fits_get_hdrspace(headerFile.Get(), &nkeys, nullptr, &this->ReadStatus); /* get # of keywords */
 
    /* Read and print each keywords */
@@ -2689,7 +2981,7 @@ bool vtkFITSReader::AllocateWCS()
   // read header from fits file
   int hdrStatus = 0;
   // header of the uncompressed image for tile-compressed images (.fz)
-  if (fits_convert_hdr2str(this->fptr, 1, nullptr, 0, &header, &nkeyrec, &hdrStatus) || !header)
+  if (fits_convert_hdr2str(this->File->fptr, 1, nullptr, 0, &header, &nkeyrec, &hdrStatus) || !header)
     {
     vtkErrorMacro("vtkFITSReader::AllocateWCS: could not read the header of " << this->GetFileName()
                   << ": " << vtkAstroFITSErrorMessage(hdrStatus));
@@ -3683,6 +3975,13 @@ bool vtkFITSReader::AllocatePointData(vtkImageData *out, vtkInformation* outInfo
 }
 
 //----------------------------------------------------------------------------
+vtkTypeBool vtkFITSReader::ProcessRequest(vtkInformation* request, vtkInformationVector** inputVector,
+                                          vtkInformationVector* outputVector)
+{
+  return this->Superclass::ProcessRequest(request, inputVector, outputVector) || this->ReadCancelled;
+}
+
+//----------------------------------------------------------------------------
 // This function reads a data from a file.  The datas extent/axes
 // are assumed to be the same as the file extent/order.
 void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInformation* outInfo)
@@ -3720,7 +4019,7 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   // is decompressed to a temporary file (removed when the data are read):
   // cfitsio would decompress it in memory, doubling the memory used.
   // (half of the progress, see SetVoxelsProgress)
-  FITSFileOpener opener(&this->fptr, [this](double fraction)
+  FITSFileOpener opener(&this->File->fptr, [this](double fraction)
     {
     this->ReadProgress = 0.5 * std::min(1., fraction);
     return !this->ReadCancelled;
@@ -4112,13 +4411,13 @@ int vtkFITSReader::GetPlaneAxis(const int dimensions[3])
 int vtkFITSReader::GetNumberOfTilePlanes(int planeAxis)
 {
   int status = 0;
-  if (!fits_is_compressed_image(this->fptr, &status))
+  if (!fits_is_compressed_image(this->File->fptr, &status))
     {
     return 1;
     }
   // (without the keyword: the tiles are the rows of the image)
   long planes = 1;
-  if (fits_read_key(this->fptr, TLONG, ("ZTILE" + IntToString(planeAxis + 1)).c_str(), &planes, nullptr, &status))
+  if (fits_read_key(this->File->fptr, TLONG, ("ZTILE" + IntToString(planeAxis + 1)).c_str(), &planes, nullptr, &status))
     {
     fits_clear_errmsg();
     return 1;
@@ -4257,12 +4556,12 @@ int vtkFITSReader::ReadFITSPlanes(int fitsType, void* nullValue, void* buffer, c
     {
     const LONGLONG planeSize = planeAxis == 2 ? static_cast<LONGLONG>(dimensions[0]) * dimensions[1] :
                                (planeAxis == 1 ? dimensions[0] : 1);
-    return fits_read_img(this->fptr, fitsType, planeSize * firstPlane + 1, planeSize * numberOfPlanes, nullValue,
+    return fits_read_img(this->File->fptr, fitsType, planeSize * firstPlane + 1, planeSize * numberOfPlanes, nullValue,
                          buffer, anyNull, &this->ReadStatus);
     }
   // the sub-cube: first and last pixels (1-based) on each axis of the file
   int naxis = 0;
-  if (fits_get_img_dim(this->fptr, &naxis, &this->ReadStatus))
+  if (fits_get_img_dim(this->File->fptr, &naxis, &this->ReadStatus))
     {
     return this->ReadStatus;
     }
@@ -4283,7 +4582,7 @@ int vtkFITSReader::ReadFITSPlanes(int fitsType, void* nullValue, void* buffer, c
         }
       }
     }
-  return fits_read_subset(this->fptr, fitsType, firstPixel.data(), lastPixel.data(), increment.data(), nullValue,
+  return fits_read_subset(this->File->fptr, fitsType, firstPixel.data(), lastPixel.data(), increment.data(), nullValue,
                           buffer, anyNull, &this->ReadStatus);
 }
 
@@ -4291,6 +4590,18 @@ int vtkFITSReader::ReadFITSPlanes(int fitsType, void* nullValue, void* buffer, c
 int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkStringArray* names,
                                 vtkStringArray* descriptions)
 {
+  return vtkFITSReader::FindImageHDUs(fileName, numbers, names, descriptions, -1, std::function<bool(double)>());
+}
+
+//----------------------------------------------------------------------------
+int vtkFITSReader::FindImageHDUs(const char* fileName, vtkIntArray* numbers, vtkStringArray* names,
+                                 vtkStringArray* descriptions, int lastHDU,
+                                 const std::function<bool(double)>& progress, bool* complete)
+{
+  if (complete)
+    {
+    *complete = true;
+    }
   if (numbers)
     {
     numbers->Reset();
@@ -4310,92 +4621,34 @@ int vtkFITSReader::GetImageHDUs(const char* fileName, vtkIntArray* numbers, vtkS
   int count = 0;
   if (IsCompressedFileName(fileName))
     {
-    // the headers of the HDUs of the compressed stream (the data are skipped)
-    CompressedStream file(fileName);
-    if (!file.IsOpen())
+    const std::shared_ptr<const CompressedHeaders> headers = GetCompressedHeaders(fileName, lastHDU, progress);
+    if (complete)
+      {
+      *complete = headers && headers->Complete;
+      }
+    if (!headers)
       {
       return -1;
       }
-    std::vector<char> block(FITSBlockSize);
-    for (int hdu = 1; hdu < 10000; hdu++)
+    for (size_t index = 0; index < headers->HDUs.size(); index++)
       {
-      std::map<std::string, std::string> cards;
-      bool end = false;
-      bool first = true;
-      while (!end)
+      const CompressedHDU& hdu = headers->HDUs[index];
+      if (!hdu.Image)
         {
-        if (file.Read(block.data(), FITSBlockSize) != static_cast<long long>(FITSBlockSize))
-          {
-          return count;
-          }
-        if (first && strncmp(block.data(), hdu == 1 ? "SIMPLE  =" : "XTENSION=", 9) != 0)
-          {
-          return count;
-          }
-        first = false;
-        for (size_t position = 0; position < FITSBlockSize; position += FITSCardSize)
-          {
-          const std::string card(block.data() + position, FITSCardSize);
-          const std::string key = card.substr(0, 8);
-          if (key == "END     ")
-            {
-            end = true;
-            break;
-            }
-          if (card.size() > 10 && card[8] == '=')
-            {
-            std::string value = card.substr(10);
-            const size_t slash = value.find('/', value.find('\'') != std::string::npos ? value.rfind('\'') : 0);
-            if (slash != std::string::npos)
-              {
-              value = value.substr(0, slash);
-              }
-            value.erase(std::remove(value.begin(), value.end(), '\''), value.end());
-            value.erase(0, value.find_first_not_of(' '));
-            value.erase(value.find_last_not_of(' ') + 1);
-            std::string trimmedKey = key;
-            trimmedKey.erase(trimmedKey.find_last_not_of(' ') + 1);
-            cards[trimmedKey] = value;
-            }
-          }
+        continue;
         }
-      const long long bitpix = cards.count("BITPIX") ? std::llabs(std::atoll(cards["BITPIX"].c_str())) : 8;
-      const int naxis = cards.count("NAXIS") ? std::atoi(cards["NAXIS"].c_str()) : 0;
-      long long size = naxis > 0 ? 1 : 0;
-      std::string dimensions;
-      for (int axis = 1; axis <= naxis; axis++)
+      count++;
+      if (numbers)
         {
-        const std::string value = cards["NAXIS" + std::to_string(axis)];
-        size *= std::atoll(value.c_str());
-        dimensions += (axis > 1 ? " x " : "") + value;
+        numbers->InsertNextValue(static_cast<int>(index) + 1);
         }
-      const long long pcount = cards.count("PCOUNT") ? std::atoll(cards["PCOUNT"].c_str()) : 0;
-      const long long gcount = cards.count("GCOUNT") ? std::atoll(cards["GCOUNT"].c_str()) : 1;
-      const bool image = hdu == 1 || cards["XTENSION"] == "IMAGE";
-      if (image && naxis > 0 && size > 0)
+      if (names)
         {
-        count++;
-        if (numbers)
-          {
-          numbers->InsertNextValue(hdu);
-          }
-        if (names)
-          {
-          names->InsertNextValue(cards.count("EXTNAME") && !cards["EXTNAME"].empty() ? cards["EXTNAME"] :
-                                 (hdu == 1 ? std::string("PRIMARY") : "HDU " + std::to_string(hdu)));
-          }
-        if (descriptions)
-          {
-          descriptions->InsertNextValue(dimensions + (cards.count("BUNIT") && !cards["BUNIT"].empty() ?
-                                                      " · " + cards["BUNIT"] : std::string()));
-          }
+        names->InsertNextValue(hdu.Name);
         }
-      // the data (and the extra bytes of tables), padded to the FITS blocks
-      const long long bytes = bitpix / 8 * gcount * (pcount + size);
-      const long long padded = (bytes + FITSBlockSize - 1) / FITSBlockSize * FITSBlockSize;
-      if (padded > 0 && !file.Skip(padded))
+      if (descriptions)
         {
-        break;
+        descriptions->InsertNextValue(hdu.Description);
         }
       }
     return count;

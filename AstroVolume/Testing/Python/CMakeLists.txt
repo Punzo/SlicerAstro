@@ -55,6 +55,12 @@ if(Slicer_USE_PYTHONQT)
     )
   slicerastro_add_python_unittest(SCRIPT AstroFITSIOTest.py)
 
+  slicerMacroBuildScriptedModule(
+    NAME AstroBackgroundLoadingTest
+    SCRIPTS AstroBackgroundLoadingTest.py
+    )
+  slicerastro_add_python_unittest(SCRIPT AstroBackgroundLoadingTest.py)
+
   # real data (TestingData-v1, SampleData-v2) against the values of astropy
   file(GLOB _real_data_values RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} RealData/*.json)
   slicerMacroBuildScriptedModule(

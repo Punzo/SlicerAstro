@@ -207,6 +207,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_MaskEditing()
         self.setUp()
+        self.test_LoadingInBackground()
+        self.setUp()
         self.test_DeleteDatasetWithEverything()
         self.setUp()
         self.test_Theme()
@@ -2023,6 +2025,68 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertEqual(interaction.GetCurrentInteractionMode(), interaction.ViewTransform)
         self.assertEqual(workbench().colorFunctionDrag.observers, [])
+
+    def test_LoadingInBackground(self):
+        """The files loaded in the background have a card in the Datasets
+        drawer: progress, Cancel, the error until it is closed."""
+        import os
+        import numpy as np
+        loader = slicer.app.property("SlicerAstroFileLoader")
+        shape = (160, 512, 512)
+        cards = ["SIMPLE  =                    T", "BITPIX  =                  -32", "NAXIS   =                    3"]
+        cards += [f"NAXIS{axis + 1}  = {size:20d}" for axis, size in enumerate(reversed(shape))]
+        header = "".join(card.ljust(80) for card in cards + ["END"])
+        header = header.ljust(-(-len(header) // 2880) * 2880).encode()
+        path = os.path.join(slicer.app.temporaryPath, "loading_cube.fits")
+        with open(path, "wb") as target:
+            target.write(header)
+            np.broadcast_to(np.linspace(0, 1, 512, dtype=">f4"), shape).tofile(target)
+            target.write(b"\0" * (-target.tell() % 2880))
+        truncated = os.path.join(slicer.app.temporaryPath, "loading_truncated.fits")
+        with open(path, "rb") as source, open(truncated, "wb") as target:
+            target.write(source.read(2880 * 400))
+
+        workbench().enter()
+        self.process()
+        drawer = workbench().drawer
+        self.assertFalse(drawer.loadingWidget.visible)
+        ids = [loader.load("AstroVolumeFile", {"fileName": name}) for name in (path, path, truncated)]
+        self.assertEqual(list(drawer.loadingCards), ids)
+        # the drawer is shown, also from the start page
+        self.process()
+        self.assertFalse(workbench().page)
+        self.assertTrue(drawer.loadingWidget.visible)
+        self.assertFalse(drawer.emptyLabel.visible)
+        first, second, third = (drawer.loadingCards[jobId] for jobId in ids)
+        self.assertEqual(second.stateLabel.text, "Waiting")
+        self.assertTrue(second.button.visible)
+        second.button.click()
+        self.assertEqual(list(drawer.loadingCards), [ids[0], ids[2]])
+        fractions = []
+
+        def loaded():
+            fractions.append(first.ring.fraction)
+            return ids[0] not in drawer.loadingCards
+        self.waitUntil(loaded, 60.)
+        self.assertGreater(len(set(fractions)), 1)
+        self.waitUntil(lambda: third.state == "failed", 60.)
+        self.assertIn("loading_truncated.fits", third.stateLabel.text)
+        self.assertFalse(third.ring.visible)
+        self.assertEqual(third.button.text, "Close")
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), 1)
+        third.button.click()
+        self.assertEqual(drawer.loadingCards, {})
+        self.assertFalse(drawer.loadingWidget.visible)
+        self.wait(1.)
+        self.assertEqual(len(drawer.cards), 1)
+        # the loader is not connected to a drawer that is deleted
+        workbench().exit()
+        self.process()
+        loader.load("AstroVolumeFile", {"fileName": truncated})
+        self.assertTrue(loader.waitForLoads(60000))
+        loader.cancelAll()
+        os.remove(path)
+        os.remove(truncated)
 
     def test_DeleteDatasetWithEverything(self):
         """A dataset with a SoFiA catalogue (points), a profile (table, plot

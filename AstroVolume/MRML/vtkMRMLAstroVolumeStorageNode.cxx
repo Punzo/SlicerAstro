@@ -25,6 +25,7 @@
 #include <type_traits>
 
 #include <vtkMRMLAstroFileRead.h>
+#include <vtkMRMLAstroFileWrite.h>
 #include <vtkMRMLAstroVolumeDisplayNode.h>
 #include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
@@ -429,7 +430,7 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
 }
 
 //----------------------------------------------------------------------------
-int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode *refNode)
+vtkSmartPointer<vtkMRMLAstroFileWrite> vtkMRMLAstroVolumeStorageNode::PrepareWrite(vtkMRMLNode* refNode)
 {
   vtkMRMLVolumeNode *volNode = nullptr;
 
@@ -445,33 +446,31 @@ int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode *refNode)
     }
   else
     {
-    vtkErrorMacro(<< "vtkMRMLAstroVolumeStorageNode::WriteDataInternal :"
+    vtkErrorMacro(<< "vtkMRMLAstroVolumeStorageNode::PrepareWrite :"
                      " do not recognize node type " << refNode->GetClassName());
-    return 0;
+    return nullptr;
     }
 
   if (volNode->GetImageData() == nullptr)
     {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::WriteDataInternal :"
+    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::PrepareWrite :"
                   " cannot write nullptr ImageData");
+    return nullptr;
     }
 
   std::string fullName = this->GetFullNameFromFileName();
   if (fullName == std::string(""))
     {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::WriteDataInternal :"
+    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::PrepareWrite :"
                   " file name not specified");
-    return 0;
+    return nullptr;
     }
 
-  // Use here the FITS Writer
-  vtkNew<vtkFITSWriter> writer;
-  writer->SetFileName(fullName.c_str());
-  writer->SetInputConnection(volNode->GetImageDataConnection());
-  // Compression is chosen with the file name: CFITSIO compresses the files
-  // named .fits.gz. The compression of the writer (gzip of the written file,
-  // then removal of the file) would leave the storage node pointing to a
-  // file that no longer exists.
+  vtkSmartPointer<vtkMRMLAstroFileWrite> write = vtkSmartPointer<vtkMRMLAstroFileWrite>::New();
+  write->SetFileName(fullName);
+  write->SetImageData(volNode->GetImageData());
+  vtkFITSWriter* writer = write->GetWriter();
+  // (the compression is chosen with the file name: .fits.gz)
 
   // pass down all MRML attributes
   std::vector<std::string> attributeNames = volNode->GetAttributeNames();
@@ -482,25 +481,42 @@ int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode *refNode)
     }
   vtkMRMLAstroVolumeStorageNode::RestoreSpectralAxisKeywords(volNode, writer);
 
-  writer->Write();
-  int writeFlag = 1;
-  if (writer->GetWriteError())
+  return write;
+}
+
+//----------------------------------------------------------------------------
+int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
+{
+  vtkSmartPointer<vtkMRMLAstroFileWrite> write = this->PrepareWrite(refNode);
+  if (!write)
+    {
+    return 0;
+    }
+  if (!write->Execute())
     {
     vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::WriteDataInternal : "
-                  "ERROR writing FITS file " <<
-                  (writer->GetFileName() == nullptr ? "nullptr" : writer->GetFileName()));
-    writeFlag = 0;
+                  "ERROR writing FITS file " << write->GetFileName() << ": " << write->GetErrorMessage());
+    return 0;
     }
+  // the written file has one HDU with all the data
+  this->HDUNumber = 0;
+  this->UseSubExtent = false;
+  return 1;
+}
 
-  this->StageWriteData(refNode);
-  if (writeFlag)
+//----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeStorageNode::FinishWrite(vtkMRMLNode* refNode, vtkMRMLAstroFileWrite* write)
+{
+  if (!refNode || !write || !write->GetSuccess())
     {
-    // the written file has one HDU with all the data
-    this->HDUNumber = 0;
-    this->UseSubExtent = false;
+    return;
     }
-
-  return writeFlag;
+  this->SetFileName(write->GetFileName().c_str());
+  this->HDUNumber = 0;
+  this->UseSubExtent = false;
+  this->StageWriteData(refNode);
+  // stored: the state that was written, not the changes made meanwhile
+  *this->StoredTime = write->GetSnapshotTime();
 }
 
 //----------------------------------------------------------------------------

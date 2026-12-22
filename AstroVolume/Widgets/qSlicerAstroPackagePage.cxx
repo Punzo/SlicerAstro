@@ -34,6 +34,7 @@
 
 // SlicerAstro includes
 #include "qSlicerAstroMessageWidget.h"
+#include "qSlicerAstroFileLoader.h"
 #include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPackagePage.h"
 #include "qSlicerAstroTheme.h"
@@ -349,7 +350,16 @@ void qSlicerAstroPackagePage::importChosen()
     return;
     }
   QStringList messages;
-  const QStringList ids = qSlicerAstroOpenPage::loadFiles(chosen, &messages);
+  QStringList ids;
+  int loading = 0;
+  if (qSlicerAstroFileLoader::instance()->isEnabled())
+    {
+    loading = qSlicerAstroOpenPage::loadFilesInBackground(chosen, &messages);
+    }
+  else
+    {
+    ids = qSlicerAstroOpenPage::loadFiles(chosen, &messages);
+    }
   d->LastMessage = messages.join("\n");
   emit this->filesChosen(chosen);
   emit this->filesImported(ids);
@@ -359,7 +369,7 @@ void qSlicerAstroPackagePage::importChosen()
     }
   else
     {
-    this->showProblems(messages, !ids.isEmpty());
+    this->showProblems(messages, !ids.isEmpty() || loading > 0);
     }
 }
 

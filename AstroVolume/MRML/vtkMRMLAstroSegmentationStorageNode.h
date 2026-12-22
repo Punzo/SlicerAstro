@@ -23,12 +23,16 @@
 
 #include "vtkMRMLStorageNode.h"
 
+// VTK includes
+#include <vtkSmartPointer.h>
+
 #include <vtkSlicerAstroVolumeModuleMRMLExport.h>
 
 // STD includes
 #include <map>
 #include <string>
 
+class vtkMRMLAstroFileWrite;
 class vtkMRMLSegmentationNode;
 
 /// \brief Storage of segmentations as FITS masks.
@@ -89,6 +93,14 @@ public:
   /// next to a SoFiA mask (<name>_mask.fits -> <name>_cat.txt). Empty if
   /// there is no catalogue.
   static std::map<int, std::string> ReadSoFiACatalogNames(const std::string& maskFileName);
+
+  /// Writing in a worker thread. PrepareWrite (main thread): the file of
+  /// this storage node with the data of now, nullptr if they can not be
+  /// written; vtkMRMLAstroFileWrite::Execute writes it, in any thread;
+  /// FinishWrite (main thread): the node is saved in that file, and still
+  /// modified if it changed after PrepareWrite.
+  vtkSmartPointer<vtkMRMLAstroFileWrite> PrepareWrite(vtkMRMLNode* refNode);
+  void FinishWrite(vtkMRMLNode* refNode, vtkMRMLAstroFileWrite* write);
 
 protected:
   vtkMRMLAstroSegmentationStorageNode();

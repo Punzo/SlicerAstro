@@ -20,6 +20,7 @@
 
 // MRML includes
 #include <vtkMRMLAstroFileRead.h>
+#include <vtkMRMLAstroFileWrite.h>
 #include <vtkMRMLAstroSegmentationStorageNode.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
 #include <vtkMRMLAstroTerminology.h>
@@ -452,21 +453,21 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
 }
 
 //----------------------------------------------------------------------------
-int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
+vtkSmartPointer<vtkMRMLAstroFileWrite> vtkMRMLAstroSegmentationStorageNode::PrepareWrite(vtkMRMLNode* refNode)
 {
   vtkMRMLSegmentationNode* segmentationNode = vtkMRMLSegmentationNode::SafeDownCast(refNode);
   if (!segmentationNode || !segmentationNode->GetSegmentation())
     {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                      "the node is not a segmentation node.");
-    return 0;
+    return nullptr;
     }
   const std::string fullName = this->GetFullNameFromFileName();
   if (fullName.empty())
     {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                      "file name not specified.");
-    return 0;
+    return nullptr;
     }
   vtkSegmentation* segmentation = segmentationNode->GetSegmentation();
 
@@ -500,10 +501,10 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     }
   if (header.find("SlicerAstro.NAXIS1") == header.end())
     {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                      "the segmentation has no FITS header: it was not read from a FITS mask and "
                                      "its reference geometry is not an astronomical volume.");
-    return 0;
+    return nullptr;
     }
 
   // Geometry of the FITS mask: the one of the segmentation, or for an empty
@@ -526,9 +527,9 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
   if (geometryString.empty() ||
       !vtkSegmentationConverter::DeserializeImageGeometry(geometryString, reference, false))
     {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                      "the segmentation has no reference geometry.");
-    return 0;
+    return nullptr;
     }
   int extent[6] = { 0, -1, 0, -1, 0, -1 };
   reference->GetExtent(extent);
@@ -540,12 +541,12 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     const int expected = naxis != header.end() ? atoi(naxis->second.c_str()) : 1;
     if (dimensions[axis] != expected)
       {
-      vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+      vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                        "the reference geometry of the segmentation (" << dimensions[0] << " x "
                                        << dimensions[1] << " x " << dimensions[2]
                                        << " voxels) does not match the FITS header (NAXIS" << axis + 1 << " = "
                                        << expected << ").");
-      return 0;
+      return nullptr;
       }
     }
 
@@ -665,7 +666,7 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
       labelmapName)) : nullptr;
     if (!labelmap || !labelmap->GetPointData()->GetScalars())
       {
-      vtkWarningToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+      vtkWarningToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                          "the segment " << (segment && segment->GetName() ? segment->GetName() : segmentIDs[i])
                                          << " has no binary labelmap: it is not written.");
       continue;
@@ -685,9 +686,9 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
       source = vtkSmartPointer<vtkOrientedImageData>::New();
       if (!vtkOrientedImageDataResample::ResampleOrientedImageToReferenceOrientedImage(labelmap, reference, source, false))
         {
-        vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+        vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::PrepareWrite",
                                          "a labelmap could not be resampled to the geometry of the mask.");
-        return 0;
+        return nullptr;
         }
       }
     int sourceExtent[6] = { 0, -1, 0, -1, 0, -1 };
@@ -712,9 +713,9 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     }
 
   // Header of the mask
-  vtkNew<vtkFITSWriter> writer;
-  writer->SetFileName(fullName.c_str());
-  writer->SetInputDataObject(mask);
+  vtkSmartPointer<vtkMRMLAstroFileWrite> write = vtkSmartPointer<vtkMRMLAstroFileWrite>::New();
+  write->SetFileName(fullName);
+  vtkFITSWriter* writer = write->GetWriter();
   for (const std::pair<const std::string, std::string>& keyValue : header)
     {
     writer->SetAttribute(keyValue.first, keyValue.second);
@@ -731,12 +732,38 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
   writer->SetAttribute("SlicerAstro.DATAMIN", std::to_string(static_cast<int>(range[0])));
   writer->SetAttribute("SlicerAstro.DATAMAX", std::to_string(static_cast<int>(range[1])));
 
-  writer->Write();
-  if (writer->GetWriteError())
+  // (after GetRange: it does not change the voxels, but their range cache)
+  write->SetImageData(mask);
+  return write;
+}
+
+//----------------------------------------------------------------------------
+int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
+{
+  vtkSmartPointer<vtkMRMLAstroFileWrite> write = this->PrepareWrite(refNode);
+  if (!write)
+    {
+    return 0;
+    }
+  if (!write->Execute())
     {
     vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
-                                     "the FITS mask " << fullName << " could not be written.");
+                                     "the FITS mask " << write->GetFileName() << " could not be written: "
+                                     << write->GetErrorMessage());
     return 0;
     }
   return 1;
+}
+
+//----------------------------------------------------------------------------
+void vtkMRMLAstroSegmentationStorageNode::FinishWrite(vtkMRMLNode* refNode, vtkMRMLAstroFileWrite* write)
+{
+  if (!refNode || !write || !write->GetSuccess())
+    {
+    return;
+    }
+  this->SetFileName(write->GetFileName().c_str());
+  this->StageWriteData(refNode);
+  // stored: the state that was written, not the edits made meanwhile
+  *this->StoredTime = write->GetSnapshotTime();
 }

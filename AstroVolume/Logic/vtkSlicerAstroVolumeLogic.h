@@ -470,6 +470,12 @@ public:
   bool SaveFITSMask(vtkMRMLSegmentationNode* segmentationNode, vtkMRMLAstroVolumeNode* referenceVolume,
                     const char* fileName);
   std::string GetLastMaskSaveError() { return this->LastMaskSaveError; }
+  /// The first step of SaveFITSMask: the checks, the geometry and the FITS
+  /// mask storage node of the mask; nothing is written (to write it in a
+  /// worker thread: qSlicerAstroFileLoader::save)
+  bool PrepareFITSMaskStorage(vtkMRMLSegmentationNode* segmentationNode, vtkMRMLAstroVolumeNode* referenceVolume);
+  /// The file name of a FITS mask: with ".fits" when it has no FITS extension
+  static std::string GetFITSMaskFileName(const char* fileName);
 
   /// Astronomical terminology (vtkMRMLAstroTerminology) for the new segments
   /// of an astronomical segmentation: default terminology entry of the node

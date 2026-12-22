@@ -23,11 +23,15 @@
 
 #include "vtkMRMLStorageNode.h"
 
+// VTK includes
+#include <vtkSmartPointer.h>
+
 #include <vtkSlicerAstroVolumeModuleMRMLExport.h>
 
 // STD includes
 #include <string>
 
+class vtkMRMLAstroFileWrite;
 class vtkFITSWriter;
 
 /// \brief MRML node for representing a volume storage.
@@ -102,6 +106,14 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeStorageNode : public vtkMRMLStorag
   /// opportunity to optimize the storage node's settings, for
   /// instance to turn off compression.
   virtual void ConfigureForDataExchange() override;
+
+  /// Writing in a worker thread. PrepareWrite (main thread): the file of
+  /// this storage node with the data of now, nullptr if they can not be
+  /// written; vtkMRMLAstroFileWrite::Execute writes it, in any thread;
+  /// FinishWrite (main thread): the node is saved in that file, and still
+  /// modified if it changed after PrepareWrite.
+  vtkSmartPointer<vtkMRMLAstroFileWrite> PrepareWrite(vtkMRMLNode* refNode);
+  void FinishWrite(vtkMRMLNode* refNode, vtkMRMLAstroFileWrite* write);
 
 protected:
   vtkMRMLAstroVolumeStorageNode();

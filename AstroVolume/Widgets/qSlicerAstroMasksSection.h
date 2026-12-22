@@ -104,6 +104,8 @@ public slots:
   /// the mask of the volume targetID; returns true on success
   bool copySegments(const QString& targetID, bool move);
   /// Exports the mask as a FITS mask file (fileName empty: asks for it)
+  /// true: exported, or being exported in the background (when
+  /// qSlicerAstroFileLoader is enabled; status() tells the end)
   bool saveMask(const QString& fileName = QString());
   /// Updates the widgets from the mask
   void updateFromMask();

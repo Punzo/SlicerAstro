@@ -17,13 +17,20 @@
 ==============================================================================*/
 
 // Qt includes
+#include <QApplication>
 #include <QDateTime>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMainWindow>
+#include <QPair>
+#include <QPointer>
 #include <QPushButton>
+#include <QSettings>
+#include <QSharedPointer>
+#include <QThread>
 #include <QVBoxLayout>
 
 // VTK includes
@@ -38,6 +45,7 @@
 #include <vtkFITSReader.h>
 
 // Slicer includes
+#include <qSlicerApplication.h>
 #include <qSlicerCoreApplication.h>
 #include <qSlicerCoreIOManager.h>
 #include <qSlicerIO.h>
@@ -45,6 +53,8 @@
 #include <vtkMRMLSelectionNode.h>
 #include <vtkSlicerApplicationLogic.h>
 
+#include <atomic>
+#include <functional>
 #include <string>
 
 #include "qSlicerAstroSubCubePage.h"
@@ -244,6 +254,47 @@ int qSlicerAstroSubCubePage::ask(const QString& fileName, int* hduNumber, QWidge
 }
 
 //-----------------------------------------------------------------------------
+bool qSlicerAstroSubCubePage::askLargeData(QVariantMap& properties)
+{
+  qSlicerApplication* app = qSlicerApplication::application();
+  if (properties.value("subExtent").toList().size() == 6 || !properties.value("askLargeData", true).toBool() ||
+      !app || !app->mainWindow() || app->testAttribute(qSlicerCoreApplication::AA_EnableTesting))
+    {
+    return true;
+    }
+  const QString fileName = properties.value("fileName").toString();
+  int hdu = properties.value("hdu", 0).toInt();
+  double fraction = QSettings().value("SlicerAstro/LargeDataFraction", 0.25).toDouble();
+  fraction = fraction > 0. ? fraction : 0.25;
+  const double bytes = qSlicerAstroSubCubePage::dataBytes(fileName, hdu);
+  const double memory = qSlicerAstroSubCubePage::physicalMemory();
+  properties["askLargeData"] = false;
+  if (!(bytes > 0. && memory > 0. && bytes > fraction * memory))
+    {
+    return true;
+    }
+  int subExtent[6] = {0, -1, 0, -1, 0, -1};
+  const QList<QWidget*> hiddenProgress = qSlicerAstroTheme::suspendProgressDialogs();
+  const int choice = qSlicerAstroSubCubePage::ask(fileName, &hdu, app->mainWindow(), subExtent);
+  qSlicerAstroTheme::resumeProgressDialogs(hiddenProgress);
+  if (choice == Cancelled)
+    {
+    return false;
+    }
+  properties["hdu"] = hdu;
+  if (choice == SubCube)
+    {
+    QVariantList extent;
+    for (int value : subExtent)
+      {
+      extent << value;
+      }
+    properties["subExtent"] = extent;
+    }
+  return true;
+}
+
+//-----------------------------------------------------------------------------
 vtkMRMLNode* qSlicerAstroSubCubePage::load()
 {
   Q_D(qSlicerAstroSubCubePage);
@@ -278,40 +329,182 @@ vtkMRMLNode* qSlicerAstroSubCubePage::load()
   return node;
 }
 
-//-----------------------------------------------------------------------------
-void qSlicerAstroSubCubePage::imageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts)
+namespace
 {
-  struct CachedExtensions
+typedef std::function<void(const QList<int>&, const QStringList&)> ExtensionsFound;
+
+//-----------------------------------------------------------------------------
+/// The image extensions of a file up to lastHDU (vtkFITSReader::FindImageHDUs),
+/// from any thread; complete: of the whole file
+bool ReadImageExtensions(const QString& fileName, int lastHDU, const std::function<bool(double)>& progress,
+                         QList<int>& numbers, QStringList& texts)
+{
+  numbers.clear();
+  texts.clear();
+  vtkNew<vtkIntArray> hdus;
+  vtkNew<vtkStringArray> names;
+  vtkNew<vtkStringArray> descriptions;
+  bool complete = true;
+  vtkFITSReader::FindImageHDUs(fileName.toUtf8().constData(), hdus, names, descriptions, lastHDU, progress, &complete);
+  for (vtkIdType index = 0; index < hdus->GetNumberOfValues(); index++)
     {
-    QDateTime Modified;
-    QList<int> Numbers;
-    QStringList Texts;
-    };
-  static QHash<QString, CachedExtensions> cache;
-  const QDateTime modified = QFileInfo(fileName).lastModified();
-  if (!cache.contains(fileName) || cache[fileName].Modified != modified)
-    {
-    vtkNew<vtkIntArray> hdus;
-    vtkNew<vtkStringArray> names;
-    vtkNew<vtkStringArray> descriptions;
-    vtkFITSReader::GetImageHDUs(fileName.toUtf8().constData(), hdus, names, descriptions);
-    CachedExtensions entry;
-    entry.Modified = modified;
-    for (vtkIdType index = 0; index < hdus->GetNumberOfValues(); index++)
+    numbers << hdus->GetValue(index);
+    // "134 x 70 x 83 · JY/BEAM" written as the facts: "134×70×83 · Jy/beam"
+    QStringList parts = QString::fromStdString(descriptions->GetValue(index)).split(" · ");
+    parts[0].replace(" x ", QString::fromUtf8("×"));
+    if (parts.size() > 1)
       {
-      entry.Numbers << hdus->GetValue(index);
-      // "134 x 70 x 83 · JY/BEAM" written as the facts: "134×70×83 · Jy/beam"
-      QStringList parts = QString::fromStdString(descriptions->GetValue(index)).split(" · ");
-      parts[0].replace(" x ", QString::fromUtf8("×"));
-      if (parts.size() > 1)
-        {
-        parts[1] = qSlicerAstroTheme::displayUnit(parts[1]);
-        }
-      parts.prepend(QString::fromStdString(names->GetValue(index)));
-      entry.Texts << parts.join(" · ");
+      parts[1] = qSlicerAstroTheme::displayUnit(parts[1]);
       }
-    cache.insert(fileName, entry);
+    parts.prepend(QString::fromStdString(names->GetValue(index)));
+    texts << parts.join(" · ");
     }
-  numbers = cache[fileName].Numbers;
-  texts = cache[fileName].Texts;
+  return complete;
+}
+
+//-----------------------------------------------------------------------------
+/// The image extensions known, until the file changes (GUI thread)
+struct KnownExtensions
+{
+  QDateTime Modified;
+  QList<int> Numbers;
+  QStringList Texts;
+};
+QHash<QString, KnownExtensions>& ExtensionsOfFiles()
+{
+  static QHash<QString, KnownExtensions> files;
+  return files;
+}
+
+//-----------------------------------------------------------------------------
+/// The extensions of a file searched in a worker thread
+struct ExtensionSearch
+{
+  std::atomic<bool> Stopped{false};
+  QThread* Thread{nullptr};
+  KnownExtensions Found;
+  QList<QPair<QPointer<QObject>, ExtensionsFound>> Waiting;
+
+  bool isAwaited() const
+  {
+    for (const QPair<QPointer<QObject>, ExtensionsFound>& waiting : this->Waiting)
+      {
+      if (waiting.first)
+        {
+        return true;
+        }
+      }
+    return false;
+  }
+};
+
+//-----------------------------------------------------------------------------
+QHash<QString, QSharedPointer<ExtensionSearch>>& ExtensionSearches()
+{
+  static QHash<QString, QSharedPointer<ExtensionSearch>> searches;
+  return searches;
+}
+
+//-----------------------------------------------------------------------------
+void StartExtensionSearch(const QString& fileName, const QSharedPointer<ExtensionSearch>& search)
+{
+  search->Stopped = false;
+  search->Found.Modified = QFileInfo(fileName).lastModified();
+  search->Thread = QThread::create([fileName, search]()
+    {
+    ReadImageExtensions(fileName, -1, [search](double) { return !search->Stopped; }, search->Found.Numbers,
+                        search->Found.Texts);
+    });
+  QObject::connect(search->Thread, &QThread::finished, qApp, [fileName, search]()
+    {
+    search->Thread->deleteLater();
+    search->Thread = nullptr;
+    if (search->Stopped && search->isAwaited())
+      {
+      // (asked again while it was stopping)
+      StartExtensionSearch(fileName, search);
+      return;
+      }
+    ExtensionSearches().remove(fileName);
+    if (search->Stopped)
+      {
+      return;
+      }
+    ExtensionsOfFiles().insert(fileName, search->Found);
+    for (const QPair<QPointer<QObject>, ExtensionsFound>& waiting : search->Waiting)
+      {
+      if (waiting.first)
+        {
+        waiting.second(search->Found.Numbers, search->Found.Texts);
+        }
+      }
+    });
+  search->Thread->start();
+}
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSubCubePage::findImageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts,
+                                                  QObject* context, const ExtensionsFound& found)
+{
+  KnownExtensions known = ExtensionsOfFiles().value(fileName);
+  const QDateTime modified = QFileInfo(fileName).lastModified();
+  if (ExtensionsOfFiles().contains(fileName) && known.Modified == modified)
+    {
+    numbers = known.Numbers;
+    texts = known.Texts;
+    return true;
+    }
+  if (ReadImageExtensions(fileName, 0, nullptr, numbers, texts))
+    {
+    known.Modified = modified;
+    known.Numbers = numbers;
+    known.Texts = texts;
+    ExtensionsOfFiles().insert(fileName, known);
+    return true;
+    }
+  QSharedPointer<ExtensionSearch> search = ExtensionSearches().value(fileName);
+  const bool start = search.isNull();
+  if (start)
+    {
+    search.reset(new ExtensionSearch);
+    ExtensionSearches()[fileName] = search;
+    }
+  for (QPair<QPointer<QObject>, ExtensionsFound>& waiting : search->Waiting)
+    {
+    if (waiting.first == context)
+      {
+      waiting.second = found;
+      return false;
+      }
+    }
+  search->Waiting << qMakePair(QPointer<QObject>(context), found);
+  QObject::connect(context, &QObject::destroyed, qApp, [search]()
+    {
+    if (!search->isAwaited())
+      {
+      search->Stopped = true;
+      }
+    });
+  if (start)
+    {
+    StartExtensionSearch(fileName, search);
+    }
+  return false;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSubCubePage::stopFindingExtensions()
+{
+  const QList<QSharedPointer<ExtensionSearch>> searches = ExtensionSearches().values();
+  ExtensionSearches().clear();
+  for (const QSharedPointer<ExtensionSearch>& search : searches)
+    {
+    search->Waiting.clear();
+    search->Stopped = true;
+    if (search->Thread)
+      {
+      search->Thread->wait();
+      }
+    }
 }

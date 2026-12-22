@@ -649,17 +649,31 @@ void qSlicerAstroInfoSection::updateExtensions()
 {
   Q_D(qSlicerAstroInfoSection);
   const QString file = this->fileName();
-  const QSignalBlocker blocker(d->Extension);
-  d->Extension->clear();
   d->FileRow->setVisible(!file.isEmpty());
-  if (file.isEmpty())
-    {
-    return;
-    }
-  // the image HDUs of the file (headers only)
+  // the image HDUs of the file (headers only; those of a compressed file that
+  // was not read in this session are searched in the background)
   QList<int> numbers;
   QStringList texts;
-  qSlicerAstroSubCubePage::imageExtensions(file, numbers, texts);
+  if (!file.isEmpty())
+    {
+    qSlicerAstroSubCubePage::findImageExtensions(file, numbers, texts, this,
+      [this, file](const QList<int>& allNumbers, const QStringList& allTexts)
+        {
+        if (this->fileName() == file)
+          {
+          this->setExtensions(allNumbers, allTexts);
+          }
+        });
+    }
+  this->setExtensions(numbers, texts);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroInfoSection::setExtensions(const QList<int>& numbers, const QStringList& texts)
+{
+  Q_D(qSlicerAstroInfoSection);
+  const QSignalBlocker blocker(d->Extension);
+  d->Extension->clear();
   const int current = this->hduNumber();
   for (int index = 0; index < numbers.size(); index++)
     {

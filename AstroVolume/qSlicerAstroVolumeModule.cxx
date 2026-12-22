@@ -92,6 +92,8 @@
 #include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroBackgroundRunner.h>
+#include <qSlicerAstroFileLoader.h>
+#include <qSlicerAstroSubCubePage.h>
 #include <qSlicerAstroVolumeModuleWidget.h>
 #include <qSlicerAstroPackageReader.h>
 #include <qSlicerAstroSegmentationReader.h>
@@ -559,19 +561,28 @@ void qSlicerAstroVolumeModule::setup()
   // running background jobs are cancelled and waited for before the scene
   // is closed and before the modules are unloaded (their results go to the
   // scene, their logics must exist)
+  // (created now: the Workbench shows the files it loads)
+  qSlicerAstroFileLoader::instance();
   if (d->app->mrmlScene())
     {
     vtkNew<vtkCallbackCommand> closeCallback;
     closeCallback->SetCallback([](vtkObject*, unsigned long, void*, void*)
       {
       qSlicerAstroBackgroundRunner::cancelAndWaitAll();
+      // (the files being loaded: not added to the next scene)
+      qSlicerAstroFileLoader::instance()->cancelAll();
       });
     d->app->mrmlScene()->AddObserver(vtkMRMLScene::StartCloseEvent, closeCallback, 10.);
     }
   if (d->app->moduleManager() && d->app->moduleManager()->factoryManager())
     {
     QObject::connect(d->app->moduleManager()->factoryManager(), &qSlicerModuleFactoryManager::modulesAboutToBeUnloaded,
-                     this, [](const QStringList&) { qSlicerAstroBackgroundRunner::cancelAndWaitAll(); });
+                     this, [](const QStringList&)
+      {
+      qSlicerAstroBackgroundRunner::cancelAndWaitAll();
+      qSlicerAstroFileLoader::instance()->cancelAll(true);
+      qSlicerAstroSubCubePage::stopFindingExtensions();
+      });
     }
   logic->SetBackgroundStarter([](const std::string& label, const std::function<void()>& work,
                                   const std::function<int()>& progress, const std::function<void()>& cancel,

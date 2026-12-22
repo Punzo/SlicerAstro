@@ -34,6 +34,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSharedPointer>
 #include <QSortFilterProxyModel>
 #include <QStandardPaths>
 #include <QTreeView>
@@ -45,6 +46,7 @@
 
 // MRML includes
 #include <vtkMRMLNode.h>
+#include <vtkMRMLScene.h>
 #include <vtkMRMLSelectionNode.h>
 
 // Slicer includes
@@ -58,6 +60,7 @@
 
 // SlicerAstro includes
 #include "qSlicerAstroMessageWidget.h"
+#include "qSlicerAstroFileLoader.h"
 #include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPackagePage.h"
 #include "qSlicerAstroSubCubeWidget.h"
@@ -763,21 +766,25 @@ QStringList qSlicerAstroOpenPage::selectedFiles() const
   return files;
 }
 
-//-----------------------------------------------------------------------------
-QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringList* messages, QStringList* packages,
-                                            QStringList* packageFiles)
+namespace
 {
-  QStringList ids;
+//-----------------------------------------------------------------------------
+/// The files to load with their type, in the order to load them (see
+/// qSlicerAstroOpenPage::loadFiles): packages and compressed files unpacked
+QList<qSlicerIO::IOProperties> FilesToLoad(const QStringList& paths, QStringList* messages, QStringList* packages,
+                                           QStringList* packageFiles)
+{
+  QList<qSlicerIO::IOProperties> toLoad;
   qSlicerCoreApplication* app = qSlicerCoreApplication::application();
   if (!app || !app->coreIOManager())
     {
-    return ids;
+    return toLoad;
     }
   // the packages and the compressed files unpacked
   QStringList files;
   for (const QString& path : paths)
     {
-    const QString kind = fileKind(path);
+    const QString kind = qSlicerAstroOpenPage::fileKind(path);
     if (kind != "package" && kind != "compressed")
       {
       files << path;
@@ -786,7 +793,7 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
     const QStringList unpacked = Unpack(path);
     if (unpacked.isEmpty() && messages)
       {
-      *messages << tr("%1 could not be unpacked (see the error log).").arg(QFileInfo(path).fileName());
+      *messages << qSlicerAstroOpenPage::tr("%1 could not be unpacked (see the error log).").arg(QFileInfo(path).fileName());
       }
     if (kind == "package" && packageFiles && !unpacked.isEmpty())
       {
@@ -802,7 +809,7 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
       {
       // (of a package only the files SlicerAstro opens: not its notes, web
       // pages, scripts, ...)
-      if (kind == "compressed" || !fileKind(file).isEmpty())
+      if (kind == "compressed" || !qSlicerAstroOpenPage::fileKind(file).isEmpty())
         {
         files << file;
         }
@@ -815,12 +822,12 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
     {
     // (pictures: AstroVolumes, not the images of Slicer)
     const qSlicerIO::IOFileType type =
-      fileKind(file) == "picture" ? QString("AstroVolumeFile") : app->coreIOManager()->fileType(file);
+      qSlicerAstroOpenPage::fileKind(file) == "picture" ? QString("AstroVolumeFile") : app->coreIOManager()->fileType(file);
     if (type.isEmpty() || type == "NoFile")
       {
-      if (messages && !fileKind(file).isEmpty())
+      if (messages && !qSlicerAstroOpenPage::fileKind(file).isEmpty())
         {
-        *messages << tr("%1: SlicerAstro does not read it.").arg(QFileInfo(file).fileName());
+        *messages << qSlicerAstroOpenPage::tr("%1: SlicerAstro does not read it.").arg(QFileInfo(file).fileName());
         }
       continue;
       }
@@ -831,24 +838,103 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
   std::stable_sort(ordered.begin(), ordered.end(),
                    [](const QPair<int, QPair<QString, QString>>& left, const QPair<int, QPair<QString, QString>>& right)
                    { return left.first < right.first; });
-  QString firstVolume;
   for (const QPair<int, QPair<QString, QString>>& entry : ordered)
     {
     qSlicerIO::IOProperties properties;
+    properties["fileType"] = entry.second.first;
     properties["fileName"] = entry.second.second;
     if (entry.second.first == "VolumeFile")
       {
       properties["singleFile"] = true;
       }
+    toLoad << properties;
+    }
+  return toLoad;
+}
+
+//-----------------------------------------------------------------------------
+/// The active volume, empty if there is none
+QString ActiveVolumeID()
+{
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  vtkMRMLSelectionNode* selection = app && app->applicationLogic() ? app->applicationLogic()->GetSelectionNode() : nullptr;
+  const char* id = selection ? selection->GetActiveVolumeID() : nullptr;
+  return id && app->mrmlScene() && app->mrmlScene()->GetNodeByID(id) ? QString::fromUtf8(id) : QString();
+}
+
+//-----------------------------------------------------------------------------
+/// Make the first volume of some loaded nodes active and show it in the
+/// views; false: no volume
+bool ActivateVolume(const QStringList& nodeIDs)
+{
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  if (!app || !app->mrmlScene() || !app->applicationLogic() || !app->applicationLogic()->GetSelectionNode())
+    {
+    return false;
+    }
+  for (const QString& id : nodeIDs)
+    {
+    vtkMRMLNode* node = app->mrmlScene()->GetNodeByID(id.toUtf8().constData());
+    if (node && node->IsA("vtkMRMLVolumeNode"))
+      {
+      app->applicationLogic()->GetSelectionNode()->SetActiveVolumeID(node->GetID());
+      app->applicationLogic()->PropagateVolumeSelection();
+      return true;
+      }
+    }
+  return false;
+}
+
+//-----------------------------------------------------------------------------
+/// What to do with the nodes of files opened together and loaded in the
+/// background: their first volume is made active and shown, the others are
+/// added to the list only. Nothing if the user chose another volume meanwhile:
+/// the views stay with the data the user works on.
+std::function<void(const QStringList&)> ShowFirstVolume()
+{
+  // the last volume shown by this function: not chosen by the user
+  static QString lastShown;
+  const QString before = ActiveVolumeID();
+  QSharedPointer<bool> done(new bool(false));
+  return [before, done](const QStringList& nodeIDs)
+    {
+    if (*done)
+      {
+      return;
+      }
+    const QString active = ActiveVolumeID();
+    if (!active.isEmpty() && active != before && active != lastShown && !nodeIDs.contains(active))
+      {
+      *done = true;
+      return;
+      }
+    if (ActivateVolume(nodeIDs))
+      {
+      *done = true;
+      lastShown = ActiveVolumeID();
+      }
+    };
+}
+}
+
+//-----------------------------------------------------------------------------
+QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringList* messages, QStringList* packages,
+                                            QStringList* packageFiles)
+{
+  QStringList ids;
+  qSlicerCoreApplication* app = qSlicerCoreApplication::application();
+  for (const qSlicerIO::IOProperties& properties : FilesToLoad(paths, messages, packages, packageFiles))
+    {
     vtkNew<vtkCollection> loaded;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = app->coreIOManager()->loadNodes(entry.second.first, properties, loaded);
+    const bool ok = app->coreIOManager()->loadNodes(properties["fileType"].toString(), properties, loaded);
     QApplication::restoreOverrideCursor();
     if (!ok)
       {
       if (messages)
         {
-        *messages << tr("%1 could not be loaded (see the error log).").arg(QFileInfo(entry.second.second).fileName());
+        *messages << tr("%1 could not be loaded (see the error log).")
+                       .arg(QFileInfo(properties["fileName"].toString()).fileName());
         }
       continue;
       }
@@ -858,18 +944,25 @@ QStringList qSlicerAstroOpenPage::loadFiles(const QStringList& paths, QStringLis
       if (node && node->GetID())
         {
         ids << QString::fromUtf8(node->GetID());
-        if (firstVolume.isEmpty() && node->IsA("vtkMRMLVolumeNode"))
-          {
-          firstVolume = QString::fromUtf8(node->GetID());
-          }
         }
       }
     }
-  if (!firstVolume.isEmpty() && app->applicationLogic() && app->applicationLogic()->GetSelectionNode())
-    {
-    app->applicationLogic()->GetSelectionNode()->SetActiveVolumeID(firstVolume.toUtf8().constData());
-    }
+  ActivateVolume(ids);
   return ids;
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroOpenPage::loadFilesInBackground(const QStringList& paths, QStringList* messages,
+                                                QStringList* packages, QStringList* packageFiles)
+{
+  int count = 0;
+  const std::function<void(const QStringList&)> show = ShowFirstVolume();
+  for (const qSlicerIO::IOProperties& properties : FilesToLoad(paths, messages, packages, packageFiles))
+    {
+    const int id = qSlicerAstroFileLoader::instance()->load(properties["fileType"].toString(), properties, show);
+    count += id > 0 ? 1 : 0;
+    }
+  return count;
 }
 
 //-----------------------------------------------------------------------------
@@ -884,7 +977,16 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
   QStringList messages;
   QStringList packages;
   QStringList packageFiles;
-  const QStringList ids = loadFiles(paths, &messages, &packages, &packageFiles);
+  QStringList ids;
+  int loading = 0;
+  if (qSlicerAstroFileLoader::instance()->isEnabled())
+    {
+    loading = loadFilesInBackground(paths, &messages, &packages, &packageFiles);
+    }
+  else
+    {
+    ids = loadFiles(paths, &messages, &packages, &packageFiles);
+    }
   d->LastMessage = messages.join("\n");
   d->rememberFolder(this->directory());
   emit this->filesOpened(ids);
@@ -900,7 +1002,7 @@ QStringList qSlicerAstroOpenPage::openFiles(const QStringList& paths)
     }
   else
     {
-    this->showProblems(messages, !ids.isEmpty());
+    this->showProblems(messages, !ids.isEmpty() || loading > 0);
     }
   return ids;
 }
@@ -923,6 +1025,18 @@ QStringList qSlicerAstroOpenPage::openSelection()
     return ids;
     }
   const qSlicerIO::IOProperties properties = d->Part->loadProperties();
+  if (qSlicerAstroFileLoader::instance()->isEnabled())
+    {
+    if (qSlicerAstroFileLoader::instance()->load("AstroVolumeFile", properties, ShowFirstVolume()))
+      {
+      d->LastMessage.clear();
+      d->rememberFolder(this->directory());
+      emit this->filesOpened(ids);
+      d->updatePlaces(this);
+      this->closePage();
+      }
+    return ids;
+    }
   vtkNew<vtkCollection> loaded;
   QApplication::setOverrideCursor(Qt::WaitCursor);
   const bool ok = app->coreIOManager()->loadNodes("AstroVolumeFile", properties, loaded);

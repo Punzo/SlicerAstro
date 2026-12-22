@@ -43,7 +43,9 @@ public:
   ~qSlicerAstroSubCubeWidget() override;
 
   /// The file and its image extension (HDU; 0: the first image HDU with
-  /// data), the whole data chosen; false if its header can not be read
+  /// data), the whole data chosen; false if its header can not be read. The
+  /// other extensions of a file compressed as a whole (.gz) are found in the
+  /// background (all its data are decompressed), and listed then
   Q_INVOKABLE bool setFile(const QString& fileName, int hduNumber = 0);
   Q_INVOKABLE QString fileName() const;
   /// The chosen extension (HDU number)
@@ -78,6 +80,9 @@ protected slots:
 
 protected:
   bool readDescription(int hduNumber);
+  /// The extensions listed, hduNumber the current one (0: the first); the
+  /// index of the current one, -1: not in the list
+  int setExtensions(const QList<int>& numbers, const QStringList& texts, int hduNumber);
 
   QScopedPointer<qSlicerAstroSubCubeWidgetPrivate> d_ptr;
 

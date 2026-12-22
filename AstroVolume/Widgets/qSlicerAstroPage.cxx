@@ -36,6 +36,7 @@
 #include <qSlicerApplication.h>
 
 // SlicerAstro includes
+#include "qSlicerAstroFileLoader.h"
 #include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPage.h"
 #include "qSlicerAstroSettingsPage.h"
@@ -156,7 +157,16 @@ QStringList qSlicerAstroPageHost::openFiles(const QStringList& paths)
   QStringList messages;
   QStringList packages;
   QStringList packageFiles;
-  const QStringList ids = qSlicerAstroOpenPage::loadFiles(paths, &messages, &packages, &packageFiles);
+  QStringList ids;
+  int loading = 0;
+  if (qSlicerAstroFileLoader::instance()->isEnabled())
+    {
+    loading = qSlicerAstroOpenPage::loadFilesInBackground(paths, &messages, &packages, &packageFiles);
+    }
+  else
+    {
+    ids = qSlicerAstroOpenPage::loadFiles(paths, &messages, &packages, &packageFiles);
+    }
   // the files of the packages: chosen by the user (on a page, with what failed)
   if (qSlicerAstroOpenPage::askPackageFiles(packages, packageFiles, messages))
     {
@@ -171,7 +181,7 @@ QStringList qSlicerAstroPageHost::openFiles(const QStringList& paths)
         {
         page->setDirectory(QFileInfo(paths.first()).absolutePath());
         }
-      page->showProblems(messages, !ids.isEmpty());
+      page->showProblems(messages, !ids.isEmpty() || loading > 0);
       }
     }
   return ids;

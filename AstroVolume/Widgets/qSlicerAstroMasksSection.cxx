@@ -94,6 +94,7 @@
 #include <vector>
 
 #include "qSlicerAstroDatasetSelector.h"
+#include "qSlicerAstroFileLoader.h"
 #include "qSlicerAstroMasksSection.h"
 #include "qSlicerAstroSegmentsTableStyler.h"
 #include "qSlicerAstroTheme.h"
@@ -1558,6 +1559,32 @@ bool qSlicerAstroMasksSection::saveMask(const QString& fileName)
       {
       return false;
       }
+    }
+  qSlicerAstroFileLoader* loader = qSlicerAstroFileLoader::instance();
+  if (loader->isEnabled())
+    {
+    // written in the background: the mask can be edited meanwhile
+    const QString file = QString::fromStdString(
+      vtkSlicerAstroVolumeLogic::GetFITSMaskFileName(path.toUtf8().constData()));
+    const bool prepared = logic->PrepareFITSMaskStorage(mask, d->Volume);
+    const int id = prepared ? loader->save(mask, file) : 0;
+    d->Status->setText(id ? tr("Exporting %1").arg(file) :
+      (prepared ? loader->saveError() : QString::fromStdString(logic->GetLastMaskSaveError())));
+    if (id)
+      {
+      QObject* context = new QObject(this);
+      QObject::connect(loader, &qSlicerAstroFileLoader::jobFinished, context,
+        [d, context, id, file](int finished, const QString& result, const QStringList&, const QString& error)
+        {
+        if (finished == id)
+          {
+          d->Status->setText(result == "failed" ? error : (result == "cancelled" ?
+            qSlicerAstroMasksSection::tr("Not exported") : qSlicerAstroMasksSection::tr("Exported %1").arg(file)));
+          context->deleteLater();
+          }
+        });
+      }
+    return id != 0;
     }
   QApplication::setOverrideCursor(Qt::WaitCursor);
   const bool saved = logic->SaveFITSMask(mask, d->Volume, path.toUtf8().constData());

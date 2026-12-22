@@ -51,6 +51,7 @@ public:
   QString SpectralUnit;
   QWidget* ExtensionRow{nullptr};
   QComboBox* Extension{nullptr};
+  QLabel* Searching{nullptr};
   QLabel* Whole{nullptr};
   QLabel* Part{nullptr};
   QLabel* Velocities{nullptr};
@@ -87,6 +88,13 @@ qSlicerAstroSubCubeWidget::qSlicerAstroSubCubeWidget(QWidget* parent)
   extensionLayout->addWidget(d->Extension);
   layout->addWidget(d->ExtensionRow);
   QObject::connect(d->Extension, SIGNAL(currentIndexChanged(int)), this, SLOT(onExtensionChanged(int)));
+
+  d->Searching = new QLabel(tr("Looking for other extensions in the compressed file"), this);
+  d->Searching->setObjectName("SubCubeSearching");
+  d->Searching->setProperty("astroRole", "label");
+  d->Searching->setWordWrap(true);
+  d->Searching->hide();
+  layout->addWidget(d->Searching);
 
   d->Whole = new QLabel(this);
   d->Whole->setProperty("astroRole", "monoLabel");
@@ -165,8 +173,32 @@ bool qSlicerAstroSubCubeWidget::setFile(const QString& fileName, int hduNumber)
   d->FileName = fileName;
   QList<int> numbers;
   QStringList texts;
-  qSlicerAstroSubCubePage::imageExtensions(fileName, numbers, texts);
+  const bool complete = qSlicerAstroSubCubePage::findImageExtensions(fileName, numbers, texts, this,
+    [this, fileName, hduNumber](const QList<int>& allNumbers, const QStringList& allTexts)
+      {
+      Q_D(qSlicerAstroSubCubeWidget);
+      if (d->FileName != fileName)
+        {
+        return;
+        }
+      d->Searching->hide();
+      if (!allNumbers.isEmpty())
+        {
+        d->DefaultHDUNumber = allNumbers.first();
+        // (the choice made meanwhile is kept)
+        this->setExtensions(allNumbers, allTexts, d->HDUNumber > 0 ? d->HDUNumber : hduNumber);
+        }
+      });
+  d->Searching->setVisible(!complete);
   d->DefaultHDUNumber = numbers.isEmpty() ? hduNumber : numbers.first();
+  const int current = this->setExtensions(numbers, texts, hduNumber);
+  return this->readDescription(current >= 0 ? numbers[current] : hduNumber);
+}
+
+//-----------------------------------------------------------------------------
+int qSlicerAstroSubCubeWidget::setExtensions(const QList<int>& numbers, const QStringList& texts, int hduNumber)
+{
+  Q_D(qSlicerAstroSubCubeWidget);
   int current = -1;
   {
   const QSignalBlocker blocker(d->Extension);
@@ -185,7 +217,7 @@ bool qSlicerAstroSubCubeWidget::setFile(const QString& fileName, int hduNumber)
   view->setTextElideMode(Qt::ElideNone);
   view->setMinimumWidth(view->sizeHintForColumn(0) + 2 * view->frameWidth() + 16);
   d->ExtensionRow->setVisible(numbers.size() > 1);
-  return this->readDescription(current >= 0 ? numbers[current] : hduNumber);
+  return current;
 }
 
 //-----------------------------------------------------------------------------

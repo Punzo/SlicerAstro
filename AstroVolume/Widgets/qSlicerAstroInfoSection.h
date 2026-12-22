@@ -109,6 +109,7 @@ protected slots:
 protected:
   void fillKeywords();
   void updateExtensions();
+  void setExtensions(const QList<int>& numbers, const QStringList& texts);
   /// Chooses the line most likely in the wavelengths of the data
   void preselectLine();
   /// Shows the rest frequency of the data in the Rest frequency row

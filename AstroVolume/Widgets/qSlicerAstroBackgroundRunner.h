@@ -72,6 +72,8 @@ public:
   /// True while run() runs a computation (also nested) or jobs started with
   /// start() run.
   static bool isRunning();
+  /// True while run() runs a computation: its data must stay in the scene
+  static bool isBlocking();
 
   /// Start work in a worker thread and return at once: the user interface is
   /// NOT blocked (the user keeps working while the work runs). The progress

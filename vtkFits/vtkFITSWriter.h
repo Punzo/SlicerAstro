@@ -21,10 +21,8 @@
 #ifndef __vtkFITSWriter_h
 #define __vtkFITSWriter_h
 
-// FITS includes
-#include "vtkAstroFitsio.h"
-
-// VTK includes
+// VTK includes (not CFITSIO: on Windows it brings windows.h, whose macros
+// rename the methods of the headers included later, e.g. GetTempFileName)
 #include "vtkWriter.h"
 
 // VTK declaration
@@ -108,7 +106,6 @@ protected:
 
   AttributeMapType *Attributes;
 
-  fitsfile *fptr;
   int WriteStatus;
   std::atomic<double> WriteProgress{0.};
   std::atomic<bool> WriteCancelled{false};

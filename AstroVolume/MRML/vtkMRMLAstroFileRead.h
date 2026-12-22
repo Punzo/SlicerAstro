@@ -83,9 +83,6 @@ public:
   //@}
 
   /// Read the file (any thread, once). False: an error (GetErrorMessage) or
-  /// The reason of the failure in a few words, for the user (without the file
-  /// name; GetErrorMessage has the details)
-  std::string GetErrorSummary() const;
   /// cancelled.
   bool Execute();
   bool IsExecuted() const { return this->Executed; }
@@ -102,6 +99,9 @@ public:
   //@{
   bool GetSuccess() const { return this->Success; }
   std::string GetErrorMessage() const { return this->ErrorMessage; }
+  /// The reason of the failure in a few words, for the user (without the file
+  /// name; GetErrorMessage has the details)
+  std::string GetErrorSummary() const;
   /// The reader: the header of the file and its WCS
   vtkFITSReader* GetReader() { return this->Reader; }
   /// The voxels (spacing 1, origin 0); nullptr: not read. Their ranges are

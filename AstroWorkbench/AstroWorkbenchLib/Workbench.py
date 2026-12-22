@@ -20,7 +20,7 @@ from . import About
 from . import Contours
 from . import Sections
 from .Inspector import Inspector
-from .Views import ViewDecorator, ViewVisibility, fitThreeDView
+from .Views import ProgressRing, RemainingTime, ViewDecorator, ViewVisibility, fitThreeDView
 from . import Scenes
 
 ERROR_LOG_TOOLTIP = "Error log: messages, warnings and errors (Ctrl+0)"
@@ -531,6 +531,65 @@ class ElidedLabel(qt.QLabel):
         self.toolTip = self.fullText if elided != self.fullText else ""
 
 
+class LoadingCard(qt.QFrame):
+    """A file being loaded or saved in the background (qSlicerAstroFileLoader):
+    its name, a progress ring, the time left and Cancel; the error and Close
+    when it failed."""
+
+    def __init__(self, loader, jobId, parent=None):
+        qt.QFrame.__init__(self, parent)
+        self.jobId = jobId
+        self.state = ""
+        self.remaining = RemainingTime()
+        self.setObjectName(f"LoadingCard_{jobId}")
+        self.setProperty("astroRole", "datasetCard")
+        layout = qt.QVBoxLayout(self)
+        layout.setContentsMargins(12, 10, 8, 10)
+        layout.setSpacing(4)
+        row = qt.QHBoxLayout()
+        row.setSpacing(8)
+        self.ring = ProgressRing()
+        row.addWidget(self.ring)
+        self.nameLabel = ElidedLabel("", qt.Qt.ElideMiddle)
+        row.addWidget(self.nameLabel, 1)
+        self.button = qt.QPushButton("Cancel")
+        self.button.setObjectName("LoadingCancelButton")
+        self.button.setProperty("astroRole", "ghost")
+        self.button.connect("clicked()", lambda: loader.cancel(self.jobId))
+        row.addWidget(self.button)
+        layout.addLayout(row)
+        self.stateLabel = qt.QLabel()
+        self.stateLabel.setProperty("astroRole", "label")
+        self.stateLabel.wordWrap = True
+        layout.addWidget(self.stateLabel)
+
+    def setJob(self, job):
+        """A job of the loader (qSlicerAstroFileLoader::jobs)."""
+        self.state = job["state"]
+        self.nameLabel.fullText = job["name"]
+        self.nameLabel.setText(job["name"])
+        failed = self.state == "failed"
+        self.ring.visible = not failed
+        self.button.text = "Close" if failed else "Cancel"
+        self.button.toolTip = "Remove this message" if failed else \
+            ("Stop saving this file: an existing file is not changed" if job["save"] else "Stop loading this file")
+        self.button.enabled = self.state not in ("cancelling", "adding")
+        if failed:
+            self.stateLabel.text = job["error"]
+        elif self.state in ("reading", "writing"):
+            self.setProgress(job["progress"])
+        else:
+            self.stateLabel.text = {"waiting": "Waiting to be saved" if job["save"] else "Waiting", "cancelling": "Cancelling",
+                                    "adding": "Adding to the scene"}.get(self.state, "")
+
+    def setProgress(self, fraction):
+        self.ring.setFraction(fraction)
+        seconds = self.remaining.update(fraction)
+        if self.state in ("reading", "writing"):
+            text = f"{'Saving' if self.state == 'writing' else 'Loading'} {100 * fraction:.0f}%"
+            self.stateLabel.text = text if seconds is None else f"{text}, {RemainingTime.text(seconds)}"
+
+
 class DatasetDrawer(qt.QFrame):
     """Datasets with previews computed from the data, and the sample data."""
 
@@ -575,6 +634,15 @@ class DatasetDrawer(qt.QFrame):
         self.filterEdit.addAction(theme().icon("search", "subtle"), qt.QLineEdit.LeadingPosition)
         self.filterEdit.connect("textChanged(QString)", lambda text: self.applyFilter())
         pageLayout.addWidget(self.filterEdit)
+        # the files being loaded in the background
+        self.loadingWidget = qt.QWidget()
+        self.loadingWidget.setObjectName("LoadingFiles")
+        self.loadingLayout = qt.QVBoxLayout(self.loadingWidget)
+        self.loadingLayout.setContentsMargins(0, 0, 4, 0)
+        self.loadingLayout.setSpacing(8)
+        self.loadingWidget.hide()
+        self.loadingCards = {}
+        pageLayout.addWidget(self.loadingWidget)
         scroll = qt.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(qt.QFrame.NoFrame)
@@ -597,6 +665,45 @@ class DatasetDrawer(qt.QFrame):
         self.scenesPage = Scenes.ScenesPage(workbench)
         self.scenesPage.setObjectName("ScenesPage")
         self.stack.addWidget(self.scenesPage)
+
+        self.loader = slicer.app.property("SlicerAstroFileLoader")
+        if self.loader is not None:
+            self.loader.connect("jobsChanged()", self.refreshLoading)
+            self.loader.connect("progressChanged(int,double)", self.onLoadingProgress)
+            self.refreshLoading()
+
+    def cleanup(self):
+        """The drawer is deleted: the loader lives with the application."""
+        if self.loader is not None:
+            self.loader.disconnect("jobsChanged()", self.refreshLoading)
+            self.loader.disconnect("progressChanged(int,double)", self.onLoadingProgress)
+            self.loader = None
+
+    def refreshLoading(self):
+        """One card for each file being loaded, waiting or failed."""
+        jobs = self.loader.jobs()
+        ids = [job["id"] for job in jobs]
+        for jobId in [jobId for jobId in self.loadingCards if jobId not in ids]:
+            card = self.loadingCards.pop(jobId)
+            self.loadingLayout.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        added = False
+        for job in jobs:
+            if job["id"] not in self.loadingCards:
+                self.loadingCards[job["id"]] = LoadingCard(self.loader, job["id"])
+                self.loadingLayout.addWidget(self.loadingCards[job["id"]])
+                added = True
+            self.loadingCards[job["id"]].setJob(job)
+        self.loadingWidget.visible = bool(jobs)
+        self.emptyLabel.visible = not jobs and not self.cards
+        if added:
+            # (after the page the file was opened from has closed)
+            qt.QTimer.singleShot(0, self.workbench.showLoading)
+
+    def onLoadingProgress(self, jobId, fraction):
+        if jobId in self.loadingCards:
+            self.loadingCards[jobId].setProgress(fraction)
 
     def showPage(self, name):
         if name == "scenes":
@@ -628,7 +735,7 @@ class DatasetDrawer(qt.QFrame):
             self.productsExpanded.pop(activeID, None)
             self.productsExpanded.pop(lastActiveID, None)
         self.lastActiveID = activeID
-        self.emptyLabel.visible = not datasets
+        self.emptyLabel.visible = not datasets and not self.loadingCards
         for volume in datasets:
             card = slicer.qSlicerAstroDatasetCard()
             card.setObjectName(f"DatasetCard_{volume.GetID()}")
@@ -2376,6 +2483,12 @@ class Workbench:
         self.rail.buttons[name].checked = True
         self.drawer.showPage(name)
 
+    def showLoading(self):
+        """The cards of the files being loaded are in the Datasets drawer,
+        hidden by the pages of the Workbench."""
+        if self.active and self.page and self.drawer is not None and self.drawer.loadingCards:
+            self.showDrawerPage("data")
+
     def isHomeVisible(self):
         return self.home is not None and self.page == "home"
 
@@ -2614,6 +2727,7 @@ class Workbench:
             self.sky = None
         self.page = ""
         self.header.cleanup()
+        self.drawer.cleanup()
         self.scrubberBar.cleanup()
         self.statusBar.cleanup()
         self.inspector.cleanup()

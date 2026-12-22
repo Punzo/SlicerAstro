@@ -21,6 +21,10 @@
 
 #include "qSlicerAstroPage.h"
 #include <QScopedPointer>
+#include <QVariantMap>
+
+// STD includes
+#include <functional>
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
@@ -74,9 +78,24 @@ public:
   /// for the choice): hduNumber (in and out) and subExtent (out); returns
   /// the choice
   static int ask(const QString& fileName, int* hduNumber, QWidget* parent, int subExtent[6]);
+  /// Data that would take a large part of the memory (more than
+  /// SlicerAstro/LargeDataFraction of the settings, default a quarter): asks
+  /// which extension and part to load (ask), set in the properties of the
+  /// loading ("hdu", "subExtent"). Not asked if already chosen ("subExtent",
+  /// "askLargeData" = false), without a main window and in the tests. False:
+  /// the user cancelled the loading.
+  static bool askLargeData(QVariantMap& properties);
   /// The image extensions of a file (HDU numbers and "NAME · 134×70×83 ·
-  /// Jy/beam" texts), read from the headers and cached by file and date
-  static void imageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts);
+  /// Jy/beam" texts), read from the headers and kept until the file changes.
+  /// All the data of a file compressed as a whole (.gz) are decompressed to find
+  /// its extensions: false if they are not all known yet (numbers and texts: up
+  /// to the first image), then they are searched in a worker thread and found is
+  /// called with all of them in the GUI thread, if context still exists. The
+  /// search is stopped when nobody waits for it.
+  static bool findImageExtensions(const QString& fileName, QList<int>& numbers, QStringList& texts, QObject* context,
+                                  const std::function<void(const QList<int>&, const QStringList&)>& found);
+  /// The application quits: the searches are stopped
+  static void stopFindingExtensions();
 
 signals:
   /// The choice is made (Cancelled when the page is closed)
