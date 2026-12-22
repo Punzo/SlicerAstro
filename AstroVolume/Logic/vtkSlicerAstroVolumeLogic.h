@@ -234,6 +234,13 @@ public:
   /// VolumeRenderingQuality: Adaptive, Normal, Maximum), also of new 3D views
   void SetDefaultVolumeRenderingQuality(int quality);
   int GetDefaultVolumeRenderingQuality() const { return this->DefaultVolumeRenderingQuality; }
+  /// Memory of the graphics card for the GPU ray casting of the 3D views, in
+  /// MB (vtkMRMLViewNode::GPUMemorySize), also of new 3D views; 0: the memory
+  /// the graphics driver reports. The cubes that do not fit in it are
+  /// rendered from bricks kept in memory (out of core). -1 (default): the
+  /// views are not changed.
+  void SetGPUMemorySize(int megabytes);
+  int GetGPUMemorySize() const { return this->GPUMemorySize; }
 
   /// The renderer of the volume renderings: "GPU" (ray casting on the
   /// graphics card, the default) or "CPU". It is the method of the new
@@ -1250,6 +1257,7 @@ protected:
   double AutoShow3DMaximumMegabytes{1024.};
   bool SaveCompressed{false};
   int DefaultVolumeRenderingQuality{-1};
+  int GPUMemorySize{-1};
   /// the settings above on the scene (default nodes, 3D views)
   void ApplySceneSettings();
 

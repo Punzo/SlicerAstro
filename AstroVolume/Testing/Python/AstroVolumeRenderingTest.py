@@ -83,6 +83,8 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         self.test_RenderingSection()
         self.setUp()
         self.test_AdvancedRendering()
+        self.setUp()
+        self.test_GPUMemorySetting()
 
     def test_EnsureMinimumTransferFunctionGap(self):
         # Points 1e-9 apart, as created by Slicer for a threshold equal to the
@@ -785,3 +787,101 @@ class AstroVolumeRenderingTestTest(ScriptedLoadableModuleTest):
         self.assertFunctionsEqual(self.functionNodes(volumeProperty),
                                   self.functionNodes(presets[index].GetVolumeProperty()), 0.0)
 
+    def test_GPUMemorySetting(self):
+        """Settings > 3D views > Graphics card memory: Automatic (the memory
+        the driver reports) or a value set; the 3D views, new ones and the GPU
+        ray casting of a cube follow at once, and Slicer's own setting too."""
+        import AstroSampleData
+
+        settings = qt.QSettings()
+        keys = ("SlicerAstro/GPUMemoryMegabytes", "SlicerAstro/GPUMemorySetMegabytes", "VolumeRendering/GPUMemorySize")
+        saved = {key: settings.value(key) for key in keys}
+        try:
+            volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+            section = slicer.qSlicerAstroRenderingSection()
+            section.setVolumeNode(volumeNode)
+            section.setRenderingVisible(True)
+            slicer.app.processEvents()
+            page = slicer.qSlicerAstroSettingsPage()
+            button = slicer.util.findChild(page, "SettingsGPUMemoryButton")
+            field = slicer.util.findChild(page, "SettingsGPUMemoryField")
+            # what Automatic means here: a sentence, the memory read once
+            reported = slicer.qSlicerAstroSettingsPage.reportedGPUMemoryMegabytes()
+            self.assertGreaterEqual(reported, -1.)
+            self.assertTrue(slicer.qSlicerAstroSettingsPage.automaticGPUMemoryText().startswith("Automatic:"))
+
+            def viewSizes():
+                return [view.GetGPUMemorySize() for view in slicer.util.getNodesByClass("vtkMRMLViewNode")]
+
+            # a value set: the views, the default of new views, Slicer's setting
+            page.setGPUMemoryMegabytes(3072)
+            self.assertEqual(slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes(), 3072)
+            self.assertEqual(button.currentIndex, 1)
+            self.assertTrue(field.enabled)
+            self.assertAlmostEqual(field.value, 3.)
+            self.assertEqual(set(viewSizes()), {3072})
+            self.assertEqual(slicer.mrmlScene.GetDefaultNodeByClass("vtkMRMLViewNode").GetGPUMemorySize(), 3072)
+            self.assertEqual(settings.value("VolumeRendering/GPUMemorySize"), "3072 MB")
+            newView = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLViewNode")
+            self.assertEqual(newView.GetGPUMemorySize(), 3072)
+            slicer.mrmlScene.RemoveNode(newView)
+            # the GPU ray casting of the cube
+            displayNode = slicer.modules.volumerendering.logic().GetFirstVolumeRenderingDisplayNode(volumeNode)
+            layoutManager = slicer.app.layoutManager()
+            for index in range(layoutManager.threeDViewCount):
+                view = layoutManager.threeDWidget(index).threeDView()
+                if not displayNode.IsDisplayableInView(view.mrmlViewNode().GetID()):
+                    continue
+                manager = view.displayableManagerByClassName("vtkMRMLVolumeRenderingDisplayableManager")
+                mapper = manager.GetVolumeMapper(volumeNode)
+                if hasattr(mapper, "GetMaxMemoryInBytes") and displayNode.IsA("vtkMRMLGPURayCastVolumeRenderingDisplayNode"):
+                    self.assertEqual(mapper.GetMaxMemoryInBytes(), 3072 * 2**20)
+
+            # the field: GB
+            field.value = 1.5
+            self.assertEqual(slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes(), 1536)
+            self.assertEqual(set(viewSizes()), {1536})
+            # its steps: the powers of 2, from 128 MB to the memory of the
+            # card; other values typed
+            spinBox = field.spinBox()
+
+            def stepsFrom(value, *directions):
+                field.value = value
+                steps = []
+                for step in directions:
+                    step()
+                    steps.append(slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes())
+                return steps
+            up, down = spinBox.stepUp, spinBox.stepDown
+            field.setPowerOfTwoSteps(True)
+            self.assertEqual(stepsFrom(12., up, down, down), [16384, 8192, 4096])
+            # a card of 10 GB
+            field.setPowerOfTwoSteps(True, 10.)
+            self.assertEqual(stepsFrom(4., up, up, up, down), [8192, 10240, 10240, 8192])
+            self.assertEqual(stepsFrom(24., up, down), [24576, 16384])
+            field.value = 1.
+            steps = []
+            for _ in range(4):
+                spinBox.stepDown()
+                steps.append((slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes(), spinBox.cleanText))
+            self.assertEqual(steps, [(512, "0.5"), (256, "0.25"), (128, "0.125"), (128, "0.125")])
+            field.value = 1.5
+            self.assertEqual(set(viewSizes()), {1536})
+
+            # Automatic: 0 in the views (the driver), the field greyed, the
+            # value set kept for Set
+            button.setCurrentIndex(0)
+            self.assertEqual(slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes(), 0)
+            self.assertEqual(set(viewSizes()), {0})
+            self.assertFalse(field.enabled)
+            self.assertEqual(settings.value("VolumeRendering/GPUMemorySize"), "0 MB (Default)")
+            button.setCurrentIndex(1)
+            self.assertEqual(slicer.qSlicerAstroSettingsPage.gpuMemoryMegabytes(), 1536)
+            self.assertEqual(set(viewSizes()), {1536})
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    settings.remove(key)
+                else:
+                    settings.setValue(key, value)
+            slicer.qSlicerAstroSettingsPage.applySettings()

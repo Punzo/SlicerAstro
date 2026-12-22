@@ -30,10 +30,66 @@
 #include "qSlicerAstroValueField.h"
 #include "qSlicerAstroTheme.h"
 
+namespace
+{
+//-----------------------------------------------------------------------------
+// A spin box that can step to the next power of 2 (the arrow keys, the wheel)
+class StepSpinBox : public QDoubleSpinBox
+{
+public:
+  using QDoubleSpinBox::QDoubleSpinBox;
+
+  bool PowersOfTwo{false};
+  // the last step up (0: none)
+  double LastStep{0.};
+
+  void stepBy(int steps) override
+  {
+    if (!this->PowersOfTwo)
+      {
+      QDoubleSpinBox::stepBy(steps);
+      return;
+      }
+    // what is being typed counts first, as in QDoubleSpinBox
+    this->interpretText();
+    double value = this->value();
+    const int direction = steps > 0 ? 1 : -1;
+    for (int step = 0; step != steps && value > 0.; step += direction)
+      {
+      // from a value between two powers (e.g. 12), the nearest on that side
+      const double exponent = std::log2(value);
+      const double next = std::exp2(direction > 0 ? std::floor(exponent) + 1. : std::ceil(exponent) - 1.);
+      // (a larger value typed stays)
+      value = direction > 0 && this->LastStep > 0. ? std::max(value, std::min(next, this->LastStep)) : next;
+      }
+    this->setValue(value);
+    this->selectAll();
+  }
+
+  QString textFromValue(double value) const override
+  {
+    QString text = QDoubleSpinBox::textFromValue(value);
+    const QString point = this->locale().decimalPoint();
+    if (this->PowersOfTwo && text.contains(point))
+      {
+      while (text.endsWith(this->locale().zeroDigit()))
+        {
+        text.chop(1);
+        }
+      if (text.endsWith(point))
+        {
+        text.chop(point.size());
+        }
+      }
+    return text;
+  }
+};
+}
+
 //-----------------------------------------------------------------------------
 qSlicerAstroValueField::qSlicerAstroValueField(QWidget* parent)
   : QFrame(parent)
-  , SpinBox(new QDoubleSpinBox(this))
+  , SpinBox(new StepSpinBox(this))
   , LeadingLabel(new QLabel(this))
   , UnitLabel(new QLabel(this))
 {
@@ -197,6 +253,16 @@ void qSlicerAstroValueField::setRange(double minimum, double maximum)
 void qSlicerAstroValueField::setSingleStep(double step)
 {
   this->SpinBox->setSingleStep(step);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroValueField::setPowerOfTwoSteps(bool powers, double last)
+{
+  StepSpinBox* spinBox = static_cast<StepSpinBox*>(this->SpinBox);
+  spinBox->PowersOfTwo = powers;
+  spinBox->LastStep = last;
+  // the value shown again, with or without trailing zeros
+  this->setDecimals(this->decimals());
 }
 
 //-----------------------------------------------------------------------------

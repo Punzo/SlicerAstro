@@ -50,6 +50,7 @@
 
 // STD includes
 #include <algorithm>
+#include <cmath>
 
 // AstroVolume includes
 #include "qSlicerAstroMessageWidget.h"
@@ -61,10 +62,33 @@
 
 namespace
 {
+// The GPU memory the driver reports: vtkOpenGLRenderWindow::
+// GetGPUMemoryInBytes() of the VTK of SlicerAstroApp (Punzo/VTK); -1 with a
+// VTK without it (3D Slicer: its default, 256 MB, is used)
+template <typename TWindow>
+auto ReportedGPUMemory(TWindow* window, int) -> decltype(window->GetGPUMemoryInBytes(), double())
+{
+  return static_cast<double>(window->GetGPUMemoryInBytes());
+}
+template <typename TWindow>
+double ReportedGPUMemory(TWindow*, long)
+{
+  return -1.;
+}
+
 const char* SaveCompressedKey = "SlicerAstro/SaveCompressed";
 const char* QualityKey = "SlicerAstro/VolumeRenderingQuality";
 const char* MethodKey = "SlicerAstro/VolumeRenderingMethod";
 const char* AutoShow3DKey = "SlicerAstro/AutoShow3DMaximumMegabytes";
+// MB, 0: the memory the graphics driver reports; the last value set, kept
+// while the setting is automatic; Slicer's own setting (its Volume rendering
+// settings, applied by Slicer to the views at startup)
+const char* GPUMemoryKey = "SlicerAstro/GPUMemoryMegabytes";
+const char* GPUMemorySetKey = "SlicerAstro/GPUMemorySetMegabytes";
+// the least that can be set in the page: that of the 3D views of Slicer
+// (vtkMRMLVolumeRenderingDisplayableManager)
+const double MinimumGPUMemoryMegabytes = 128.;
+const char* SlicerGPUMemoryKey = "VolumeRendering/GPUMemorySize";
 const char* LargeDataKey = "SlicerAstro/LargeDataFraction";
 const char* ScenesKey = "SlicerAstro/ScenesDirectory";
 const char* VODirectoryKey = "SlicerAstro/VODirectory";
@@ -119,6 +143,8 @@ public:
   qSlicerAstroSegmentedButton* MethodButton{nullptr};
   qSlicerAstroSegmentedButton* QualityButton{nullptr};
   qSlicerAstroValueField* AutoShowField{nullptr};
+  qSlicerAstroSegmentedButton* GPUMemoryButton{nullptr};
+  qSlicerAstroValueField* GPUMemoryField{nullptr};
   QCheckBox* CompressedCheckBox{nullptr};
   QLineEdit* ScenesEdit{nullptr};
   qSlicerAstroValueField* LargeDataField{nullptr};
@@ -178,6 +204,32 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->QualityButton->addButton(Tr("Maximum"), Tr("Finest sampling of the data (slow with large cubes)."));
   this->addRow(views, Tr("Quality"), Tr("Sampling of the data while the view moves and at rest."),
                d->QualityButton);
+  // GPU memory: automatic (the driver) or set (GB)
+  QWidget* memory = new QWidget(this);
+  memory->setObjectName("SettingsGPUMemory");
+  QHBoxLayout* memoryLayout = new QHBoxLayout(memory);
+  memoryLayout->setContentsMargins(0, 0, 0, 0);
+  memoryLayout->setSpacing(8);
+  d->GPUMemoryButton = new qSlicerAstroSegmentedButton(memory);
+  d->GPUMemoryButton->setObjectName("SettingsGPUMemoryButton");
+  d->GPUMemoryButton->addButton(Tr("Automatic"), automaticGPUMemoryText());
+  d->GPUMemoryButton->addButton(Tr("Set"), Tr("The memory given on the right, e.g. less than the graphics "
+                                               "card has when other programs use it too."));
+  d->GPUMemoryField = new qSlicerAstroValueField(memory);
+  d->GPUMemoryField->setObjectName("SettingsGPUMemoryField");
+  d->GPUMemoryField->setUnit("GB");
+  d->GPUMemoryField->setDecimals(3);
+  d->GPUMemoryField->setRange(MinimumGPUMemoryMegabytes / 1024., 1024.);
+  // 0.125, 0.25, 0.5, 1, 2, 4... GB up to the memory of the card (10 GB: 4, 8, 10);
+  // other values typed
+  d->GPUMemoryField->setPowerOfTwoSteps(true, std::max(0., reportedGPUMemoryMegabytes()) / 1024.);
+  d->GPUMemoryField->setFixedWidth(110);
+  memoryLayout->addWidget(d->GPUMemoryButton);
+  memoryLayout->addWidget(d->GPUMemoryField);
+  this->addRow(views, Tr("Graphics card memory"),
+               Tr("Memory of the graphics card for the 3D views: the cubes larger than three quarters of it are "
+                  "rendered from bricks kept in memory, at the resolution of the screen. %1")
+                 .arg(automaticGPUMemoryText()), memory);
   d->AutoShowField = new qSlicerAstroValueField(this);
   d->AutoShowField->setObjectName("SettingsAutoShowField");
   d->AutoShowField->setUnit("MB");
@@ -306,6 +358,22 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
                    &qSlicerAstroSettingsPage::setVolumeRenderingQuality);
   QObject::connect(d->AutoShowField, &qSlicerAstroValueField::valueChanged, this,
                    &qSlicerAstroSettingsPage::setAutoShow3DMaximumMegabytes);
+  QObject::connect(d->GPUMemoryButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this, [this](int index)
+    {
+    if (index == 0)
+      {
+      this->setGPUMemoryMegabytes(0.);
+      return;
+      }
+    // Set: the last value set, otherwise the memory reported (4 GB unknown)
+    const double reported = reportedGPUMemoryMegabytes();
+    const double set = QSettings().value(GPUMemorySetKey, reported > 0. ? reported : 4096.).toDouble();
+    this->setGPUMemoryMegabytes(std::max(MinimumGPUMemoryMegabytes, set));
+    });
+  QObject::connect(d->GPUMemoryField, &qSlicerAstroValueField::valueChanged, this, [this](double gigabytes)
+    {
+    this->setGPUMemoryMegabytes(gigabytes * 1024.);
+    });
   QObject::connect(d->LargeDataField, &qSlicerAstroValueField::valueChanged, this,
                    &qSlicerAstroSettingsPage::setLargeDataPercent);
   QObject::connect(d->ScenesEdit, &QLineEdit::editingFinished, this, [this, d]()
@@ -374,15 +442,22 @@ QString qSlicerAstroSettingsPage::volumeRenderingMethod()
 }
 
 //-----------------------------------------------------------------------------
-QString qSlicerAstroSettingsPage::openGLRenderer()
+namespace
 {
-  // read once (a window of one pixel, not shown; on Linux it needs a
-  // display)
+struct OpenGLInfo
+{
+  QString Renderer;
+  double MemoryMegabytes{0.}; // 0: not reported, -1: not readable (VTK)
+};
+
+// read once (a window of one pixel, not shown; on Linux it needs a display)
+const OpenGLInfo& ReadOpenGLInfo()
+{
   static bool read = false;
-  static QString renderer;
+  static OpenGLInfo info;
   if (read)
     {
-    return renderer;
+    return info;
     }
   read = true;
   vtkNew<vtkRenderWindow> window;
@@ -392,7 +467,7 @@ QString qSlicerAstroSettingsPage::openGLRenderer()
   vtkOpenGLRenderWindow* openGLWindow = vtkOpenGLRenderWindow::SafeDownCast(window);
   if (!openGLWindow || !window->GetInitialized())
     {
-    return renderer;
+    return info;
     }
   // "OpenGL renderer string:  <name>"
   const QString capabilities = QString::fromUtf8(openGLWindow->ReportCapabilities());
@@ -401,12 +476,51 @@ QString qSlicerAstroSettingsPage::openGLRenderer()
     {
     if (line.startsWith(prefix))
       {
-      renderer = line.mid(prefix.size()).trimmed();
+      info.Renderer = line.mid(prefix.size()).trimmed();
       break;
       }
     }
+  openGLWindow->MakeCurrent();
+  const double bytes = ReportedGPUMemory(openGLWindow, 0);
+  info.MemoryMegabytes = bytes > 0. ? bytes / (1024. * 1024.) : (bytes < 0. ? -1. : 0.);
   window->Finalize();
-  return renderer;
+  return info;
+}
+} // end of anonymous namespace
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroSettingsPage::openGLRenderer()
+{
+  return ReadOpenGLInfo().Renderer;
+}
+
+//-----------------------------------------------------------------------------
+double qSlicerAstroSettingsPage::reportedGPUMemoryMegabytes()
+{
+  return ReadOpenGLInfo().MemoryMegabytes;
+}
+
+//-----------------------------------------------------------------------------
+double qSlicerAstroSettingsPage::gpuMemoryMegabytes()
+{
+  return std::max(0., QSettings().value(GPUMemoryKey, 0.).toDouble());
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroSettingsPage::automaticGPUMemoryText()
+{
+  const double reported = reportedGPUMemoryMegabytes();
+  if (reported > 0.)
+    {
+    return qSlicerAstroSettingsPage::tr("Automatic: %1 GB, reported by the graphics driver.")
+      .arg(reported / 1024., 0, 'f', 1);
+    }
+  if (reported < 0.)
+    {
+    return qSlicerAstroSettingsPage::tr("Automatic: 256 MB, the default of 3D Slicer.");
+    }
+  return qSlicerAstroSettingsPage::tr("Automatic: not reported by the graphics driver; the cubes are rendered "
+                                      "from bricks only when larger than the largest 3D texture.");
 }
 
 //-----------------------------------------------------------------------------
@@ -476,6 +590,7 @@ void qSlicerAstroSettingsPage::applySettings(vtkSlicerAstroVolumeLogic* logic)
   logic->SetSaveCompressed(saveCompressed());
   logic->SetDefaultVolumeRenderingQuality(volumeRenderingQuality());
   logic->SetAutoShow3DMaximumMegabytes(autoShow3DMaximumMegabytes());
+  logic->SetGPUMemorySize(static_cast<int>(std::lround(gpuMemoryMegabytes())));
   // the renderer of the new renderings (the renderings of the scene: when
   // the setting changes)
   logic->SetVolumeRenderingMethod(volumeRenderingMethod().toStdString(), false);
@@ -516,6 +631,14 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->QualityButton->setCurrentIndex(std::max(0, std::min(2, volumeRenderingQuality())));
   const QSignalBlocker autoShowBlocker(d->AutoShowField);
   d->AutoShowField->setValue(autoShow3DMaximumMegabytes());
+  const double memory = gpuMemoryMegabytes();
+  const double reported = reportedGPUMemoryMegabytes();
+  const QSignalBlocker memoryButtonBlocker(d->GPUMemoryButton);
+  d->GPUMemoryButton->setCurrentIndex(memory > 0. ? 1 : 0);
+  const QSignalBlocker memoryFieldBlocker(d->GPUMemoryField);
+  // automatic: the memory reported, shown greyed
+  d->GPUMemoryField->setValue((memory > 0. ? memory : (reported > 0. ? reported : 256.)) / 1024.);
+  d->GPUMemoryField->setEnabled(memory > 0.);
   const QSignalBlocker largeBlocker(d->LargeDataField);
   d->LargeDataField->setValue(largeDataPercent());
   const QSignalBlocker scenesBlocker(d->ScenesEdit);
@@ -667,6 +790,23 @@ void qSlicerAstroSettingsPage::setVolumeRenderingMethod(const QString& method)
     {
     logic->SetVolumeRenderingMethod(value.toStdString(), true);
     }
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setGPUMemoryMegabytes(double megabytes)
+{
+  const int value = static_cast<int>(std::lround(std::max(0., megabytes)));
+  QSettings settings;
+  settings.setValue(GPUMemoryKey, value);
+  if (value > 0)
+    {
+    settings.setValue(GPUMemorySetKey, value);
+    }
+  // Slicer's own setting follows (the text of its GPU memory selector), as
+  // it sets the views at startup
+  settings.setValue(SlicerGPUMemoryKey, value > 0 ? QString("%1 MB").arg(value) : QString("0 MB (Default)"));
+  applySettings();
   this->updateFromSettings();
 }
 

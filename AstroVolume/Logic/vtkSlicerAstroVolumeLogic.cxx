@@ -356,6 +356,13 @@ void vtkSlicerAstroVolumeLogic::SetDefaultVolumeRenderingQuality(int quality)
 }
 
 //----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetGPUMemorySize(int megabytes)
+{
+  this->GPUMemorySize = std::max(0, megabytes);
+  this->ApplySceneSettings();
+}
+
+//----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::SetVolumeRenderingMethod(const std::string& method, bool changeExisting)
 {
   if (!this->VolumeRenderingLogic)
@@ -403,28 +410,45 @@ void vtkSlicerAstroVolumeLogic::ApplySceneSettings()
   vtkNew<vtkMRMLAstroVolumeStorageNode> storageDefaults;
   storageDefaults->SetDefaultWriteFileExtension(this->SaveCompressed ? "fits.gz" : "fits");
   scene->AddDefaultNode(storageDefaults);
-  if (this->DefaultVolumeRenderingQuality < 0)
+  const bool quality = this->DefaultVolumeRenderingQuality >= 0;
+  const bool memory = this->GPUMemorySize >= 0;
+  if (!quality && !memory)
     {
     return;
     }
-  // the quality of the 3D views (and of new ones); the other defaults of new
-  // views (e.g. the surface smoothing of Slicer's Volume rendering settings)
-  // are kept
+  // the quality and the GPU memory of the 3D views (and of new ones); the
+  // other defaults of new views (e.g. the surface smoothing of Slicer's
+  // Volume rendering settings) are kept
   vtkNew<vtkMRMLViewNode> viewDefaults;
   if (vtkMRMLNode* previous = scene->GetDefaultNodeByClass("vtkMRMLViewNode"))
     {
     viewDefaults->Copy(previous);
     }
-  viewDefaults->SetVolumeRenderingQuality(this->DefaultVolumeRenderingQuality);
+  if (quality)
+    {
+    viewDefaults->SetVolumeRenderingQuality(this->DefaultVolumeRenderingQuality);
+    }
+  if (memory)
+    {
+    viewDefaults->SetGPUMemorySize(this->GPUMemorySize);
+    }
   scene->AddDefaultNode(viewDefaults);
   std::vector<vtkMRMLNode*> viewNodes;
   scene->GetNodesByClass("vtkMRMLViewNode", viewNodes);
   for (vtkMRMLNode* node : viewNodes)
     {
     vtkMRMLViewNode* viewNode = vtkMRMLViewNode::SafeDownCast(node);
-    if (viewNode && viewNode->GetVolumeRenderingQuality() != this->DefaultVolumeRenderingQuality)
+    if (!viewNode)
+      {
+      continue;
+      }
+    if (quality && viewNode->GetVolumeRenderingQuality() != this->DefaultVolumeRenderingQuality)
       {
       viewNode->SetVolumeRenderingQuality(this->DefaultVolumeRenderingQuality);
+      }
+    if (memory && viewNode->GetGPUMemorySize() != this->GPUMemorySize)
+      {
+      viewNode->SetGPUMemorySize(this->GPUMemorySize);
       }
     }
 }

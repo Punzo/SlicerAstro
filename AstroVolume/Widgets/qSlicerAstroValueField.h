@@ -54,6 +54,12 @@ public:
   void setDecimals(int decimals);
   Q_INVOKABLE void setRange(double minimum, double maximum);
   Q_INVOKABLE void setSingleStep(double step);
+  /// Steps to the next power of 2 (0.25, 0.5, 1, 2, 4..., e.g. a memory in
+  /// GB) instead of the single step, shown without trailing zeros. Any value
+  /// can be typed (false by default).
+  /// \a last: the last step up (e.g. the memory of the card, 10: 4, 8, 10);
+  /// 0: the powers up to the maximum
+  Q_INVOKABLE void setPowerOfTwoSteps(bool powers, double last = 0.);
   Q_INVOKABLE QDoubleSpinBox* spinBox() const;
 
 public slots:

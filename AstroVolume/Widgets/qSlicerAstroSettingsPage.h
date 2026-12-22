@@ -30,8 +30,8 @@ class vtkSlicerAstroVolumeLogic;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// Settings of SlicerAstro, a page in place of the views (no dialog):
-/// appearance, 3D views (renderer GPU or CPU, quality, cubes shown in 3D
-/// automatically), files (compressed FITS, scenes folder), loading (a part
+/// appearance, 3D views (renderer GPU or CPU, quality, memory of the graphics
+/// card, cubes shown in 3D automatically), files (compressed FITS, scenes folder), loading (a part
 /// of large files) and the sky search. The changes apply at once and are
 /// kept in the application settings (keys SlicerAstro/...).
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSettingsPage : public qSlicerAstroPage
@@ -50,7 +50,8 @@ public:
   /// of its views); the page (one per window)
   static qSlicerAstroSettingsPage* showSettings(QWidget* parent = nullptr);
 
-  /// Values (for scripts and tests)
+  /// Values (Python: slicer.qSlicerAstroSettingsPage.name(), by the
+  /// decorators of qSlicerAstroVolumeModuleWidgetsPythonQtDecorators.h)
   static bool saveCompressed();
   static int volumeRenderingQuality();
   /// "GPU" or "CPU": the one chosen, else "CPU" where the OpenGL interprets
@@ -64,6 +65,16 @@ public:
   /// a cube takes seconds a frame there
   static bool interpretsShaders(const QString& renderer);
   static double autoShow3DMaximumMegabytes();
+  /// Memory of the graphics card for the GPU ray casting of the 3D views
+  /// (MB): 0 (default) the memory the graphics driver reports
+  /// (reportedGPUMemoryMegabytes), otherwise the value set
+  static double gpuMemoryMegabytes();
+  /// The memory the graphics driver reports (MB, read once): 0 when it does
+  /// not report it, -1 with a VTK that cannot read it (3D Slicer: its
+  /// default of 256 MB is used)
+  static double reportedGPUMemoryMegabytes();
+  /// What "Automatic" means on this computer (a sentence for the settings)
+  static QString automaticGPUMemoryText();
   static double largeDataPercent();
   static QString scenesDirectory();
   /// Virtual Observatory: the folder of the searches and of the retrieved
@@ -111,6 +122,9 @@ public slots:
   /// "GPU" or "CPU": the renderings of the scene and the new ones
   void setVolumeRenderingMethod(const QString& method);
   void setAutoShow3DMaximumMegabytes(double megabytes);
+  /// The memory of the graphics card for the 3D views (MB), 0: automatic;
+  /// the 3D views change at once
+  void setGPUMemoryMegabytes(double megabytes);
   void setLargeDataPercent(double percent);
   void setScenesDirectory(const QString& directory);
   void setVODirectory(const QString& directory);
