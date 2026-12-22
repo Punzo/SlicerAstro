@@ -35,6 +35,9 @@ class AttributeMapType;
 
 #include "vtkFitsWin32Header.h"
 
+// STD includes
+#include <atomic>
+
 /// \brief Writes fits files.
 ///
 /// vtkFITSWriter writes FITS files.
@@ -72,6 +75,18 @@ public:
   vtkSetMacro(WriteError, int);
   vtkGetMacro(WriteError, int);
 
+  ///
+  /// Writing in a worker thread: GetWriteProgress (0 to 1) and CancelWrite
+  /// can be called from any thread meanwhile. The file is written next to
+  /// the one asked and renamed when it is complete: an existing file is not
+  /// changed by a writing that is cancelled or fails (GetWriteError).
+  double GetWriteProgress() const { return this->WriteProgress; }
+  void CancelWrite() { this->WriteCancelled = true; }
+  bool IsWriteCancelled() const { return this->WriteCancelled; }
+  /// Modified time of the voxels (their array) to be written: if they have
+  /// changed at the end the writing fails (0: not checked)
+  void SetVoxelsTime(vtkMTimeType time) { this->VoxelsTime = time; }
+
   /// Method to set an attribute that will be passed into the FITS
   /// file on write
   void SetAttribute(const std::string& name, const std::string& value);
@@ -100,6 +115,9 @@ protected:
 
   fitsfile *fptr;
   int WriteStatus;
+  std::atomic<double> WriteProgress{0.};
+  std::atomic<bool> WriteCancelled{false};
+  vtkMTimeType VoxelsTime{0};
 
   static bool compress_one_file(const char *infilename, const char *outfilename);
 

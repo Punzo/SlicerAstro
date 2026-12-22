@@ -18,7 +18,10 @@
 
 ==============================================================================*/
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <vtkAstroFITSErrors.h>
 #include <map>
 #include <set>
@@ -26,6 +29,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <locale>
 #include <zlib.h>
@@ -45,6 +49,76 @@
 
 // STD includes
 #include <sstream>
+
+namespace
+{
+//----------------------------------------------------------------------------
+/// The file written, renamed to the one asked when it is complete: a save
+/// that fails, is cancelled or is interrupted leaves an existing file as it
+/// was. In the same directory (a rename does not copy), with the same
+/// extensions (CFITSIO compresses the files named .gz).
+class FITSOutputFile
+{
+public:
+  explicit FITSOutputFile(const std::string& fileName)
+    : Target(fileName)
+  {
+    static std::atomic<unsigned long> counter(0);
+    std::error_code error;
+    if (std::filesystem::is_symlink(this->Target, error))
+      {
+      // the file of the link is replaced, not the link
+      const std::filesystem::path file = std::filesystem::canonical(this->Target, error);
+      this->Target = error ? this->Target : file;
+      }
+    std::string name = this->Target.filename().string();
+    std::string extension;
+    for (const char* suffix : { ".fits.gz", ".fit.gz", ".fts.gz", ".gz", ".fits", ".fit", ".fts" })
+      {
+      const size_t size = strlen(suffix);
+      if (name.size() > size && name.compare(name.size() - size, size, suffix) == 0)
+        {
+        extension = suffix;
+        name.resize(name.size() - size);
+        break;
+        }
+      }
+    std::ostringstream unique;
+    unique << name << ".saving-" << std::chrono::steady_clock::now().time_since_epoch().count() << "-" << counter++
+           << extension;
+    this->Temporary = this->Target.parent_path() / unique.str();
+  }
+
+  ~FITSOutputFile()
+  {
+    std::error_code error;
+    std::filesystem::remove(this->Temporary, error);
+  }
+
+  FITSOutputFile(const FITSOutputFile&) = delete;
+  FITSOutputFile& operator=(const FITSOutputFile&) = delete;
+
+  std::string GetTemporaryName() const { return this->Temporary.string(); }
+
+  /// The complete file takes the place of the previous one (at once: rename)
+  bool Commit(std::string& message)
+  {
+    std::error_code error;
+    const std::filesystem::file_status previous = std::filesystem::status(this->Target, error);
+    if (!error && std::filesystem::is_regular_file(previous))
+      {
+      std::filesystem::permissions(this->Temporary, previous.permissions(), error);
+      }
+    std::filesystem::rename(this->Temporary, this->Target, error);
+    message = error ? error.message() : "";
+    return !error;
+  }
+
+private:
+  std::filesystem::path Target;
+  std::filesystem::path Temporary;
+};
+}
 
 class AttributeMapType: public std::map<std::string, std::string> {};
 
@@ -230,6 +304,8 @@ void vtkFITSWriter::WriteData()
 {
 
   this->WriteErrorOff();
+  this->WriteStatus = 0;
+  this->WriteProgress = 0.;
   if (this->GetFileName() == nullptr)
     {
     vtkErrorMacro("FileName has not been set. Cannot save file");
@@ -264,9 +340,9 @@ void vtkFITSWriter::WriteData()
     }
 
   //allocate FITS struct
-  remove(this->GetFileName());
-
-  fits_create_file(&fptr, this->GetFileName(), &WriteStatus);
+  FITSOutputFile output(this->GetFileName());
+  const std::string outputName = output.GetTemporaryName();
+  fits_create_file(&fptr, outputName.c_str(), &WriteStatus);
 
   switch (vtkType){
     case  VTK_DOUBLE:
@@ -463,58 +539,62 @@ void vtkFITSWriter::WriteData()
   switch (fileType)
     {
     case VTK_BINARY:
-      switch (vtkType)
+      {
+      // (another type: error above)
+      const int fitsType = vtkType == VTK_DOUBLE ? TDOUBLE : (vtkType == VTK_FLOAT ? TFLOAT :
+        (vtkType == VTK_UNSIGNED_CHAR ? TBYTE : (vtkType == VTK_SHORT ? TSHORT : TINT)));
+      // in blocks: the writing can be followed and stopped from another thread
+      const LONGLONG blockSize = 4 * 1024 * 1024;
+      const LONGLONG voxelSize = array->GetDataTypeSize();
+      for (LONGLONG first = 0; first < dim && !this->WriteCancelled; first += blockSize)
         {
-        case  VTK_DOUBLE:
-          if(fits_write_img(fptr, TDOUBLE, 1, dim, buffer, &WriteStatus))
-            {
-            vtkErrorMacro(<< vtkAstroFITSErrorMessage(WriteStatus));
-            vtkErrorMacro("Write: Error writing "<< this->GetFileName());
-            this->WriteErrorOn();
-            }
+        const LONGLONG size = std::min(blockSize, dim - first);
+        if (fits_write_img(fptr, fitsType, first + 1, size, static_cast<char*>(buffer) + first * voxelSize,
+                           &WriteStatus))
+          {
+          vtkErrorMacro("Write: Error writing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+          this->WriteErrorOn();
           break;
-        case VTK_FLOAT:
-          if(fits_write_img(fptr, TFLOAT, 1, dim, buffer, &WriteStatus))
-            {
-            vtkErrorMacro(<< vtkAstroFITSErrorMessage(WriteStatus));
-            vtkErrorMacro("Write: Error writing "<< this->GetFileName());
-            this->WriteErrorOn();
-            }
-          break;
-        case VTK_UNSIGNED_CHAR:
-          if(fits_write_img(fptr, TBYTE, 1, dim, buffer, &WriteStatus))
-            {
-            vtkErrorMacro("Write: Error writing "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
-            this->WriteErrorOn();
-            }
-          break;
-        case VTK_SHORT:
-          if(fits_write_img(fptr, TSHORT, 1, dim, buffer, &WriteStatus))
-            {
-            vtkErrorMacro(<< vtkAstroFITSErrorMessage(WriteStatus));
-            vtkErrorMacro("Write: Error writing "<< this->GetFileName());
-            this->WriteErrorOn();
-            }
-          break;
-        case VTK_INT:
-          if(fits_write_img(fptr, TINT, 1, dim, buffer, &WriteStatus))
-            {
-            vtkErrorMacro("Write: Error writing "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
-            this->WriteErrorOn();
-            }
-          break;
+          }
+        this->WriteProgress = static_cast<double>(first + size) / dim;
         }
       break;
+      }
     case VTK_ASCII:
      vtkErrorMacro("In 3DSlicer FITS table are not supported");
+     this->WriteErrorOn();
     break;
   }
 
   // Free the FITS struct
   if (fits_close_file(fptr, &WriteStatus))
     {
-    vtkErrorMacro("Write: Error closing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+    if (!this->WriteError)
+      {
+      vtkErrorMacro("Write: Error closing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+      }
     this->WriteErrorOn();
+    }
+  if (this->WriteCancelled)
+    {
+    this->WriteErrorOn();
+    }
+  else if (this->VoxelsTime > 0 && array->GetMTime() != this->VoxelsTime)
+    {
+    vtkErrorMacro("Write: the data have changed while " << this->GetFileName() << " was written");
+    this->WriteErrorOn();
+    }
+  if (this->WriteError)
+    {
+    // (the incomplete file is removed, an existing one is as it was)
+    return;
+    }
+  std::string message;
+  if (!output.Commit(message))
+    {
+    vtkErrorMacro("Write: " << this->GetFileName() << " could not be replaced: " << message);
+    this->WriteErrorOn();
+    return;
     }
 
   if (!this->GetUseCompression())
