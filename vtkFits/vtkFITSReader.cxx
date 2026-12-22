@@ -66,6 +66,7 @@
 #include <sstream>
 #include <type_traits>
 #include <limits>
+#include <new>
 #include <iomanip>
 
 // SlicerAstro includes
@@ -245,6 +246,13 @@ public:
     return total;
   }
 
+  /// Position in the compressed file (bytes)
+  long long GetFilePosition() const
+  {
+    return this->Gzip ? static_cast<long long>(gzoffset(this->Gzip)) :
+                        (this->File ? static_cast<long long>(ftell(this->File)) : 0);
+  }
+
   /// Skip bytes (decompressed); false: the end or an error
   bool Skip(long long bytes)
   {
@@ -396,8 +404,12 @@ std::string TemporaryFITSFileName(const char* fileName)
   return (directory / unique.str()).string();
 }
 
+// Called while a file is decompressed with the fraction done (0 to 1);
+// false: stop
+using DecompressProgress = std::function<bool(double)>;
+
 //----------------------------------------------------------------------------
-bool DecompressFile(const char* fileName, const std::string& outputFileName)
+bool DecompressFile(const char* fileName, const std::string& outputFileName, const DecompressProgress& progress)
 {
   CompressedStream input(fileName);
   if (!input.IsOpen())
@@ -411,9 +423,16 @@ bool DecompressFile(const char* fileName, const std::string& outputFileName)
     }
   std::vector<char> buffer(1 << 20);
   bool success = true;
+  std::error_code sizeError;
+  const double compressedSize = static_cast<double>(std::filesystem::file_size(fileName, sizeError));
   long long read = 0;
   while ((read = input.Read(buffer.data(), buffer.size())) > 0)
     {
+    if (progress && !progress(!sizeError && compressedSize > 0. ? input.GetFilePosition() / compressedSize : 0.))
+      {
+      success = false;
+      break;
+      }
     if (fwrite(buffer.data(), 1, static_cast<size_t>(read), output) != static_cast<size_t>(read))
       {
       success = false;
@@ -440,8 +459,10 @@ bool DecompressFile(const char* fileName, const std::string& outputFileName)
 class FITSFileOpener
 {
 public:
-  explicit FITSFileOpener(fitsfile** file)
+  /// progress: called while a compressed file is decompressed (may stop it)
+  explicit FITSFileOpener(fitsfile** file, const DecompressProgress& progress = DecompressProgress())
     : File(file)
+    , Progress(progress)
   {
   }
 
@@ -487,7 +508,7 @@ public:
       return this->GoToFirstHDUWithData(status);
       }
     this->TemporaryFileName = TemporaryFITSFileName(fileName);
-    if (!DecompressFile(fileName, this->TemporaryFileName))
+    if (!DecompressFile(fileName, this->TemporaryFileName, this->Progress))
       {
       *status = FILE_NOT_OPENED;
       return *status;
@@ -574,6 +595,7 @@ public:
 
 private:
   fitsfile** File;
+  DecompressProgress Progress;
   std::vector<char> Headers;
   void* HeadersAddress = nullptr;
   size_t HeadersSize = 0;
@@ -3627,11 +3649,19 @@ bool vtkFITSReader::AllocatePointData(vtkImageData *out, vtkInformation* outInfo
   pd->SetNumberOfComponents(this->GetNumberOfComponents());
 
   // allocate enough memory
-  pd->SetNumberOfTuples(numberOfTuples);
+  try
+    {
+    pd->SetNumberOfTuples(numberOfTuples);
+    }
+  catch (const std::bad_alloc&)
+    {
+    // (the size of the array is checked)
+    }
   if (pd->GetNumberOfTuples() != numberOfTuples || (numberOfTuples > 0 && !pd->GetVoidPointer(0)))
     {
     vtkErrorMacro("vtkFITSReader::AllocatePointData: not enough memory for "
                   << numberOfTuples << " voxels.");
+    this->SetErrorCode(vtkFITSReader::NotEnoughMemoryError);
     pd->Delete();
     return false;
     }
@@ -3656,13 +3686,17 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
     this->GetOutputInformation(0)->Get(
       vtkStreamingDemandDrivenPipeline::WHOLE_EXTENT()), 6);
     }
+  this->ReadProgress = 0.;
   vtkImageData *data = this->AllocateOutputData(output, outInfo);
 
   if (data == nullptr)
     {
     vtkErrorMacro(<< "vtkFITSReader::ExecuteDataWithInformation: "
                      "data not allocated.");
-    this->SetErrorCode(vtkErrorCode::UnknownError);
+    if (this->GetErrorCode() != vtkFITSReader::NotEnoughMemoryError)
+      {
+      this->SetErrorCode(vtkErrorCode::UnknownError);
+      }
     return;
     }
 
@@ -3677,25 +3711,25 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   // twice: once by ExecuteInformation, and once here. A gzip-compressed file
   // is decompressed to a temporary file (removed when the data are read):
   // cfitsio would decompress it in memory, doubling the memory used.
-  FITSFileOpener opener(&this->fptr);
+  // (half of the progress, see SetVoxelsProgress)
+  FITSFileOpener opener(&this->fptr, [this](double fraction)
+    {
+    this->ReadProgress = 0.5 * std::min(1., fraction);
+    return !this->ReadCancelled;
+    });
   if(opener.Open(this->GetFileName(), false, &this->ReadStatus, this->HDUNumber))
     {
-    vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: "
-                  "could not open "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
     this->SetErrorCode(vtkErrorCode::CannotOpenFileError);
+    if (!this->ReadCancelled)
+      {
+      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: "
+                    "could not open "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+      }
     return;
     }
 
   data->GetPointData()->GetScalars()->SetName("FITSImage");
-  // Get data pointer
-  void *ptr = nullptr;
-  ptr = data->GetPointData()->GetScalars()->GetVoidPointer(0);
   this->ComputeDataIncrements();
-  // Number of voxels as a 64-bit value: cubes may exceed 2^31 voxels.
-  int dims[3] = {1, 1, 1};
-  data->GetDimensions(dims);
-  const LONGLONG numberOfElements =
-    static_cast<LONGLONG>(dims[0]) * dims[1] * dims[2] * data->GetNumberOfScalarComponents();
   // value of the undefined (BLANK) voxels: NaN for floating point data,
   // 0 (background) for masks
   // (each of the type of the data: cfitsio reads the null value with the
@@ -3704,22 +3738,21 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   double nullDouble = NAN;
   short nullShort = 0;
   int nullInt = 0;
-  int anyNull = 0;
   // load the data
   bool success = false;
   switch (this->DataType)
     {
     case VTK_DOUBLE:
-      success = !this->ReadFITSVoxels(TDOUBLE, &nullDouble, ptr, numberOfElements, &anyNull);
+      success = this->ReadFITSVoxels(TDOUBLE, &nullDouble, data);
       break;
     case VTK_FLOAT:
-      success = !this->ReadFITSVoxels(TFLOAT, &nullFloat, ptr, numberOfElements, &anyNull);
+      success = this->ReadFITSVoxels(TFLOAT, &nullFloat, data);
       break;
     case VTK_SHORT:
-      success = !this->ReadFITSVoxels(TSHORT, &nullShort, ptr, numberOfElements, &anyNull);
+      success = this->ReadFITSVoxels(TSHORT, &nullShort, data);
       break;
     case VTK_INT:
-      success = !this->ReadFITSVoxels(TINT, &nullInt, ptr, numberOfElements, &anyNull);
+      success = this->ReadFITSVoxels(TINT, &nullInt, data);
       break;
     case VTK_UNSIGNED_CHAR:
       success = this->ReadMaskVoxels(data);
@@ -3732,14 +3765,21 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
   if (!success)
     {
     // the voxels are not (all) read: the users of the reader check the error
-    this->SetErrorCode(vtkErrorCode::PrematureEndOfFileError);
-    vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
-                  << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+    const bool outOfMemory = this->GetErrorCode() == vtkFITSReader::NotEnoughMemoryError;
+    this->SetErrorCode(outOfMemory ? static_cast<int>(vtkFITSReader::NotEnoughMemoryError) : static_cast<int>(vtkErrorCode::PrematureEndOfFileError));
+    if (!this->ReadCancelled && !outOfMemory)
+      {
+      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
+                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+      }
     return;
     }
 
   // The data has been read: report what was found in the header
-  this->ReportHeaderMessages();
+  if (this->ReportHeaderMessagesWhenRead)
+    {
+    this->ReportHeaderMessages();
+    }
 
   if (opener.Close(&this->ReadStatus))
     {
@@ -4041,28 +4081,104 @@ void vtkFITSReader::ApplySubExtentToWCS()
 }
 
 //----------------------------------------------------------------------------
+void vtkFITSReader::SetVoxelsProgress(double fraction)
+{
+  // (half of the progress is for the decompression)
+  const double start = IsCompressedFileName(this->GetFileName()) ? 0.5 : 0.;
+  this->ReadProgress = start + (1. - start) * fraction;
+}
+
+//----------------------------------------------------------------------------
+int vtkFITSReader::GetPlaneAxis(const int dimensions[3])
+{
+  return dimensions[2] > 1 ? 2 : (dimensions[1] > 1 ? 1 : 0);
+}
+
+//----------------------------------------------------------------------------
+int vtkFITSReader::GetNumberOfTilePlanes(int planeAxis)
+{
+  int status = 0;
+  if (!fits_is_compressed_image(this->fptr, &status))
+    {
+    return 1;
+    }
+  // (without the keyword: the tiles are the rows of the image)
+  long planes = 1;
+  if (fits_read_key(this->fptr, TLONG, ("ZTILE" + IntToString(planeAxis + 1)).c_str(), &planes, nullptr, &status))
+    {
+    fits_clear_errmsg();
+    return 1;
+    }
+  return static_cast<int>(std::max(1L, std::min<long>(planes, VTK_INT_MAX)));
+}
+
+//----------------------------------------------------------------------------
+int vtkFITSReader::GetNumberOfBlockPlanes(int firstPlane, const int dimensions[3], int tilePlanes) const
+{
+  const vtkIdType blockSize = 4 * 1024 * 1024;
+  const int axis = vtkFITSReader::GetPlaneAxis(dimensions);
+  const vtkIdType planeSize = axis == 2 ? static_cast<vtkIdType>(dimensions[0]) * dimensions[1] :
+                              (axis == 1 ? dimensions[0] : 1);
+  const vtkIdType planes = std::max<vtkIdType>(1, blockSize / std::max<vtkIdType>(1, planeSize));
+  // up to the end of a tile, in the planes of the file
+  const vtkIdType offset = this->UseSubExtent ? this->SubExtentOffset[axis] : 0;
+  const vtkIdType end = (offset + firstPlane + planes + tilePlanes - 1) / tilePlanes * tilePlanes - offset;
+  return static_cast<int>(std::min<vtkIdType>(end, dimensions[axis]) - firstPlane);
+}
+
+//----------------------------------------------------------------------------
+bool vtkFITSReader::ReadFITSVoxels(int fitsType, void* nullValue, vtkImageData* data)
+{
+  int dims[3] = {1, 1, 1};
+  data->GetDimensions(dims);
+  const int axis = vtkFITSReader::GetPlaneAxis(dims);
+  const vtkIdType planeSize = data->GetNumberOfPoints() / std::max(1, dims[axis]);
+  const int tilePlanes = this->GetNumberOfTilePlanes(axis);
+  vtkDataArray* voxels = data->GetPointData()->GetScalars();
+  int anyNull = 0;
+  for (int plane = 0; plane < dims[axis];)
+    {
+    const int planes = this->GetNumberOfBlockPlanes(plane, dims, tilePlanes);
+    if (this->ReadCancelled ||
+        this->ReadFITSPlanes(fitsType, nullValue, voxels->GetVoidPointer(planeSize * plane), dims, plane, planes,
+                             &anyNull))
+      {
+      return false;
+      }
+    plane += planes;
+    this->SetVoxelsProgress(static_cast<double>(plane) / dims[axis]);
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
 bool vtkFITSReader::ReadMaskVoxels(vtkImageData* data)
 {
   int dims[3] = {1, 1, 1};
   data->GetDimensions(dims);
-  const vtkIdType sliceSize = static_cast<vtkIdType>(dims[0]) * dims[1];
-  const vtkIdType numberOfVoxels = sliceSize * dims[2];
+  const int axis = vtkFITSReader::GetPlaneAxis(dims);
+  const vtkIdType numberOfVoxels = data->GetNumberOfPoints();
   if (numberOfVoxels < 1)
     {
     return true;
     }
-  // some slices at a time: a mask is as large as its cube
-  const vtkIdType blockSize = 4 * 1024 * 1024;
-  const int blockSlices = static_cast<int>(std::max<vtkIdType>(1, std::min<vtkIdType>(dims[2], blockSize / sliceSize)));
-  std::vector<int> block(sliceSize * blockSlices);
+  const vtkIdType planeSize = numberOfVoxels / dims[axis];
+  // some planes at a time: a mask is as large as its cube
+  const int tilePlanes = this->GetNumberOfTilePlanes(axis);
+  std::vector<int> block;
   int nullInt = 0;
   int anyNull = 0;
-  for (int slice = 0; slice < dims[2]; slice += blockSlices)
+  for (int plane = 0; plane < dims[axis];)
     {
-    const int slices = std::min(blockSlices, dims[2] - slice);
-    const vtkIdType first = sliceSize * slice;
-    const vtkIdType size = sliceSize * slices;
-    if (this->ReadFITSVoxels(TINT, &nullInt, block.data(), size, &anyNull, slice, slices))
+    const int planes = this->GetNumberOfBlockPlanes(plane, dims, tilePlanes);
+    const vtkIdType first = planeSize * plane;
+    const vtkIdType size = planeSize * planes;
+    if (static_cast<vtkIdType>(block.size()) < size)
+      {
+      block.resize(size);
+      }
+    if (this->ReadCancelled ||
+        this->ReadFITSPlanes(TINT, &nullInt, block.data(), dims, plane, planes, &anyNull))
       {
       return false;
       }
@@ -4072,13 +4188,21 @@ bool vtkFITSReader::ReadMaskVoxels(vtkImageData* data)
     vtkSmartPointer<vtkDataArray> voxels = data->GetPointData()->GetScalars();
     if (vtkDataArray::GetDataTypeSize(type) > voxels->GetDataTypeSize())
       {
-      // larger labels than in the previous slices
+      // larger labels than in the previous planes
       vtkSmartPointer<vtkDataArray> wider = vtkSmartPointer<vtkDataArray>::Take(vtkDataArray::CreateDataArray(type));
       wider->SetName(voxels->GetName());
-      wider->SetNumberOfTuples(numberOfVoxels);
+      try
+        {
+        wider->SetNumberOfTuples(numberOfVoxels);
+        }
+      catch (const std::bad_alloc&)
+        {
+        // (the size of the array is checked)
+        }
       if (wider->GetNumberOfTuples() != numberOfVoxels || !wider->GetVoidPointer(0))
         {
         vtkErrorMacro("vtkFITSReader::ReadMaskVoxels: not enough memory for " << numberOfVoxels << " voxels.");
+        this->SetErrorCode(vtkFITSReader::NotEnoughMemoryError);
         return false;
         }
       if (first > 0)
@@ -4094,6 +4218,8 @@ bool vtkFITSReader::ReadMaskVoxels(vtkImageData* data)
       vtkTemplateMacro(std::transform(block.cbegin(), block.cbegin() + size, static_cast<VTK_TT*>(output),
                                       [](int label) { return static_cast<VTK_TT>(label); }));
       }
+    plane += planes;
+    this->SetVoxelsProgress(static_cast<double>(plane) / dims[axis]);
     }
   return true;
 }
@@ -4109,14 +4235,16 @@ int vtkFITSReader::GetMaskScalarTypeForRange(int minimum, int maximum)
 }
 
 //----------------------------------------------------------------------------
-int vtkFITSReader::ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, long long numberOfElements,
-                                  int* anyNull, int firstSlice, int numberOfSlices)
+int vtkFITSReader::ReadFITSPlanes(int fitsType, void* nullValue, void* buffer, const int dimensions[3], int firstPlane,
+                                  int numberOfPlanes, int* anyNull)
 {
+  const int planeAxis = vtkFITSReader::GetPlaneAxis(dimensions);
   if (!this->UseSubExtent)
     {
-    const LONGLONG firstElement = numberOfSlices > 0 ? numberOfElements / numberOfSlices * firstSlice + 1 : 1;
-    return fits_read_img(this->fptr, fitsType, firstElement, numberOfElements, nullValue, buffer, anyNull,
-                         &this->ReadStatus);
+    const LONGLONG planeSize = planeAxis == 2 ? static_cast<LONGLONG>(dimensions[0]) * dimensions[1] :
+                               (planeAxis == 1 ? dimensions[0] : 1);
+    return fits_read_img(this->fptr, fitsType, planeSize * firstPlane + 1, planeSize * numberOfPlanes, nullValue,
+                         buffer, anyNull, &this->ReadStatus);
     }
   // the sub-cube: first and last pixels (1-based) on each axis of the file
   int naxis = 0;
@@ -4128,17 +4256,16 @@ int vtkFITSReader::ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, l
   std::vector<long> lastPixel(std::max(naxis, 1), 1);
   std::vector<long> increment(std::max(naxis, 1), 1);
   const int naxes = StringToInt(this->GetHeaderValue("SlicerAstro.NAXIS"));
-  for (int axis = 0; axis < naxis; axis++)
+  for (int axis = 0; axis < std::min(naxis, 3); axis++)
     {
-    if (axis < naxes && axis < 3)
+    if (axis < naxes)
       {
-      const int size = StringToInt(this->GetHeaderValue(("SlicerAstro.NAXIS" + IntToString(axis + 1)).c_str()));
       firstPixel[axis] = this->SubExtentOffset[axis] + 1;
-      lastPixel[axis] = this->SubExtentOffset[axis] + size;
-      if (axis == 2 && numberOfSlices > 0)
+      lastPixel[axis] = this->SubExtentOffset[axis] + dimensions[axis];
+      if (axis == planeAxis)
         {
-        firstPixel[axis] += firstSlice;
-        lastPixel[axis] = firstPixel[axis] + numberOfSlices - 1;
+        firstPixel[axis] += firstPlane;
+        lastPixel[axis] = firstPixel[axis] + numberOfPlanes - 1;
         }
       }
     }

@@ -22,6 +22,7 @@
 #define __vtkFITSReader_h
 
 // std includes
+#include <atomic>
 #include <map>
 #include <vector>
 
@@ -233,6 +234,27 @@ public:
   int GetNumberOfHeaderMessages();
   int GetNthHeaderMessageLevel(int n);
   std::string GetNthHeaderMessage(int n);
+  /// Write the header messages not yet written to the log.
+  void ReportHeaderMessages();
+  /// The messages are written when the data is read (default), or only with
+  /// ReportHeaderMessages(): a file read in a worker thread, its messages
+  /// written in the main thread.
+  void SetReportHeaderMessagesWhenRead(bool report) { this->ReportHeaderMessagesWhenRead = report; }
+
+  /// Error code (GetErrorCode) when the voxels do not fit in memory:
+  /// vtkErrorCode has none (its codes for the users start at 40000)
+  enum { NotEnoughMemoryError = 40001 };
+
+  ///
+  /// Reading in a worker thread: the voxels are read in blocks. GetReadProgress
+  /// (the fraction done, 0 to 1) and CancelRead can be called
+  /// from any thread meanwhile; CancelRead stops the reading after the current
+  /// block (also the decompression of a .gz or .bz2 file). Then, and when the
+  /// voxels can not be read, GetErrorCode() is not vtkErrorCode::NoError and
+  /// the output is not valid.
+  double GetReadProgress() const { return this->ReadProgress; }
+  void CancelRead() { this->ReadCancelled = true; }
+  bool IsReadCancelled() const { return this->ReadCancelled; }
 
 protected:
   vtkFITSReader();
@@ -278,10 +300,22 @@ protected:
   bool ApplySubExtentToHeader();
   /// Shifts the reference pixel of the WCS to the sub-cube
   void ApplySubExtentToWCS();
-  /// Reads the voxels (all, or the sub-cube) with cfitsio; with
-  /// numberOfSlices > 0 only these slices of the third axis
-  int ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, long long numberOfElements, int* anyNull,
-                     int firstSlice = 0, int numberOfSlices = 0);
+  /// The voxels are read in blocks of whole planes: slices of the third axis,
+  /// or rows of an image. The axis of the planes, their number and size.
+  static int GetPlaneAxis(const int dimensions[3]);
+  /// Number of planes of the block that starts at a plane: about 4 million
+  /// voxels, ending with a tile of a tile-compressed file (a tile is
+  /// decompressed once)
+  int GetNumberOfBlockPlanes(int firstPlane, const int dimensions[3], int tilePlanes) const;
+  /// Planes of the tiles of a tile-compressed file (1: not compressed)
+  int GetNumberOfTilePlanes(int planeAxis);
+  /// Reads some planes (of all the voxels, or of the sub-cube) with cfitsio
+  int ReadFITSPlanes(int fitsType, void* nullValue, void* buffer, const int dimensions[3], int firstPlane,
+                     int numberOfPlanes, int* anyNull);
+  /// Progress of the reading: fraction of the voxels read (any type)
+  void SetVoxelsProgress(double fraction);
+  /// Reads all the voxels (or the sub-cube), block by block
+  bool ReadFITSVoxels(int fitsType, void* nullValue, vtkImageData* data);
   /// Reads the labels of a mask; the scalars become wider if the labels need it
   bool ReadMaskVoxels(vtkImageData* data);
 
@@ -299,11 +333,12 @@ protected:
   /// Add a header message (duplicates are ignored: the header can be parsed
   /// more than once).
   void AddHeaderMessage(int level, const std::string& message);
-  /// Write the header messages not yet reported to the log.
-  void ReportHeaderMessages();
   std::vector<std::pair<int, std::string>> HeaderMessages;
   size_t NumberOfReportedHeaderMessages = 0;
   int MaskScalarType = VTK_SHORT;
+  bool ReportHeaderMessagesWhenRead = true;
+  std::atomic<double> ReadProgress{0.};
+  std::atomic<bool> ReadCancelled{false};
 
 private:
   vtkFITSReader(const vtkFITSReader&);  /// Not implemented.
