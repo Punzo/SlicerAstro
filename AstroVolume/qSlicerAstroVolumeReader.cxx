@@ -319,7 +319,7 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
     fileList = vtkSmartPointer<vtkStringArray>::New();
     for (const QString& file : properties["fileNames"].toStringList())
       {
-      fileList->InsertNextValue(file.toLatin1());
+      fileList->InsertNextValue(file.toUtf8());
       }
     }
 
@@ -382,8 +382,8 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
     }
   vtkMRMLAstroVolumeStorageNode::SetNextReadOptions(hdu, subExtent, useSubExtent);
   vtkMRMLVolumeNode* node = d->Logic->AddArchetypeVolume(
-    fileName.toLatin1(),
-    name.toLatin1(),
+    fileName.toUtf8(),
+    name.toUtf8(),
     options,
     fileList.GetPointer());
   vtkMRMLAstroVolumeStorageNode::ClearNextReadOptions();
@@ -412,7 +412,7 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
       {
       if (node->GetDisplayNode())
         {
-        node->GetDisplayNode()->SetAndObserveColorNodeID(colorNodeID.toLatin1());
+        node->GetDisplayNode()->SetAndObserveColorNodeID(colorNodeID.toUtf8());
         }
       }
     else if (node->IsA("vtkMRMLAstroVolumeNode"))
