@@ -3025,6 +3025,14 @@ bool vtkFITSReader::AllocateWCS()
     // the linear transformation is the PC matrix and CDELT (CD and CROTA cleared)
     this->WCS->altlin = 1;
 
+    // the native pole of the header, or the default one of the projection:
+    // WCSLIB set it for the reference point of the plate solution, undefined
+    // when this is incomplete (e.g. the image was rotated by 180 degrees)
+    const std::map<std::string, std::string>::const_iterator lonpole = this->HeaderKeyValue.find("SlicerAstro.LONPOLE");
+    const std::map<std::string, std::string>::const_iterator latpole = this->HeaderKeyValue.find("SlicerAstro.LATPOLE");
+    this->WCS->lonpole = lonpole != this->HeaderKeyValue.end() ? StringToDouble(lonpole->second.c_str()) : UNDEFINED;
+    this->WCS->latpole = latpole != this->HeaderKeyValue.end() ? StringToDouble(latpole->second.c_str()) : 90.;
+
     this->WCS->flag = 0;
     }
 
