@@ -186,6 +186,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_ViewBarsAndScenes()
         self.setUp()
+        self.test_LargeCubeRendering()
+        self.setUp()
+        self.test_OutOfCoreRendering()
+        self.setUp()
+        self.test_SegmentationOverBricks()
+        self.setUp()
+        self.test_CubeMemory()
+        self.setUp()
         self.test_ScrollAreasFit()
         self.setUp()
         self.test_HeaderTools()
@@ -799,6 +807,663 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertLessEqual(contents.width, viewport.width,
                                  f"{where}: {scrollArea.objectName or scrollArea.className()} clips its contents "
                                  f"({contents.width} > {viewport.width} px)")
+
+    def test_LargeCubeRendering(self):
+        """A cube larger than the graphics card is rendered from bricks in
+        memory (out of core): its state in the bar of the 3D view, without a
+        pop-up."""
+        volume = self.cube()
+        workbench().enter()
+        self.process(30)
+        bar = workbench().views.bars.get(workbench().threeDKey())
+        self.assertIsNotNone(bar)
+        rendering = bar.renderingDisplayNode()
+        self.assertIsNotNone(rendering)
+        rendering.SetVisibility(True)
+        self.process(20)
+
+        # the texts of the states
+        class Mapper:
+            active, building, progress, pending, memory = True, True, 0.42, True, 12 * 2**30
+            finest, coarsest = 1, 3
+
+            def GetOutOfCoreFinestDrawnLevel(self):
+                return self.finest
+
+            def GetOutOfCoreCoarsestDrawnLevel(self):
+                return self.coarsest
+
+            def GetOutOfCoreActive(self):
+                return self.active
+
+            def GetOutOfCoreBuilding(self):
+                return self.building
+
+            def GetOutOfCoreBuildProgress(self):
+                return self.progress
+
+            def GetOutOfCoreRefinementPending(self):
+                return self.pending
+
+            def GetGPUMemoryInBytes(self):
+                return self.memory
+
+        mapper = Mapper()
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "preparing bricks 42%")
+        self.assertIn("12.0 GB", toolTip)
+        mapper.building = False
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "refining, 1/2 to 1/8 resolution")
+        self.assertIn("zoom in for finer bricks", toolTip)
+        mapper.pending, mapper.memory = False, 0
+        mapper.finest = mapper.coarsest = 0
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "bricks, full resolution")
+        self.assertIn("not reported", toolTip)
+        mapper.finest, mapper.coarsest = 0, 2
+        self.assertEqual(bar.renderingStateOf(mapper)[0], "bricks, full to 1/4 resolution")
+        mapper.finest = mapper.coarsest = 2
+        self.assertEqual(bar.renderingStateOf(mapper)[0], "bricks, 1/4 resolution")
+        # no brick drawn yet: no resolution
+        mapper.finest = mapper.coarsest = -1
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "bricks")
+        self.assertNotIn("Resolution shown", toolTip)
+        # the coarser levels do not fit in the memory (not told by the older
+        # VTK of the mapper above)
+        mapper.GetOutOfCoreBuildFailed = lambda: True
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "not enough RAM for 3D")
+        self.assertIn("open a part of it", toolTip)
+        # still drawn, from the levels of the previous blend mode
+        mapper.finest, mapper.coarsest = 1, 2
+        text, toolTip = bar.renderingStateOf(mapper)
+        self.assertEqual(text, "bricks, 1/2 to 1/4 resolution")
+        self.assertIn("previous kind", toolTip)
+        mapper.active = False
+        self.assertEqual(bar.renderingStateOf(mapper), ("", ""))
+        self.assertEqual(bar.renderingStateOf(None), ("", ""))
+
+        # the time left of the preparation of the bricks: from the rate since
+        # its start, nothing before 3% and 1 s
+        from AstroWorkbenchLib.Views import RemainingTime
+        now = [100.]
+        remaining = RemainingTime(clock=lambda: now[0])
+        self.assertIsNone(remaining.update(0.))
+        now[0] += 0.5
+        self.assertIsNone(remaining.update(0.10))
+        now[0] += 1.5
+        self.assertAlmostEqual(remaining.update(0.20), 8.0)  # 0.20 in 2 s: 0.80 in 8 s
+        self.assertEqual(RemainingTime.text(8.0), "about 10 s left")
+        self.assertEqual(RemainingTime.text(None), "estimating the time left")
+        self.assertEqual(RemainingTime.text(3), "a few seconds left")
+        self.assertEqual(RemainingTime.text(83), "about 1 min 20 s left")
+        self.assertEqual(RemainingTime.text(118), "about 2 min left")
+        self.assertEqual(RemainingTime.text(1500), "about 25 min left")
+        # a new preparation (lower progress) starts a new estimate
+        self.assertIsNone(remaining.update(0.05))
+
+        # the ring of the 3D view bar: shown while the bricks of the shown
+        # cube are prepared, with the part done and the time left
+        mapper = Mapper()
+        mapper.progress = 0.25
+        bar.volumeMapper = lambda: mapper
+        try:
+            bar.updateRenderingState()
+            self.assertFalse(bar.progressRing.isHidden())
+            self.assertAlmostEqual(bar.progressRing.fraction, 0.25)
+            self.assertIn("25%", bar.progressRing.shownToolTip)
+            self.assertIn("estimating the time left", bar.progressRing.shownToolTip)
+            self.assertIn("preparing bricks 25%", bar.detail.text)
+            mapper.progress = 0.5
+            bar.updateRenderingState()
+            self.assertAlmostEqual(bar.progressRing.fraction, 0.5)
+            # hidden with the rendering, shown again with it
+            rendering.SetVisibility(False)
+            self.process(5)
+            bar.refresh()
+            self.assertTrue(bar.progressRing.isHidden())
+            rendering.SetVisibility(True)
+            self.process(5)
+            bar.refresh()
+            self.assertFalse(bar.progressRing.isHidden())
+            # done: no ring
+            mapper.building = False
+            bar.updateRenderingState()
+            self.assertTrue(bar.progressRing.isHidden())
+            self.assertIsNone(bar.buildProgress)
+        finally:
+            del bar.volumeMapper
+            bar.updateRenderingState()
+        self.assertTrue(bar.progressRing.isHidden())
+
+        # the cube rendered out of core by the GPU ray casting (not with the
+        # CPU ray casting, e.g. without a graphics card)
+        mapper = bar.volumeMapper()
+        if mapper is None:
+            return
+        # Auto (the displayable manager): the small cube stays in core
+        self.assertEqual(mapper.GetOutOfCoreMode(), mapper.OutOfCoreAuto)
+        view = bar.threeDWidget.threeDView()
+        view.forceRender()
+        self.process(5)
+        self.assertFalse(mapper.GetOutOfCoreActive())
+        self.assertNotIn("bricks", bar.detail.text)
+        mapper.SetOutOfCoreMode(mapper.OutOfCoreOn)
+
+        def settled():
+            view.forceRender()
+            self.process(2)
+            # the last part of the bar: "bricks, full resolution" (not
+            # preparing, not refining)
+            return bar.detail.text.split(" · ")[-1].startswith("bricks")
+        self.waitUntil(settled, 30.0)
+        state = bar.detail.text.split(" · ")[-1]
+        self.assertTrue(state.startswith("bricks"), bar.detail.text)
+        # the resolution shown is that of the bricks drawn
+        self.assertEqual(state, "bricks, " + bar.resolutionText(mapper.GetOutOfCoreFinestDrawnLevel(),
+                                                                mapper.GetOutOfCoreCoarsestDrawnLevel()))
+        self.assertTrue(bar.detail.text.startswith(volume.GetName()))
+        self.assertIn("Graphics card memory", bar.detail.toolTip)
+        self.assertEqual(len(slicer.util.findChildren(slicer.util.mainWindow(), className="QMessageBox")), 0)
+
+        # back in core: the state and its tooltip cleared
+        mapper.SetOutOfCoreMode(mapper.OutOfCoreAuto)
+        view.forceRender()
+        self.process(5)
+        self.assertNotIn("bricks", bar.detail.text)
+        self.assertNotIn("Graphics card memory", bar.detail.toolTip)
+
+    def test_OutOfCoreRendering(self):
+        """A cube twice the memory set for the graphics card (Settings > 3D
+        views > Graphics card memory) is rendered from bricks by itself
+        (out-of-core Auto, not forced), without a pop-up and without blocking
+        the interface while the bricks are prepared, and it looks as the
+        same cube rendered whole.
+
+        The memory set is SLICERASTRO_TEST_OUT_OF_CORE_MB (default 128 MB, a
+        cube of 256 MB; 1024 for a cube of 2 GB, on a machine with the memory
+        for it). Skipped without the GPU ray casting (e.g. macOS without a
+        graphics card: the CPU ray casting)."""
+        import time
+
+        import numpy as np
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        memory = int(os.environ.get("SLICERASTRO_TEST_OUT_OF_CORE_MB", "128"))
+        # a spectral cube of twice that memory, float: (channels, y, x)
+        scale = (memory / 128.) ** (1. / 3.)
+        nx = int(round(512 * scale / 8)) * 8
+        nz = 2 * memory * 2**20 // (4 * nx * nx)
+        settings = qt.QSettings()
+        keys = ("SlicerAstro/GPUMemoryMegabytes", "SlicerAstro/GPUMemorySetMegabytes",
+                "VolumeRendering/GPUMemorySize")
+        saved = {key: settings.value(key) for key in keys}
+        directory = os.path.join(slicer.app.temporaryPath, "AstroWorkbenchOutOfCore")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, f"outofcore_{nx}x{nx}x{nz}.fits")
+        page = slicer.qSlicerAstroSettingsPage()
+        try:
+            page.setGPUMemoryMegabytes(memory)
+            self.writeRotatingDisk(path, nx, nz)
+            workbench().enter()
+            self.process(30)
+            # the interface while the bricks are prepared: the longest time
+            # the events wait (a timer of 20 ms), from before the cube is
+            # loaded: the Workbench, open, shows it by itself
+            gaps, last = [], [time.perf_counter()]
+            wasBuilding = [False]
+
+            def tick():
+                now = time.perf_counter()
+                shown = workbench().views.bars.get(workbench().threeDKey())
+                current = shown.volumeMapper() if shown is not None else None
+                building = current is not None and bool(current.GetOutOfCoreBuilding())
+                # (a wait that began before is that of a cube shown, whole or
+                # from bricks: the views and the panels updated)
+                if wasBuilding[0]:
+                    gaps.append(now - last[0])
+                wasBuilding[0] = building
+                last[0] = now
+            timer = qt.QTimer()
+            timer.setInterval(20)
+            timer.timeout.connect(tick)
+            timer.start()
+            # the renders too, with the one that starts the preparation
+            window = workbench().views.bars.get(workbench().threeDKey()).threeDWidget.threeDView().renderWindow()
+            renderStart, renders = [time.perf_counter()], []
+
+            def renderStarted(caller, event):
+                renderStart[0] = time.perf_counter()
+
+            def renderEnded(caller, event):
+                shown = workbench().views.bars.get(workbench().threeDKey())
+                current = shown.volumeMapper() if shown is not None else None
+                if current is not None and current.GetOutOfCoreBuilding():
+                    renders.append(time.perf_counter() - renderStart[0])
+            tags = [window.AddObserver("StartEvent", renderStarted, 100.), window.AddObserver("EndEvent", renderEnded, 100.)]
+            start = time.perf_counter()
+            volume = slicer.util.loadVolume(path)
+            self.assertIsNotNone(volume)
+            self.assertEqual(volume.GetImageData().GetDimensions(), (nx, nx, nz))
+            self.process(30)
+            bar = workbench().views.bars.get(workbench().threeDKey())
+            view = bar.threeDWidget.threeDView()
+            rendering = bar.renderingDisplayNode()
+            self.assertIsNotNone(rendering)
+            rendering.SetVisibility(True)
+            self.process(20)
+            mapper = bar.volumeMapper()
+            if mapper is None:
+                timer.stop()
+                self.skipTest("no GPU ray casting in this 3D view (the CPU ray casting is used)")
+            view.forceRender()
+
+            def complete():
+                self.process(1)
+                return bar.detail.text.split(" \u00b7 ")[-1].startswith("bricks")
+            self.waitUntil(complete, 600.0)
+            timer.stop()
+            for tag in tags:
+                window.RemoveObserver(tag)
+            outOfCoreSeconds = time.perf_counter() - start
+            self.assertTrue(bar.detail.text.split(" \u00b7 ")[-1].startswith("bricks"), bar.detail.text)
+            # by itself, from the memory set
+            self.assertEqual(mapper.GetOutOfCoreMode(), mapper.OutOfCoreAuto)
+            self.assertTrue(mapper.GetOutOfCoreActive())
+            self.assertEqual(mapper.GetMaxMemoryInBytes(), memory * 2**20)
+            self.assertEqual(len(slicer.util.findChildren(slicer.util.mainWindow(), className="QMessageBox")), 0)
+            self.assertGreater(len(renders), 0, "the preparation of the bricks was not seen: nothing was timed")
+            longest = max(gaps + renders)
+            # the renderer that ran the test (a graphics card, or the
+            # software OpenGL of the CI) and the memory its driver reports
+            logging.info(f"Out of core: OpenGL renderer {slicer.qSlicerAstroSettingsPage.openGLRenderer()!r}, "
+                         f"{slicer.qSlicerAstroSettingsPage.reportedGPUMemoryMegabytes():.0f} MB reported "
+                         "by the driver (0: not reported)")
+            logging.info(f"Out of core: {nx}x{nx}x{nz} ({2 * memory} MB) with {memory} MB set, complete in "
+                         f"{outOfCoreSeconds:.1f} s; events waited {1000 * longest:.0f} ms at most "
+                         f"({len(gaps)} ticks and {len(renders)} renders while the bricks were prepared)")
+            self.assertLess(longest, self.OUT_OF_CORE_LONGEST_WAIT)
+            bricks = self.viewImage(view, vtk_to_numpy)
+
+            # without shading too: for the comparison with the whole cube
+            volumeProperty = rendering.GetVolumePropertyNode().GetVolumeProperty()
+
+            def unshadedImage(ready):
+                shade = volumeProperty.GetShade()
+                volumeProperty.ShadeOff()
+                view.forceRender()
+                self.waitUntil(ready, 120.0)
+                image = self.viewImage(view, vtk_to_numpy)
+                volumeProperty.SetShade(shade)
+                view.forceRender()
+                self.waitUntil(ready, 120.0)
+                return image
+            unshadedBricks = unshadedImage(complete)
+
+            # hidden, the cube leaves the memory of the graphics card to the
+            # others; shown again, its bricks are sent again, not prepared again
+            texture = mapper.GetVolumeTexture()
+            self.assertGreater(texture.GetOutOfCoreResidentBytes(), 0)
+            rendering.SetVisibility(False)
+            self.process(5)
+            self.assertEqual(texture.GetOutOfCoreResidentBytes(), 0)
+            rendering.SetVisibility(True)
+            view.forceRender()
+            self.assertFalse(mapper.GetOutOfCoreBuilding(), "the bricks are prepared again")
+            self.waitUntil(complete, 120.0)
+            self.assertGreater(texture.GetOutOfCoreResidentBytes(), 0)
+            again = self.viewImage(view, vtk_to_numpy)
+            self.assertLess(np.abs(again.astype(np.int16) - bricks).mean(), 0.1)
+
+            # the same cube whole: memory for it
+            page.setGPUMemoryMegabytes(8 * memory)
+            view.forceRender()
+            self.process(5)
+
+            def inCore():
+                view.forceRender()
+                self.process(2)
+                return not mapper.GetOutOfCoreActive() and "bricks" not in bar.detail.text
+            inCoreStart = time.perf_counter()
+            self.waitUntil(inCore, 120.0)
+            self.assertFalse(mapper.GetOutOfCoreActive())
+            logging.info(f"Out of core: the same cube whole in {time.perf_counter() - inCoreStart:.1f} s")
+            whole = self.viewImage(view, vtk_to_numpy)
+            unshadedWhole = unshadedImage(inCore)
+
+            # the view without the cube
+            rendering.SetVisibility(False)
+            self.process(5)
+            empty = self.viewImage(view, vtk_to_numpy).astype(np.int16)
+
+            # The cube is drawn, and the two agree at the resolution of the
+            # screen. Bricks are averaged where a pixel covers several voxels,
+            # so the noise of single voxels in the shading differs: the cube is
+            # compared in blocks of 4 x 4 pixels.
+            bricks, whole = bricks.astype(np.int16), whole.astype(np.int16)
+            drawn = np.abs(whole - empty).max(axis=-1) > 2
+            self.assertGreater(drawn.mean(), 0.01, "nothing drawn")
+            self.assertLess(drawn.mean(), 0.9)
+            # the empty sky stays empty: no haze of the noise
+            haze = np.abs((bricks - empty)[~drawn].mean(axis=0)).max()
+
+            def blocks(image):
+                rows, columns = image.shape[0] // 4 * 4, image.shape[1] // 4 * 4
+                return image[:rows, :columns].reshape(rows // 4, 4, columns // 4, 4, -1).mean(axis=(1, 3))
+            difference = np.abs(blocks(bricks) - blocks(whole)).max(axis=-1)
+            cube = blocks(drawn[..., None].astype(float))[..., 0] > 0.5
+            mean = difference[cube].mean()
+            p99 = np.percentile(difference[cube], 99)
+            logging.info(f"Out of core against whole (0-255): haze on the sky {haze:.2f}, cube mean {mean:.2f}, "
+                         f"99th percentile {p99:.1f}; {100 * drawn.mean():.0f}% of the view drawn")
+            self.assertLess(haze, self.OUT_OF_CORE_HAZE)
+            self.assertLess(mean, self.OUT_OF_CORE_MEAN_DIFFERENCE)
+            self.assertLess(p99, self.OUT_OF_CORE_P99_DIFFERENCE)
+            # without shading: the opacity, the colors and the position
+            difference = np.abs(blocks(unshadedBricks) - blocks(unshadedWhole)).max(axis=-1)[cube]
+            mean, p99 = difference.mean(), np.percentile(difference, 99)
+            logging.info(f"Out of core against whole, without shading: cube mean {mean:.2f}, 99th percentile {p99:.1f}")
+            self.assertLess(mean, self.OUT_OF_CORE_UNSHADED_MEAN_DIFFERENCE)
+            self.assertLess(p99, self.OUT_OF_CORE_UNSHADED_P99_DIFFERENCE)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    settings.remove(key)
+                else:
+                    settings.setValue(key, value)
+            slicer.qSlicerAstroSettingsPage.applySettings()
+            slicer.mrmlScene.Clear(0)
+            if os.path.exists(path):
+                os.remove(path)
+
+    # Limits of test_OutOfCoreRendering, from the measures the test logs with
+    # software OpenGL: haze 0.01 (3.2 with the noise of the voxels instead of
+    # that of the values the rays sample), cube 24 and 56. The noise of the
+    # cube is independent in each voxel, the worst case: whole, it roughens
+    # the shading of the surfaces; bricks average it and look smoother.
+    OUT_OF_CORE_LONGEST_WAIT = 0.5  # s
+    OUT_OF_CORE_HAZE = 0.5
+    OUT_OF_CORE_MEAN_DIFFERENCE = 32.
+    OUT_OF_CORE_P99_DIFFERENCE = 75.
+    # Without shading that difference is gone: 8 and 24. The bricks 2 pixels
+    # off give 17 and 85, 20% less opacity 29 and 44, half of the cube missing
+    # 73 and 196.
+    OUT_OF_CORE_UNSHADED_MEAN_DIFFERENCE = 13.
+    OUT_OF_CORE_UNSHADED_P99_DIFFERENCE = 36.
+
+    def test_CubeMemory(self):
+        """The segment editor reads the cube it edits without a copy: the
+        aligned source volume of Slicer shares the voxels of a cube aligned
+        with its segmentation, and resamples a cube that is not (here: moved
+        by a transform). The copy doubled the memory of a cube from the
+        moment it was the active dataset (the Masks section of the Workbench
+        follows the active dataset; its threshold effect reads the range of
+        the source volume). On Linux, the memory of the process does not
+        grow when the editor reads a cube of 512 MB."""
+        import numpy as np
+        import vtk
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        def address(imageData):
+            return vtk_to_numpy(imageData.GetPointData().GetScalars()).__array_interface__["data"][0]
+
+        def residentMegabytes():
+            try:
+                with open("/proc/self/status") as f:
+                    for line in f:
+                        if line.startswith("VmRSS:"):
+                            return int(line.split()[1]) / 1024.
+            except OSError:
+                pass
+            return None
+
+        nx, nz = 512, 512
+        directory = os.path.join(slicer.app.temporaryPath, "AstroWorkbenchMemory")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, f"memory_{nx}x{nx}x{nz}.fits")
+        editor = None
+        try:
+            self.writeRotatingDisk(path, nx, nz)
+            volume = slicer.util.loadVolume(path, properties={"show": False})
+            self.assertIsNotNone(volume)
+            cubeMegabytes = volume.GetImageData().GetActualMemorySize() / 1024.
+            self.process(5)
+            before = residentMegabytes()
+
+            # the editor of a segmentation of the cube, with the threshold
+            # effect (it reads the range of the source volume)
+            segmentationNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode")
+            segmentationNode.SetReferenceImageGeometryParameterFromVolumeNode(volume)
+            segmentationNode.GetSegmentation().AddEmptySegment("source")
+            editorNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentEditorNode")
+            editor = slicer.qMRMLSegmentEditorWidget()
+            editor.setMRMLScene(slicer.mrmlScene)
+            editor.setMRMLSegmentEditorNode(editorNode)
+            editor.setSegmentationNode(segmentationNode)
+            editor.setSourceVolumeNode(volume)
+            editor.setActiveEffectByName("Threshold")
+            effect = editor.activeEffect()
+            self.assertIsNotNone(effect)
+            source = effect.sourceVolumeImageData()
+            self.process(5)
+            after = residentMegabytes()
+            if before is not None:
+                logging.info(f"Segment editor on a cube of {cubeMegabytes:.0f} MB: the process grew by "
+                             f"{after - before:.0f} MB")
+            # the cube itself
+            self.assertEqual(source.GetDimensions(), volume.GetImageData().GetDimensions())
+            self.assertEqual(address(source), address(volume.GetImageData()))
+            if before is not None:
+                self.assertLess(after - before, 0.25 * cubeMegabytes)
+
+            # moved by a transform: resampled into the geometry of the
+            # segmentation (a new image), with the values of the cube
+            transform = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode")
+            matrix = vtk.vtkMatrix4x4()
+            matrix.SetElement(0, 3, 2 * volume.GetSpacing()[0])
+            transform.SetMatrixTransformToParent(matrix)
+            volume.SetAndObserveTransformNodeID(transform.GetID())
+            self.process(5)
+            moved = effect.sourceVolumeImageData()
+            self.assertNotEqual(address(moved), address(volume.GetImageData()))
+            values = vtk_to_numpy(volume.GetImageData().GetPointData().GetScalars())
+            movedValues = vtk_to_numpy(moved.GetPointData().GetScalars())
+            self.assertEqual(movedValues.shape, values.shape)
+            self.assertAlmostEqual(float(np.nanmax(movedValues)), float(np.nanmax(values)), places=3)
+        finally:
+            if editor is not None:
+                editor.setActiveEffect(None)
+                editor.setMRMLSegmentEditorNode(None)
+                editor.deleteLater()
+            slicer.mrmlScene.Clear(0)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def writeRotatingDisk(self, path, nx, nz):
+        """A float FITS cube (nz channels of nx x nx) of an inclined rotating
+        HI disk in noise (sigma 1 mJy/beam), with a blank (NaN) strip on the
+        left edge (the edge of a primary beam)."""
+        import numpy as np
+
+        rng = np.random.default_rng(1)
+        y, x = np.mgrid[0:nx, 0:nx].astype(np.float32)
+        x = (x - nx / 2) / (nx / 2)
+        y = (y - nx / 2) / (nx / 2)
+        inclination, angle = np.radians(60.), np.radians(30.)
+        xr = x * np.cos(angle) + y * np.sin(angle)
+        yr = (-x * np.sin(angle) + y * np.cos(angle)) / np.cos(inclination)
+        radius = np.hypot(xr, yr)
+        # flat rotation curve beyond 0.15 of the field, 200 km/s
+        rotation = 200. * np.minimum(radius / 0.15, 1.)
+        velocity = rotation * np.sin(inclination) * np.divide(xr, radius, out=np.zeros_like(xr), where=radius > 0)
+        surface = np.where(radius < 0.8, np.exp(-radius / 0.4), 0.).astype(np.float32)
+        channels = np.linspace(-250., 250., nz, dtype=np.float32)
+        blank = slice(0, nx // 8)
+        cards = [("CTYPE1", "RA---SIN"), ("CRVAL1", 180.), ("CDELT1", -0.0005), ("CRPIX1", nx / 2), ("CUNIT1", "deg"),
+                 ("CTYPE2", "DEC--SIN"), ("CRVAL2", 30.), ("CDELT2", 0.0005), ("CRPIX2", nx / 2), ("CUNIT2", "deg"),
+                 ("CTYPE3", "VRAD"), ("CRVAL3", float(channels[0]) * 1000.),
+                 ("CDELT3", float(channels[1] - channels[0]) * 1000.), ("CRPIX3", 1.), ("CUNIT3", "m/s"),
+                 ("RESTFREQ", 1.420405752E9), ("SPECSYS", "BARYCENT"), ("RADESYS", "FK5"), ("EQUINOX", 2000.),
+                 ("BUNIT", "JY/BEAM"), ("BMAJ", 0.0015), ("BMIN", 0.0015), ("BPA", 0.), ("OBJECT", "OUTOFCORE")]
+
+        def card(key, value):
+            if isinstance(value, bool):
+                text = ("T" if value else "F").rjust(20)
+            elif isinstance(value, float):
+                text = repr(value).upper().rjust(20)
+            elif isinstance(value, int):
+                text = str(value).rjust(20)
+            else:
+                text = ("'" + value.ljust(8) + "'").ljust(20)
+            return f"{key:8s}= {text}"[:80].ljust(80)
+        header = [("SIMPLE", True), ("BITPIX", -32), ("NAXIS", 3), ("NAXIS1", nx), ("NAXIS2", nx), ("NAXIS3", nz)]
+        text = "".join(card(*c) for c in header + cards) + "END".ljust(80)
+        text += " " * (-len(text) % 2880)
+        written = 0
+        with open(path, "wb") as f:
+            f.write(text.encode("ascii"))
+            for k in range(nz):
+                plane = rng.normal(0., 0.001, (nx, nx)).astype(np.float32)
+                # line of 15 km/s dispersion, 20 mJy/beam peak
+                plane += 0.02 * surface * np.exp(-0.5 * ((velocity - channels[k]) / 15.) ** 2)
+                plane[:, blank] = np.nan
+                payload = plane.astype(">f4").tobytes()
+                f.write(payload)
+                written += len(payload)
+            f.write(b"\0" * (-written % 2880))
+
+    def test_SegmentationOverBricks(self):
+        """The surfaces of a mask over its cube rendered from bricks (out of
+        core): as over the cube rendered whole, opaque and translucent, zoomed
+        in and after an edit of a segment; the edit does not prepare the
+        bricks again, and picking finds the same surface."""
+        import AstroSampleData
+        import numpy as np
+        import vtk
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        logic = AstroSampleData.AstroSampleDataLogic()
+        workbench().enter()
+        self.process()
+        cube = logic.downloadSample("WEIN069")
+        logic.downloadSample("WEIN069_MASK")
+        mask = slicer.util.getFirstNodeByClassByName("vtkMRMLSegmentationNode", "WEIN069_mask")
+        self.assertIsNotNone(mask)
+        slicer.util.selectModule("AstroWorkbench")
+        workbench().activate(cube)
+        self.process(30)
+        bar = workbench().views.bars.get(workbench().threeDKey())
+        bar.renderingDisplayNode().SetVisibility(True)
+        self.process(20)
+        mapper = bar.volumeMapper()
+        if mapper is None:
+            self.skipTest("no GPU ray casting in this 3D view (the CPU ray casting is used)")
+        view = bar.threeDWidget.threeDView()
+        mask.CreateClosedSurfaceRepresentation()
+        display = mask.GetDisplayNode()
+        display.SetVisibility(True)
+
+        def bricks():
+            view.forceRender()
+            self.process(1)
+            return (mapper.GetOutOfCoreActive() and not mapper.GetOutOfCoreBuilding()
+                    and not mapper.GetOutOfCoreRefinementPending())
+
+        def images():
+            """The view with the cube whole and from bricks, and the depth of
+            the surface in the middle of the segments (picking)."""
+            mapper.SetOutOfCoreMode(mapper.OutOfCoreOff)
+            whole = self.viewImage(view, vtk_to_numpy).astype(np.int16)
+            self.assertFalse(mapper.GetOutOfCoreActive())
+            wholeDepth = depths()
+            mapper.SetOutOfCoreMode(mapper.OutOfCoreOn)
+            self.waitUntil(bricks, 60.0)
+            self.assertTrue(bricks(), "the bricks are not complete")
+            drawn = self.viewImage(view, vtk_to_numpy).astype(np.int16)
+            return whole, drawn, wholeDepth, depths()
+
+        def depths():
+            """The depth buffer, which picking reads."""
+            window = view.renderWindow()
+            width, height = window.GetSize()
+            values = vtk.vtkFloatArray()
+            window.GetZbufferData(0, 0, width - 1, height - 1, values)
+            return vtk_to_numpy(values).copy()
+
+        def compare(name):
+            whole, drawn, wholeDepth, drawnDepth = images()
+            difference = np.abs(whole - drawn)
+            surface = wholeDepth < 1.0
+            logging.info(f"Segments over bricks, {name}: difference per channel (0-255) mean "
+                         f"{difference.mean():.4f}, max {difference.max()}; surfaces on "
+                         f"{100 * surface.mean():.1f}% of the view, depth {np.abs(wholeDepth - drawnDepth).max():.2e}")
+            self.assertLess(difference.mean(), 0.1, name)
+            self.assertLess(np.percentile(difference, 99.9), 8, name)
+            self.assertLess(np.abs(wholeDepth - drawnDepth).max(), 1e-4, name)
+            return drawn, surface
+
+        try:
+            display.SetVisibility3D(False)
+            self.process(5)
+            without, frame = compare("cube only")
+            display.SetVisibility3D(True)
+            self.process(5)
+            display.SetOpacity3D(1.0)
+            opaque, surface = compare("opacity 1")
+            # (the box and the axes have a depth too)
+            self.assertGreater(surface.mean(), frame.mean() + 0.005, "no surface drawn")
+            display.SetOpacity3D(0.5)
+            translucent, _ = compare("opacity 0.5")
+            # the surfaces are seen, and the cube through the translucent ones
+            self.assertGreater(np.abs(opaque - without).mean(), 0.1)
+            self.assertGreater(np.abs(translucent - without).mean(), 0.05)
+            self.assertGreater(np.abs(translucent - opaque).mean(), 0.05)
+
+            camera = slicer.modules.cameras.logic().GetViewActiveCameraNode(view.mrmlViewNode())
+            camera.GetCamera().Zoom(2.5)
+            camera.Modified()
+            compare("opacity 0.5, zoomed in")
+            camera.GetCamera().Zoom(1 / 2.5)
+            camera.Modified()
+
+            # half of the first segment erased: its surface follows
+            segmentId = mask.GetSegmentation().GetNthSegmentID(0)
+
+            def points():
+                surface = vtk.vtkPolyData()
+                mask.GetClosedSurfaceRepresentation(segmentId, surface)
+                return surface.GetNumberOfPoints()
+            before = points()
+            labels = slicer.util.arrayFromSegmentBinaryLabelmap(mask, segmentId, cube)
+            labels[:, :, :int(np.median(np.nonzero(labels)[2]))] = 0
+            slicer.util.updateSegmentBinaryLabelmapFromArray(labels, mask, segmentId, cube)
+            mask.CreateClosedSurfaceRepresentation()
+            for _ in range(10):
+                view.forceRender()
+                self.assertFalse(mapper.GetOutOfCoreBuilding(), "the bricks are prepared again")
+                self.assertTrue(mapper.GetOutOfCoreActive())
+                self.process(2)
+            self.assertLess(points(), 0.8 * before)
+            edited, _ = compare("edited, opacity 0.5")
+            self.assertGreater(np.abs(edited - translucent).mean(), 0.01)
+        finally:
+            mapper.SetOutOfCoreMode(mapper.OutOfCoreAuto)
+
+    def viewImage(self, view, vtk_to_numpy):
+        """The pixels of a 3D view (rows, columns, RGB)."""
+        import vtk
+
+        view.forceRender()
+        grab = vtk.vtkWindowToImageFilter()
+        grab.SetInput(view.renderWindow())
+        grab.SetInputBufferTypeToRGB()
+        grab.ReadFrontBufferOff()
+        grab.Update()
+        image = grab.GetOutput()
+        width, height, _ = image.GetDimensions()
+        return vtk_to_numpy(image.GetPointData().GetScalars()).reshape(height, width, 3).copy()
 
     def test_ScrollAreasFit(self):
         """On a short window (vertical scroll bars shown), the scroll areas of

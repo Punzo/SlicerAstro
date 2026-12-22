@@ -8,6 +8,8 @@ vertically along the right side of the view.
 3D view: the volume and its rendering, look from an axis (astronomical axis
 labels), reset the camera, show/hide the volume rendering, maximize."""
 
+import time
+
 import ctk
 import qt
 
@@ -85,31 +87,134 @@ def viewIcon(name):
 
 class ElidedLabel(qt.QLabel):
     """A label of one line that never widens its view: drawn elided ("...")
-    in the width it gets, with the full text in its tooltip when elided (a
-    tooltip of its own is kept)."""
+    in the width it gets. Its tooltip is made from its own state: the full
+    text when elided, then the explanation given with setExplanation(). The
+    tooltip is never read back: the application rewrites plain tooltips as
+    rich text (word wrap of CTK's tooltip trapper), so the widget's tooltip
+    is not the string set."""
 
     def __init__(self, parent=None):
         qt.QLabel.__init__(self, parent)
         self.setSizePolicy(qt.QSizePolicy.Ignored, qt.QSizePolicy.Preferred)
         self.setMinimumWidth(0)
-        self.autoToolTip = ""
+        self.explanation = ""
+        self.elided = False
+        self.shownToolTip = ""
 
     def elidedText(self):
         return self.fontMetrics().elidedText(self.text, qt.Qt.ElideMiddle, max(0, self.contentsRect().width()))
 
+    def setExplanation(self, explanation):
+        """Text shown in the tooltip under the full text ("" for none)."""
+        self.explanation = explanation
+        self.updateToolTip()
+
+    def updateToolTip(self):
+        lines = ([self.text] if self.elided or self.explanation else []) + \
+            ([self.explanation] if self.explanation else [])
+        toolTip = "\n".join(lines)
+        if toolTip != self.shownToolTip:
+            self.shownToolTip = toolTip
+            self.toolTip = toolTip
+
     def paintEvent(self, event):
         text = self.elidedText()
-        # the full text in the tooltip while elided
-        if text != self.text and self.toolTip in ("", self.autoToolTip):
-            self.autoToolTip = self.text
-            self.toolTip = self.text
-        elif text == self.text and self.autoToolTip and self.toolTip == self.autoToolTip:
-            self.toolTip = ""
-            self.autoToolTip = ""
+        # the full text in the tooltip while elided (set only when changed)
+        self.elided = text != self.text
+        self.updateToolTip()
         painter = qt.QPainter(self)
         painter.setPen(self.palette.color(self.foregroundRole()))
         painter.setFont(self.font)
         painter.drawText(self.contentsRect(), qt.Qt.AlignVCenter | qt.Qt.AlignLeft, text)
+        painter.end()
+
+
+class RemainingTime:
+    """The time left of a task from its progress (0 to 1): the rate since its
+    start. None while it is too early to say (before 3% and 1 s: the first
+    part of the bricks of a cube is not a fair sample of the rest). A
+    progress lower than the last one starts a new task."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        self.start = None
+        self.last = 0.
+
+    def update(self, fraction):
+        now = self.clock()
+        if self.start is None or fraction < self.last:
+            self.start, self.startFraction = now, fraction
+        self.last = fraction
+        elapsed = now - self.start
+        done = fraction - self.startFraction
+        if elapsed < 1. or done < 0.03:
+            return None
+        return elapsed / done * (1. - fraction)
+
+    @staticmethod
+    def text(seconds):
+        """"about 1 min 20 s left" (steps of 5 s, 10 s from a minute, a minute
+        from 10 minutes: the tooltip does not flicker)."""
+        if seconds is None:
+            return "estimating the time left"
+        if seconds < 5:
+            return "a few seconds left"
+        if seconds < 60:
+            return f"about {5 * round(seconds / 5):.0f} s left"
+        if seconds < 600:
+            seconds = 10 * round(seconds / 10)
+            minutes, rest = divmod(seconds, 60)
+            return f"about {minutes:.0f} min {rest:.0f} s left" if rest else f"about {minutes:.0f} min left"
+        return f"about {round(seconds / 60):.0f} min left"
+
+
+class ProgressRing(qt.QWidget):
+    """A small ring filled clockwise from the top with the part done of a
+    task (the bricks of a cube prepared in the background): the groove of
+    the views and the accent of SlicerAstro, as the sliders of the views."""
+
+    SIZE = 16
+
+    def __init__(self, parent=None):
+        qt.QWidget.__init__(self, parent)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.fraction = 0.
+        self.shownToolTip = ""
+
+    def setFraction(self, fraction):
+        fraction = min(1., max(0., float(fraction)))
+        # redrawn when the arc changes by a degree at least
+        if round(360 * fraction) != round(360 * self.fraction):
+            self.fraction = fraction
+            self.update()
+        else:
+            self.fraction = fraction
+
+    def setRingToolTip(self, toolTip):
+        # set only when changed (see ElidedLabel: never read back)
+        if toolTip != self.shownToolTip:
+            self.shownToolTip = toolTip
+            self.toolTip = toolTip
+
+    def paintEvent(self, event):
+        painter = qt.QPainter(self)
+        painter.setRenderHint(qt.QPainter.Antialiasing)
+        width = 2.5
+        rect = qt.QRectF(width / 2 + 0.5, width / 2 + 0.5, self.SIZE - width - 1, self.SIZE - width - 1)
+        pen = qt.QPen(qt.QColor(viewColor("view-groove")))
+        pen.setWidthF(width)
+        painter.setPen(pen)
+        painter.drawEllipse(rect)
+        if self.fraction > 0:
+            pen = qt.QPen(qt.QColor(ACCENT))
+            pen.setWidthF(width)
+            pen.setCapStyle(qt.Qt.RoundCap)
+            painter.setPen(pen)
+            # from 12 o'clock, clockwise (angles in 1/16 of a degree)
+            painter.drawArc(rect, 90 * 16, -round(360 * 16 * self.fraction))
         painter.end()
 
 
@@ -479,7 +584,105 @@ class ThreeDViewBar(ViewBar):
         self.maximizeButton = self.button("viewMaximize", "Maximize this view / back to the previous layout",
                                           objectName="View3DMaximize")
         self.maximizeButton.connect("clicked()", self.toggleMaximized)
+        # cubes larger than the graphics card memory are rendered from bricks
+        # in memory: their state after the name, read after each render (every
+        # 100 ms while the bricks are prepared, see the volume rendering
+        # displayable manager)
+        self.renderingState = ("", "")
+        # the part of the bricks prepared, in a ring after the tag (None: no
+        # bricks being prepared); the time left in its tooltip
+        self.buildProgress = None
+        self.remainingTime = RemainingTime()
+        self.progressRing = ProgressRing()
+        self.progressRing.setObjectName("View3DBuildProgress")
+        self.progressRing.hide()
+        self.barLayout.insertWidget(1, self.progressRing)
+        self.observe(threeDWidget.threeDView().renderWindow(), vtk.vtkCommand.EndEvent, self.updateRenderingState)
         self.refresh()
+
+    def volumeMapper(self):
+        """The GPU ray casting mapper of the cube in this view, if any."""
+        volume = self.shownVolume()
+        if volume is None:
+            return None
+        manager = self.threeDWidget.threeDView().displayableManagerByClassName(
+            "vtkMRMLVolumeRenderingDisplayableManager")
+        mapper = manager.GetVolumeMapper(volume) if manager is not None else None
+        return mapper if hasattr(mapper, "GetOutOfCoreActive") else None
+
+    def renderingStateOf(self, mapper):
+        """(text, tooltip) of a cube rendered out of core, empty otherwise."""
+        if mapper is None or not mapper.GetOutOfCoreActive():
+            return "", ""
+        memory = mapper.GetGPUMemoryInBytes()
+        setting = int(qt.QSettings().value("SlicerAstro/GPUMemoryMegabytes", 0) or 0)
+        card = (f"{memory / 2**30:.1f} GB" if memory > 0 else "not reported by the driver") + \
+            (" (set in the settings)" if setting > 0 else "")
+        toolTip = ("Cube larger than the graphics card: rendered from bricks kept in memory, at the "
+                   f"resolution of the screen; finer bricks follow in the next frames.\nGraphics card memory: {card}.")
+        resolution = self.resolutionText(mapper.GetOutOfCoreFinestDrawnLevel(),
+                                         mapper.GetOutOfCoreCoarsestDrawnLevel())
+        if getattr(mapper, "GetOutOfCoreBuildFailed", lambda: False)():
+            if resolution:
+                # drawn from the levels made for another blend mode
+                return f"bricks, {resolution}", (
+                    "The coarser levels of the cube for this kind of 3D rendering (e.g. maximum intensity) do not fit "
+                    "in the free memory (RAM) of this computer: the cube is drawn from those of the previous kind, less "
+                    "exact until you zoom in. Close other data or applications and choose the rendering again.\n"
+                    f"Graphics card memory: {card}.")
+            return "not enough RAM for 3D", (
+                "The coarser levels of the cube, needed to draw it in 3D, do not fit in the free memory (RAM) of this "
+                "computer. Close other data or applications and show the cube again, or open a part of it. "
+                "The slice views and the measurements are not affected.")
+        if mapper.GetOutOfCoreBuilding():
+            return f"preparing bricks {100 * mapper.GetOutOfCoreBuildProgress():.0f}%", toolTip
+        state = "refining" if mapper.GetOutOfCoreRefinementPending() else "bricks"
+        if resolution:
+            state += f", {resolution}"
+            toolTip += ("\nResolution shown: the fraction of the resolution of the cube (1/4: a voxel drawn for "
+                        "4 along the axes reduced); zoom in for finer bricks.")
+        return state, toolTip
+
+    @staticmethod
+    def resolutionText(finest, coarsest):
+        """"full resolution", "1/4 resolution", "full to 1/8 resolution" for the
+        levels of the bricks drawn (0: full resolution); "" for none."""
+        if finest < 0:
+            return ""
+
+        def fraction(level):
+            return "full" if level == 0 else f"1/{2 ** level}"
+        if coarsest <= finest:
+            return f"{fraction(finest)} resolution"
+        return f"{fraction(finest)} to {fraction(coarsest)} resolution"
+
+    def updateRenderingState(self, caller=None, event=None):
+        mapper = self.volumeMapper()
+        state = self.renderingStateOf(mapper)
+        building = state[0].startswith("preparing bricks")
+        progress = mapper.GetOutOfCoreBuildProgress() if building else None
+        if progress is None:
+            self.remainingTime.reset()
+        self.buildProgress = progress
+        if state != self.renderingState:
+            self.renderingState = state
+            self.refresh()
+        else:
+            self.updateProgressRing()
+
+    def updateProgressRing(self):
+        """The ring while the bricks of the shown cube are prepared (the
+        rendering shown), with the time left in its tooltip."""
+        displayNode = self.renderingDisplayNode()
+        shown = self.buildProgress is not None and displayNode is not None and bool(displayNode.GetVisibility())
+        self.progressRing.setVisible(shown)
+        if not shown:
+            return
+        self.progressRing.setFraction(self.buildProgress)
+        left = RemainingTime.text(self.remainingTime.update(self.buildProgress))
+        self.progressRing.setRingToolTip(
+            f"Preparing the bricks of the cube in the background: {100 * self.buildProgress:.0f}%, {left}.\n"
+            "The cube is drawn in the 3D view when they are ready; SlicerAstro can be used meanwhile.")
 
     def shownVolume(self):
         """The cube rendered in this view (e.g. a smoothed copy shown in
@@ -502,7 +705,15 @@ class ThreeDViewBar(ViewBar):
         presetNode = volume.GetPresetNode() if volume is not None else None
         if displayNode is not None and presetNode is not None:
             details.append(presetNode.GetName())
+        state, stateToolTip = self.renderingState
+        if state and displayNode is not None and displayNode.GetVisibility():
+            details.append(state)
+        else:
+            stateToolTip = ""
         self.detail.text = " · ".join(details)
+        # the state explained in the tooltip, under the full text
+        self.detail.setExplanation(stateToolTip)
+        self.updateProgressRing()
         self.visibilityButton.blockSignals(True)
         self.visibilityButton.checked = displayNode is not None and bool(displayNode.GetVisibility())
         self.visibilityButton.setIcon(viewIcon("eye" if self.visibilityButton.checked else "eyeOff"))
