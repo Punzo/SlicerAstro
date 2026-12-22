@@ -19,6 +19,7 @@
 ==============================================================================*/
 
 // MRML includes
+#include <vtkMRMLAstroFileRead.h>
 #include <vtkMRMLAstroSegmentationStorageNode.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
 #include <vtkMRMLAstroTerminology.h>
@@ -40,14 +41,12 @@
 #include <vtkFITSWriter.h>
 
 // VTK includes
-#include <vtkErrorCode.h>
 #include <vtkImageData.h>
 #include <vtkMath.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
-#include <vtkSMPThreadLocal.h>
 #include <vtkSMPTools.h>
 #include <vtksys/SystemTools.hxx>
 
@@ -84,34 +83,6 @@ void SegmentColor(int index, double rgb[3])
   const double goldenRatio = 0.618033988749895;
   const double hue = std::fmod(0.11 + index * goldenRatio, 1.0);
   vtkMath::HSVToRGB(hue, 0.65, 0.95, &rgb[0], &rgb[1], &rgb[2]);
-}
-
-//----------------------------------------------------------------------------
-/// Sorted non-zero values of a label image.
-template <typename T>
-std::vector<int> LabelValues(const T* values, vtkIdType numberOfValues)
-{
-  vtkSMPThreadLocal<std::set<int>> localLabels;
-  vtkSMPTools::For(0, numberOfValues, [&](vtkIdType first, vtkIdType last)
-    {
-    std::set<int>& labels = localLabels.Local();
-    int previous = 0;
-    for (vtkIdType i = first; i < last; ++i)
-      {
-      const int value = values[i];
-      if (value != 0 && value != previous)
-        {
-        labels.insert(value);
-        previous = value;
-        }
-      }
-    });
-  std::set<int> labels;
-  for (const std::set<int>& threadLabels : localLabels)
-    {
-    labels.insert(threadLabels.begin(), threadLabels.end());
-    }
-  return std::vector<int>(labels.begin(), labels.end());
 }
 
 //----------------------------------------------------------------------------
@@ -365,41 +336,21 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
     return 0;
     }
 
-  vtkNew<vtkFITSReader> reader;
-  if (this->CenterImage)
-    {
-    reader->SetUseNativeOriginOff();
-    }
-  else
-    {
-    reader->SetUseNativeOriginOn();
-    }
-  // The smallest type that holds the source IDs: 1 byte per voxel up to 255,
-  // 2 bytes up to 32767, 4 bytes for those of larger surveys
-  reader->SetMaskScalarType(VTK_VOID);
-  reader->SetFileName(fullName.c_str());
-  if (!reader->CanReadFile(fullName.c_str()))
+  // the voxels: read ahead in a worker thread, or now
+  vtkNew<vtkMRMLAstroFileRead> wanted;
+  wanted->SetFileName(fullName.c_str());
+  wanted->SetContent(vtkMRMLAstroFileRead::Mask);
+  wanted->SetCenterImage(this->CenterImage);
+  vtkSmartPointer<vtkMRMLAstroFileRead> read = vtkMRMLAstroFileRead::TakePending(wanted);
+  if (!read->GetSuccess())
     {
     vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::ReadDataInternal",
-                                     "cannot read " << fullName << ": not a FITS file or corrupted header.");
+                                     read->GetErrorMessage() << ".");
     return 0;
     }
-  reader->UpdateInformation();
-  const char* dataModel = reader->GetHeaderValue("SlicerAstro.DATAMODEL");
-  if (!dataModel || strcmp(dataModel, "MASK") != 0)
-    {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::ReadDataInternal",
-                                     fullName << " is not a mask (DATAMODEL = " << (dataModel ? dataModel : "") << ").");
-    return 0;
-    }
-  reader->Update();
-  vtkImageData* image = reader->GetOutput();
-  if (!image || !image->GetPointData()->GetScalars() || reader->GetErrorCode() != vtkErrorCode::NoError)
-    {
-    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::ReadDataInternal",
-                                     "the voxels of " << fullName << " could not be read.");
-    return 0;
-    }
+  vtkFITSReader* reader = read->GetReader();
+  reader->ReportHeaderMessages();
+  vtkImageData* image = read->GetImageData();
 
   // Labelmap sharing the voxels of the reader, with the geometry of the
   // astronomical volumes
@@ -411,12 +362,8 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
   labelmap->SetSpacing(1., 1., 1.);
   labelmap->SetGeometryFromImageToWorldMatrix(ijkToRas);
 
-  std::vector<int> labels;
-  switch (image->GetScalarType())
-    {
-    vtkTemplateMacro(labels = LabelValues(static_cast<VTK_TT*>(image->GetScalarPointer()), image->GetNumberOfPoints()));
-    }
-  const std::map<int, std::string> catalogNames = ReadSoFiACatalogNames(fullName);
+  const std::vector<int>& labels = read->GetLabels();
+  const std::map<int, std::string>& catalogNames = read->GetCatalogNames();
 
   MRMLNodeModifyBlocker blocker(segmentationNode);
   vtkSegmentation* segmentation = segmentationNode->GetSegmentation();
@@ -486,7 +433,7 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
   // Spectral axis as in the file (the reader converts it, e.g. FREQ -> VOPT-F2W,
   // and adds missing keywords): the mask is written back with its header
   const std::vector<std::string> spectralKeys = vtkFITSReader::GetSpectralAxisKeywords();
-  const std::map<std::string, std::string> originalKeys = vtkFITSReader::ReadHeaderKeywords(fullName.c_str(), spectralKeys);
+  const std::map<std::string, std::string>& originalKeys = read->GetOriginalSpectralKeywords();
   for (const std::string& key : spectralKeys)
     {
     const std::string attribute = std::string(AttributePrefix) + key;

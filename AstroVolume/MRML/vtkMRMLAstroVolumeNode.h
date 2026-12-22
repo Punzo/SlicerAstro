@@ -116,6 +116,11 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
 
   /// Update Max and Min Attributes
   virtual bool UpdateRangeAttributes();
+  /// Set the Max and Min attributes to a range already computed
+  void SetDataRange(const double range[2]);
+  /// Range of the finite voxels of an image (0, 0: none), in any thread.
+  /// False if the type of the voxels is not one of the data cubes.
+  static bool ComputeDataRange(vtkImageData* image, double range[2]);
 
   /// Default window of the 2D colours (loaded data, new products): the
   /// SlicerAstro clipping at DefaultClipPercentage (99.5%) of the negative
@@ -134,6 +139,11 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
 
   /// Update DisplayThreshold Attribute
    virtual bool UpdateDisplayThresholdAttributes();
+  /// Noise of an image with a number of axes (NAXIS): the standard deviation
+  /// of 4 of its first and last channels, or a hundredth of the range of the
+  /// data without noise, in any thread. Negative if the type of the voxels is
+  /// not one of the data cubes.
+  static double ComputeNoise(vtkImageData* image, int naxis, const double range[2]);
 
   enum
      {

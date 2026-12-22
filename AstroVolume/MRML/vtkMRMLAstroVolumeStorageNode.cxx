@@ -24,6 +24,7 @@
 #include <limits>
 #include <type_traits>
 
+#include <vtkMRMLAstroFileRead.h>
 #include <vtkMRMLAstroVolumeDisplayNode.h>
 #include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLAstroVolumeStorageNode.h>
@@ -38,7 +39,6 @@
 
 // VTK includes
 #include <vtkDataSetAttributes.h>
-#include <vtkErrorCode.h>
 #include <vtkImageData.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
@@ -80,11 +80,9 @@ namespace
 const char* OriginalKeywordPrefix = "FITSOriginal.";
 const char* ConvertedKeywordPrefix = "FITSConverted.";
 
-void StoreSpectralAxisKeywordsImpl(vtkMRMLNode* node, const std::string& fileName, int hduNumber)
+void StoreSpectralAxisKeywordsImpl(vtkMRMLNode* node, const std::map<std::string, std::string>& original)
 {
   const std::vector<std::string> keys = vtkFITSReader::GetSpectralAxisKeywords();
-  const std::map<std::string, std::string> original =
-    vtkFITSReader::ReadHeaderKeywords(fileName.c_str(), keys, hduNumber);
   for (const std::string& key : keys)
     {
     const std::map<std::string, std::string>::const_iterator originalValue = original.find(key);
@@ -290,18 +288,6 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
     keepSceneGeometry = !sceneRASToIJK->IsIdentity();
     }
 
-  vtkNew<vtkFITSReader> reader;
-
-  // Set Reader member variables
-  if (this->CenterImage)
-    {
-    reader->SetUseNativeOriginOff();
-    }
-  else
-    {
-    reader->SetUseNativeOriginOn();
-    }
-
   if (volNode->GetImageData())
     {
     volNode->SetAndObserveImageData (nullptr);
@@ -316,48 +302,24 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
     return 0;
     }
 
-  reader->SetFileName(fullName.c_str());
+  // the voxels: read ahead in a worker thread, or now
+  vtkNew<vtkMRMLAstroFileRead> wanted;
+  wanted->SetFileName(fullName.c_str());
+  wanted->SetContent(vtkMRMLAstroFileRead::DataCube);
+  wanted->SetCenterImage(this->CenterImage != 0);
   // the HDU and the part of the file with the data
-  reader->SetHDUNumber(this->HDUNumber);
-  reader->SetSubExtent(this->SubExtent);
-  reader->SetUseSubExtent(this->UseSubExtent);
-
-  // Check if this is a FITS file that we can read
-  if (!reader->CanReadFile(fullName.c_str()))
+  wanted->SetHDUNumber(this->HDUNumber);
+  wanted->SetSubExtent(this->SubExtent);
+  wanted->SetUseSubExtent(this->UseSubExtent);
+  vtkSmartPointer<vtkMRMLAstroFileRead> read = vtkMRMLAstroFileRead::TakePending(wanted);
+  if (!read->GetSuccess())
     {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal : "
-                  "this is not a fits file or corrupted header");
-    return 0;
-    }
-
-  // Read the header to see if the file corresponds to the MRML Node
-  reader->UpdateInformation();
-
-  if (reader->GetPointDataType() != vtkDataSetAttributes::SCALARS &&
-       reader->GetNumberOfComponents() > 1)
-    {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal : "
-                  "MRMLVolumeNode does not match file kind");
-    return 0;
-    }
-
-  reader->Update();
-
-  if (reader->GetErrorCode() != vtkErrorCode::NoError)
-    {
-    // e.g. a truncated file: its voxels are undefined
     vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroVolumeStorageNode::ReadDataInternal",
-                                     "the voxels of " << fullName << " could not be read: the file is not complete "
-                                     "or it is damaged, or there is not enough memory.");
+                                     read->GetErrorMessage() << ".");
     return 0;
     }
-
-  if (reader->GetWCSStruct() == nullptr)
-    {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal : "
-                  "WCS not allocated.");
-    return 0;
-    }
+  vtkFITSReader* reader = read->GetReader();
+  reader->ReportHeaderMessages();
 
   if (refNode->IsA("vtkMRMLAstroVolumeNode"))
     {
@@ -371,7 +333,7 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
       {
       volNode->SetAttribute((*kit).c_str(), reader->GetHeaderValue((*kit).c_str()));
       }
-    vtkMRMLAstroVolumeStorageNode::StoreSpectralAxisKeywords(volNode, fullName, this->HDUNumber);
+    StoreSpectralAxisKeywordsImpl(volNode, read->GetOriginalSpectralKeywords());
     disNode->SetAttribute("SlicerAstro.NAXIS", reader->GetHeaderValue("SlicerAstro.NAXIS"));
 
     // parse WCS Status
@@ -420,92 +382,22 @@ int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
                          std::string("the flux unit of ") + (volNode->GetName() ? volNode->GetName() : "")
                          + " is the Westerbork Unit (W.U.): it is converted to JY/BEAM.");
       }
-
-    // rescaling flux
-    if (!strcmp(reader->GetHeaderValue("SlicerAstro.BUNIT"), "W.U."))
-      {
-      vtkImageData *imageData = reader->GetOutput();
-      if (imageData == nullptr)
-        {
-        vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal : "
-                      "imageData not allocated.");
-        return 0;
-        }
-
-      int vtkType = reader->GetDataType();
-      int *dims = imageData->GetDimensions();
-      const int numComponents = imageData->GetNumberOfScalarComponents();
-      const vtkIdType numElements = static_cast<vtkIdType>(dims[0]) * dims[1] * dims[2] * numComponents;
-      switch (vtkType)
-        {
-        case VTK_DOUBLE:
-          double *dPixel;
-          dPixel = static_cast<double*>(imageData->GetScalarPointer(0,0,0));
-
-          if (!strcmp(reader->GetHeaderValue("SlicerAstro.BUNIT"), "W.U."))
-            {
-            for (vtkIdType elemCnt = 0; elemCnt < numElements; elemCnt++)
-              {
-              *(dPixel+elemCnt) *= 0.005;
-              }
-            }
-          break;
-        case VTK_FLOAT:
-          float *fPixel;
-          fPixel = static_cast<float*>(imageData->GetScalarPointer(0,0,0));
-          if (!strcmp(reader->GetHeaderValue("SlicerAstro.BUNIT"), "W.U."))
-            {
-            for (vtkIdType elemCnt = 0; elemCnt < numElements; elemCnt++)
-              {
-              *(fPixel+elemCnt) *= 0.005;
-              }
-            }
-          break;
-        default:
-          vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal :"
-                        "could not get the data pointer. DataType not allowed.");
-          return 0;
-        }
-      }
     }
-  // Detach the image from the reader pipeline: the node keeps a shallow copy
-  // (the voxel buffer is shared, not duplicated). Keeping the pipeline
-  // connected would keep the reader alive and could trigger a full re-read
-  // of the file on any upstream modification.
-  vtkNew<vtkImageData> imageData;
-  imageData->ShallowCopy(reader->GetOutput());
-  imageData->SetSpacing(1., 1., 1.);
-  imageData->SetOrigin(0., 0., 0.);
 
   if (refNode->IsA("vtkMRMLAstroVolumeNode"))
     {
-    volNode->SetAndObserveImageData(imageData);
-    // the range of the data, from the data: DATAMIN and DATAMAX of a header
-    // can be stale (e.g. WEIN069: written before the data were processed)
-    // or rounded, while thresholds, histograms and the display take them as
-    // the limits of the values (a DATAMAX below the maximum excludes data)
-    if (!volNode->UpdateRangeAttributes())
+    volNode->SetAndObserveImageData(read->GetImageData());
+    volNode->SetDataRange(read->GetDataRange());
+    if (read->GetNoise() >= 0.)
       {
-      vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal :"
-                    "could not calculate range attributes.");
-      return 0;
-      }
-    if (!strcmp(reader->GetHeaderValue("SlicerAstro.DisplayThreshold"), "0."))
-      {
-      if (!volNode->UpdateDisplayThresholdAttributes())
-        {
-        vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::ReadDataInternal :"
-                      "could not calculate noise attributes.");
-        return 0;
-        }
+      volNode->SetDisplayThreshold(read->GetNoise());
       }
 
     // set range in display: the data range, without isolated outliers
     // (e.g. stars in optical data) for the 2D display
     double min = StringToDouble(volNode->GetAttribute("SlicerAstro.DATAMIN"));
     double max = StringToDouble(volNode->GetAttribute("SlicerAstro.DATAMAX"));
-    double displayRange[2] = { min, max };
-    volNode->GetDisplayRange(displayRange);
+    const double* displayRange = read->GetDisplayWindow();
     double window = displayRange[1] - displayRange[0];
     double level = 0.5 * (displayRange[1] + displayRange[0]);
 
@@ -651,7 +543,8 @@ void vtkMRMLAstroVolumeStorageNode::StoreSpectralAxisKeywords(vtkMRMLNode* node,
 {
   if (node)
     {
-    StoreSpectralAxisKeywordsImpl(node, fileName, hduNumber);
+    StoreSpectralAxisKeywordsImpl(node, vtkFITSReader::ReadHeaderKeywords(
+      fileName.c_str(), vtkFITSReader::GetSpectralAxisKeywords(), hduNumber));
     }
 }
 

@@ -293,22 +293,18 @@ bool vtkMRMLAstroVolumeNode::ComputeClippedWindow(vtkImageData* image, double pe
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroVolumeNode::UpdateRangeAttributes()
-{     
-  if (!this->GetImageData())
-   {
-   return false;
-   }
-
-  this->GetImageData()->Modified();
-  vtkImageData* imageData = this->GetImageData();
-  const vtkIdType numElements = imageData->GetNumberOfPoints();
-  const int DataType = imageData->GetPointData()->GetScalars()->GetDataType();
+bool vtkMRMLAstroVolumeNode::ComputeDataRange(vtkImageData* image, double range[2])
+{
+  vtkDataArray* array = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+  if (!array || !range)
+    {
+    return false;
+    }
+  const vtkIdType numElements = image->GetNumberOfPoints();
   // Initial values: kept if all the voxels are blank (NaN)
-  double max_val = imageData->GetScalarTypeMin(), min_val = imageData->GetScalarTypeMax();
-  void* scalars = imageData->GetScalarPointer();
-
-  switch (DataType)
+  double max_val = image->GetScalarTypeMin(), min_val = image->GetScalarTypeMax();
+  void* scalars = array->GetVoidPointer(0);
+  switch (array->GetDataType())
     {
     case VTK_SHORT:
       vtkSlicerAstroSMPTools::Range(static_cast<short*>(scalars), 0, numElements, min_val, max_val);
@@ -320,8 +316,6 @@ bool vtkMRMLAstroVolumeNode::UpdateRangeAttributes()
       vtkSlicerAstroSMPTools::Range(static_cast<double*>(scalars), 0, numElements, min_val, max_val);
       break;
     default:
-      vtkErrorMacro("vtkSlicerAstroVolumeLogic::UpdateRangeAttributes : "
-                    "attempt to allocate scalars of type not allowed");
       return false;
     }
 
@@ -331,22 +325,49 @@ bool vtkMRMLAstroVolumeNode::UpdateRangeAttributes()
     {
     min_val = max_val = 0.;
     }
+  range[0] = min_val;
+  range[1] = max_val;
+  return true;
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroVolumeNode::SetDataRange(const double range[2])
+{
+  this->SetAttribute("SlicerAstro.DATAMAX", DoubleToString(range[1]).c_str());
+  this->SetAttribute("SlicerAstro.DATAMIN", DoubleToString(range[0]).c_str());
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeNode::UpdateRangeAttributes()
+{
+  if (!this->GetImageData())
+   {
+   return false;
+   }
+
+  this->GetImageData()->Modified();
+  double range[2] = { 0., 0. };
+  if (!vtkMRMLAstroVolumeNode::ComputeDataRange(this->GetImageData(), range))
+    {
+    vtkErrorMacro("vtkMRMLAstroVolumeNode::UpdateRangeAttributes : "
+                  "attempt to allocate scalars of type not allowed");
+    return false;
+    }
 
   int wasModifying = this->StartModify();
-  this->SetAttribute("SlicerAstro.DATAMAX", DoubleToString(max_val).c_str());
-  this->SetAttribute("SlicerAstro.DATAMIN", DoubleToString(min_val).c_str());
+  this->SetDataRange(range);
 
   vtkMRMLAstroVolumeDisplayNode* displayNode = this->GetAstroVolumeDisplayNode();
   // (the display of a volume of a scene is the saved one)
   if (displayNode && !(this->GetScene() && this->GetScene()->IsImporting()))
     {
-    double displayRange[2] = { min_val, max_val };
+    double displayRange[2] = { range[0], range[1] };
     this->GetDisplayRange(displayRange);
     double window = displayRange[1] - displayRange[0];
     double level = 0.5 * (displayRange[1] + displayRange[0]);
     int disModify = displayNode->StartModify();
     displayNode->SetWindowLevel(window, level);
-    displayNode->SetThreshold(min_val, max_val);
+    displayNode->SetThreshold(range[0], range[1]);
     displayNode->EndModify(disModify);
     }
 
@@ -357,30 +378,27 @@ bool vtkMRMLAstroVolumeNode::UpdateRangeAttributes()
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
+double vtkMRMLAstroVolumeNode::ComputeNoise(vtkImageData* image, int naxis, const double range[2])
 {
-  if (!this->GetImageData())
-   {
-   return false;
-   }
+  vtkDataArray* array = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+  if (!array || (array->GetDataType() != VTK_SHORT && array->GetDataType() != VTK_FLOAT &&
+                 array->GetDataType() != VTK_DOUBLE))
+    {
+    return -1.;
+    }
 
   // Calculate the noise as the std of 6 slices of the datacube.
   // The DisplayThreshold = noise
   // 3D color function starts from 3 times the value of DisplayThreshold.
-  int *dims = this->GetImageData()->GetDimensions();
-  const int DataType = this->GetImageData()->GetPointData()->GetScalars()->GetDataType();
-  void* scalars = this->GetImageData()->GetScalarPointer(0,0,0);
-  if (DataType != VTK_SHORT && DataType != VTK_FLOAT && DataType != VTK_DOUBLE)
-    {
-    vtkErrorMacro("vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes : "
-                  "attempt to allocate scalars of type not allowed");
-    return false;
-    }
+  int dims[3] = { 1, 1, 1 };
+  image->GetDimensions(dims);
+  const int DataType = array->GetDataType();
+  void* scalars = array->GetVoidPointer(0);
 
   // RMS of the voxels in [first, last), clamped to the data (NaN voxels
   // ignored in the sums; the mean and the RMS are over all the voxels of the
   // range, as before)
-  const vtkIdType total = this->GetImageData()->GetPointData()->GetScalars()->GetNumberOfValues();
+  const vtkIdType total = array->GetNumberOfValues();
   auto rms = [&](vtkIdType first, vtkIdType last) -> double
     {
     first = std::max<vtkIdType>(first, 0);
@@ -413,7 +431,6 @@ bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
   // 2D/1D data); the whole data when it has fewer than 6 of them (before:
   // reads outside of the data, a crash with 3 channels)
   const vtkIdType nx = dims[0], nxy = static_cast<vtkIdType>(dims[0]) * dims[1];
-  const int naxis = StringToInt(this->GetAttribute("SlicerAstro.NAXIS"));
   const vtkIdType step = naxis == 3 ? nxy : (naxis == 2 ? nx : 1);
   const vtkIdType planes = step > 0 ? total / step : 0;
   double noise1 = 0., noise2 = 0., noise = 0.;
@@ -429,11 +446,30 @@ bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
 
   noise = (noise1 + noise2) * 0.5;
 
-  if (noise < 1.E-6)
+  if (noise < 1.E-6 && range)
     {
-    double MAX = StringToDouble(this->GetAttribute("SlicerAstro.DATAMAX"));
-    double MIN = StringToDouble(this->GetAttribute("SlicerAstro.DATAMIN"));
-    noise = (MAX - MIN) * 0.01;
+    noise = (range[1] - range[0]) * 0.01;
+    }
+  return noise;
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes()
+{
+  if (!this->GetImageData())
+   {
+   return false;
+   }
+
+  const double range[2] = { StringToDouble(this->GetAttribute("SlicerAstro.DATAMIN")),
+                            StringToDouble(this->GetAttribute("SlicerAstro.DATAMAX")) };
+  const double noise = vtkMRMLAstroVolumeNode::ComputeNoise(
+    this->GetImageData(), StringToInt(this->GetAttribute("SlicerAstro.NAXIS")), range);
+  if (noise < 0.)
+    {
+    vtkErrorMacro("vtkMRMLAstroVolumeNode::UpdateDisplayThresholdAttributes : "
+                  "attempt to allocate scalars of type not allowed");
+    return false;
     }
 
   this->SetDisplayThreshold(noise);

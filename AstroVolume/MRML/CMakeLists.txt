@@ -24,6 +24,8 @@ set(${KIT}_INCLUDE_DIRECTORIES
 # Sources
 # --------------------------------------------------------------------------
 set(${KIT}_SRCS
+    vtkMRMLAstroFileRead.cxx
+    vtkMRMLAstroFileRead.h
     vtkMRMLAstroMaskingParametersNode.cxx
     vtkMRMLAstroMaskingParametersNode.h
     vtkMRMLAstroMeasurement.cxx
