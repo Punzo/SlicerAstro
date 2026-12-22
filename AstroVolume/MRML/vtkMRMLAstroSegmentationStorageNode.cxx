@@ -40,6 +40,7 @@
 #include <vtkFITSWriter.h>
 
 // VTK includes
+#include <vtkErrorCode.h>
 #include <vtkImageData.h>
 #include <vtkMath.h>
 #include <vtkMatrix4x4.h>
@@ -87,7 +88,8 @@ void SegmentColor(int index, double rgb[3])
 
 //----------------------------------------------------------------------------
 /// Sorted non-zero values of a label image.
-std::vector<int> LabelValues(const int* values, vtkIdType numberOfValues)
+template <typename T>
+std::vector<int> LabelValues(const T* values, vtkIdType numberOfValues)
 {
   vtkSMPThreadLocal<std::set<int>> localLabels;
   vtkSMPTools::For(0, numberOfValues, [&](vtkIdType first, vtkIdType last)
@@ -115,7 +117,7 @@ std::vector<int> LabelValues(const int* values, vtkIdType numberOfValues)
 //----------------------------------------------------------------------------
 /// Write sourceID in the output where the labelmap has one of the label
 /// values of the lookup table (extent: intersection of the two images).
-template <typename T>
+template <typename T, typename OutputType>
 void PaintLabels(vtkImageData* labelmap, vtkImageData* output, const int extent[6],
                  const std::unordered_map<int, int>& sourceIDs)
 {
@@ -126,7 +128,7 @@ void PaintLabels(vtkImageData* labelmap, vtkImageData* output, const int extent[
       for (int y = extent[2]; y <= extent[3]; ++y)
         {
         const T* in = static_cast<const T*>(labelmap->GetScalarPointer(extent[0], y, static_cast<int>(z)));
-        int* out = static_cast<int*>(output->GetScalarPointer(extent[0], y, static_cast<int>(z)));
+        OutputType* out = static_cast<OutputType*>(output->GetScalarPointer(extent[0], y, static_cast<int>(z)));
         for (int x = 0; x <= extent[1] - extent[0]; ++x)
           {
           const int value = static_cast<int>(in[x]);
@@ -137,12 +139,25 @@ void PaintLabels(vtkImageData* labelmap, vtkImageData* output, const int extent[
           const std::unordered_map<int, int>::const_iterator it = sourceIDs.find(value);
           if (it != sourceIDs.end())
             {
-            out[x] = it->second;
+            out[x] = static_cast<OutputType>(it->second);
             }
           }
         }
       }
     });
+}
+
+//----------------------------------------------------------------------------
+template <typename T>
+void PaintLabelsInMask(vtkImageData* labelmap, vtkImageData* mask, const int extent[6],
+                       const std::unordered_map<int, int>& sourceIDs)
+{
+  switch (mask->GetScalarType())
+    {
+    case VTK_UNSIGNED_CHAR: PaintLabels<T, unsigned char>(labelmap, mask, extent, sourceIDs); break;
+    case VTK_SHORT: PaintLabels<T, short>(labelmap, mask, extent, sourceIDs); break;
+    default: PaintLabels<T, int>(labelmap, mask, extent, sourceIDs); break;
+    }
 }
 }
 
@@ -359,8 +374,9 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
     {
     reader->SetUseNativeOriginOn();
     }
-  // Source IDs of large surveys do not fit in 16 bits
-  reader->SetMaskScalarType(VTK_INT);
+  // The smallest type that holds the source IDs: 1 byte per voxel up to 255,
+  // 2 bytes up to 32767, 4 bytes for those of larger surveys
+  reader->SetMaskScalarType(VTK_VOID);
   reader->SetFileName(fullName.c_str());
   if (!reader->CanReadFile(fullName.c_str()))
     {
@@ -378,7 +394,7 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
     }
   reader->Update();
   vtkImageData* image = reader->GetOutput();
-  if (!image || !image->GetPointData()->GetScalars() || image->GetScalarType() != VTK_INT)
+  if (!image || !image->GetPointData()->GetScalars() || reader->GetErrorCode() != vtkErrorCode::NoError)
     {
     vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::ReadDataInternal",
                                      "the voxels of " << fullName << " could not be read.");
@@ -395,7 +411,11 @@ int vtkMRMLAstroSegmentationStorageNode::ReadDataInternal(vtkMRMLNode* refNode)
   labelmap->SetSpacing(1., 1., 1.);
   labelmap->SetGeometryFromImageToWorldMatrix(ijkToRas);
 
-  const std::vector<int> labels = LabelValues(static_cast<int*>(image->GetScalarPointer()), image->GetNumberOfPoints());
+  std::vector<int> labels;
+  switch (image->GetScalarType())
+    {
+    vtkTemplateMacro(labels = LabelValues(static_cast<VTK_TT*>(image->GetScalarPointer()), image->GetNumberOfPoints()));
+    }
   const std::map<int, std::string> catalogNames = ReadSoFiACatalogNames(fullName);
 
   MRMLNodeModifyBlocker blocker(segmentationNode);
@@ -656,8 +676,11 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
   // reading a mask share a single labelmap)
   vtkNew<vtkImageData> mask;
   mask->SetExtent(extent);
-  mask->AllocateScalars(VTK_INT, 1);
-  std::fill_n(static_cast<int*>(mask->GetScalarPointer()), mask->GetNumberOfPoints(), 0);
+  // smallest type that holds the source IDs, as when a mask is read
+  const int largestSourceID = sourceIDs.empty() ? 0 : *std::max_element(sourceIDs.begin(), sourceIDs.end());
+  const int smallestSourceID = sourceIDs.empty() ? 0 : std::min(0, *std::min_element(sourceIDs.begin(), sourceIDs.end()));
+  mask->AllocateScalars(vtkFITSReader::GetMaskScalarTypeForRange(smallestSourceID, largestSourceID), 1);
+  mask->GetPointData()->GetScalars()->Fill(0.);
 
   // Segments without binary labelmap (e.g. only closed surfaces): converted
   // on a copy (the segmentation is not modified by writing it)
@@ -737,7 +760,7 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     const std::unordered_map<int, int>& lookup = sourceIDsByLabelmap[labelmap];
     switch (source->GetScalarType())
       {
-      vtkTemplateMacro(PaintLabels<VTK_TT>(source, mask, paintExtent, lookup));
+      vtkTemplateMacro(PaintLabelsInMask<VTK_TT>(source, mask, paintExtent, lookup));
       }
     }
 
@@ -757,10 +780,10 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     // spectral axis as in the file of the volume
     vtkMRMLAstroVolumeStorageNode::RestoreSpectralAxisKeywords(referenceVolume, writer);
     }
-  const int* values = static_cast<int*>(mask->GetScalarPointer());
-  const std::pair<const int*, const int*> range = std::minmax_element(values, values + mask->GetNumberOfPoints());
-  writer->SetAttribute("SlicerAstro.DATAMIN", std::to_string(*range.first));
-  writer->SetAttribute("SlicerAstro.DATAMAX", std::to_string(*range.second));
+  double range[2] = {0., 0.};
+  mask->GetPointData()->GetScalars()->GetRange(range);
+  writer->SetAttribute("SlicerAstro.DATAMIN", std::to_string(static_cast<int>(range[0])));
+  writer->SetAttribute("SlicerAstro.DATAMAX", std::to_string(static_cast<int>(range[1])));
 
   writer->Write();
   if (writer->GetWriteError())

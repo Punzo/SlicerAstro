@@ -54,16 +54,16 @@ def fitsCard(key, value=None):
     return f"{key:8s}= {text}"[:80].ljust(80)
 
 
-def writeFITS(path, data, cards):
-    """Write a 3D int32 array (z, y, x) as a FITS primary image."""
+def writeFITS(path, data, cards, bitpix=32):
+    """Write a 3D array (z, y, x) as a FITS primary image."""
     nz, ny, nx = data.shape
-    header = [fitsCard("SIMPLE", True), fitsCard("BITPIX", 32), fitsCard("NAXIS", 3),
+    header = [fitsCard("SIMPLE", True), fitsCard("BITPIX", bitpix), fitsCard("NAXIS", 3),
               fitsCard("NAXIS1", nx), fitsCard("NAXIS2", ny), fitsCard("NAXIS3", nz)]
     header += [fitsCard(key, value) for key, value in cards]
     header.append("END".ljust(80))
     text = "".join(header)
     text += " " * (-len(text) % 2880)
-    payload = data.astype(">i4").tobytes()
+    payload = data.astype({8: ">u1", 16: ">i2", 32: ">i4", -32: ">f4"}[bitpix]).tobytes()
     payload += b"\0" * (-len(payload) % 2880)
     with open(path, "wb") as f:
         f.write(text.encode("ascii") + payload)
@@ -154,6 +154,14 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         self.setUp()
         self.test_SoFiAMaskRoundTrip()
+        self.setUp()
+        self.test_SmallestMaskType()
+        self.setUp()
+        self.test_UndoAndNewSegmentWhenTypeIsFull()
+        self.setUp()
+        self.test_ClickOnIslandInSliceView()
+        self.setUp()
+        self.test_RemoveSourceAndMask()
         self.setUp()
         self.test_SegmentationOnAstroVolume()
         self.setUp()
@@ -260,6 +268,193 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
                      for segmentID in reloaded.GetSegmentation().GetSegmentIDs())
         self.assertEqual(ids, [1, 5, 40000, 40001])
         self.assertAlmostEqual(reloaded.GetDisplayNode().GetOpacity(), 0.45)
+
+    def test_SmallestMaskType(self):
+        """The voxels of a mask are kept in the smallest type that holds its
+        source IDs, whatever the type in the file, and written with it."""
+        blocks = [block for _, block in SOURCES.values()]
+        for lastID, fileTypes, scalarType, savedBitpix in (
+                (255, (16, 32, -32), vtk.VTK_UNSIGNED_CHAR, "8"),
+                (256, (16, 32, -32), vtk.VTK_SHORT, "16"),
+                (32767, (16, 32), vtk.VTK_SHORT, "16"),
+                (32768, (32, -32), vtk.VTK_INT, "32")):
+            sourceIDs = (1, 2, 5, lastID)
+            original = np.zeros((12, 16, 20), dtype=np.int32)
+            for sourceID, (z0, z1, y0, y1, x0, x1) in zip(sourceIDs, blocks):
+                original[z0:z1, y0:y1, x0:x1] = sourceID
+            for bitpix in fileTypes:
+                message = f"last source {lastID}, BITPIX {bitpix}"
+                path = os.path.join(self.directory, f"type_{lastID}_{abs(bitpix)}_mask.fits")
+                writeFITS(path, original, WCS_CARDS, bitpix)
+                segmentationNode = slicer.util.loadSegmentation(path)
+                self.assertEqual(segmentationNode.GetSegmentation().GetNumberOfSegments(), len(sourceIDs), message)
+                for sourceID in sourceIDs:
+                    labelmap, inside = self.sourceArray(segmentationNode, f"Source_{sourceID}")
+                    self.assertEqual(labelmap.GetScalarType(), scalarType, message)
+                    np.testing.assert_array_equal(inside, original == sourceID, err_msg=message)
+                savedPath = os.path.join(self.directory, f"type_{lastID}_{abs(bitpix)}_saved.fits")
+                self.assertTrue(slicer.util.saveNode(segmentationNode, savedPath), message)
+                header, data = readFITS(savedPath)
+                self.assertEqual(header["BITPIX"], savedBitpix, message)
+                np.testing.assert_array_equal(data, original, err_msg=message)
+                slicer.mrmlScene.Clear(0)
+
+        # A file shorter than its header says is an error, not a mask with missing sources
+        path = os.path.join(self.directory, "truncated_mask.fits")
+        writeFITS(path, syntheticMask(), WCS_CARDS)
+        with open(path, "r+b") as f:
+            f.truncate(os.path.getsize(path) - 2 * 2880)
+        with self.assertRaises(RuntimeError):
+            slicer.util.loadSegmentation(path)
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLSegmentationNode"), 0)
+        self.delayDisplay("Test passed")
+
+    def test_RemoveSourceAndMask(self):
+        """A source removed from the data tree leaves the others as they are; a
+        mask removed from the scene is not erased source by source, which takes
+        long in the mask of a large cube."""
+        path = os.path.join(self.directory, "removed_mask.fits")
+        original = syntheticMask()
+        writeFITS(path, original, WCS_CARDS)
+        segmentationNode = slicer.util.loadSegmentation(path)
+        segmentation = segmentationNode.GetSegmentation()
+        numberOfSources = segmentation.GetNumberOfSegments()
+        self.assertGreater(numberOfSources, 1)
+        shNode = slicer.mrmlScene.GetSubjectHierarchyNode()
+        segmentationItem = shNode.GetItemByDataNode(segmentationNode)
+        items = vtk.vtkIdList()
+        shNode.GetItemChildren(segmentationItem, items)
+        self.assertEqual(items.GetNumberOfIds(), numberOfSources)
+
+        removedID = shNode.GetItemAttribute(items.GetId(0), slicer.vtkMRMLSegmentationNode.GetSegmentIDAttributeName())
+        removedSource = int(sourceIDTag(segmentation.GetSegment(removedID)))
+        shNode.RemoveItem(items.GetId(0))
+        self.assertIsNone(segmentation.GetSegment(removedID))
+        self.assertEqual(segmentation.GetNumberOfSegments(), numberOfSources - 1)
+        labelmap, _ = self.sourceArray(segmentationNode, segmentation.GetNthSegmentID(0))
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        voxels = vtk_to_numpy(labelmap.GetPointData().GetScalars()).reshape(original.shape)
+        np.testing.assert_array_equal(voxels, np.where(original == removedSource, 0, original))
+
+        modifiedTime = labelmap.GetMTime()
+        slicer.mrmlScene.RemoveNode(segmentationNode)
+        self.assertEqual(shNode.GetItemByDataNode(segmentationNode), shNode.GetInvalidItemID())
+        self.assertEqual(segmentation.GetNumberOfSegments(), numberOfSources - 1)
+        self.assertEqual(labelmap.GetMTime(), modifiedTime, "the mask was erased source by source")
+
+    def test_UndoAndNewSegmentWhenTypeIsFull(self):
+        """A mask that uses all the values of its type (255 sources, 1 byte):
+        a new segment gets a new value, the others keep their voxels, and undo
+        and redo restore each voxel."""
+        original = np.zeros((12, 16, 20), dtype=np.int32)
+        original.flat[:255 * 3:3] = np.arange(1, 256)
+        path = os.path.join(self.directory, "full_mask.fits")
+        writeFITS(path, original, WCS_CARDS)
+        segmentationNode = slicer.util.loadSegmentation(path)
+        segmentation = segmentationNode.GetSegmentation()
+        self.assertEqual(segmentation.GetNumberOfSegments(), 255)
+
+        def sourceMap():
+            """Voxels of all the segments: source ID of each (256: the new segment)."""
+            result = np.zeros(original.shape, dtype=np.int32)
+            for segmentID in segmentation.GetSegmentIDs():
+                if segmentation.GetSegment(segmentID).GetRepresentation("Binary labelmap").IsEmpty():
+                    continue
+                labelmap, inside = self.sourceArray(segmentationNode, segmentID)
+                x0, _, y0, _, z0, _ = labelmap.GetExtent()
+                z, y, x = np.nonzero(inside)
+                sourceID = 256 if segmentID == newID else int(sourceIDTag(segmentation.GetSegment(segmentID)))
+                self.assertFalse(result[z + z0, y + y0, x + x0].any(), "voxels in two segments")
+                result[z + z0, y + y0, x + x0] = sourceID
+            return result
+
+        editorWidget = slicer.qMRMLSegmentEditorWidget()
+        editorWidget.setMRMLScene(slicer.mrmlScene)
+        editorNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentEditorNode")
+        editorWidget.setMRMLSegmentEditorNode(editorNode)
+        editorWidget.setSegmentationNode(segmentationNode)
+        newID = segmentation.AddEmptySegment("", "New source")
+        before = sourceMap()
+        np.testing.assert_array_equal(before, original)
+
+        editorWidget.saveStateForUndo()
+        labelmap, _ = self.sourceArray(segmentationNode, "Source_1")
+        modifier = slicer.vtkOrientedImageData()
+        modifier.DeepCopy(labelmap)
+        modifier.AllocateScalars(vtk.VTK_UNSIGNED_CHAR, 1)
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        voxels = vtk_to_numpy(modifier.GetPointData().GetScalars()).reshape(original.shape)
+        voxels[:] = 0
+        voxels[8:11, 1:4, 1:4] = 1
+        slicer.vtkSlicerSegmentationsModuleLogic.SetBinaryLabelmapToSegment(modifier, segmentationNode, newID)
+        edited = original.copy()
+        edited[8:11, 1:4, 1:4] = 256
+        np.testing.assert_array_equal(sourceMap(), edited)
+
+        for _ in range(2):
+            editorWidget.undo()
+            np.testing.assert_array_equal(sourceMap(), original)
+            editorWidget.redo()
+            np.testing.assert_array_equal(sourceMap(), edited)
+        # all the segments share one labelmap after undo and redo too
+        self.assertEqual(segmentation.GetNumberOfLayers(), 1)
+        editorWidget.setSegmentationNode(None)
+        self.delayDisplay("Test passed")
+
+    def test_ClickOnIslandInSliceView(self):
+        """The tools of Slicer written in Python receive the clicks in the
+        slice views of SlicerAstro (derived from those of Slicer): Islands
+        keeps or removes the island clicked."""
+        import AstroSampleData
+
+        volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        slicer.app.layoutManager().setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        slicer.app.processEvents()
+        dims = volumeNode.GetImageData().GetDimensions()
+        segmentationNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode")
+        segmentationNode.CreateDefaultDisplayNodes()
+        segmentationNode.SetReferenceImageGeometryParameterFromVolumeNode(volumeNode)
+        segmentID = segmentationNode.GetSegmentation().AddEmptySegment("", "Islands")
+        z = dims[2] // 2
+        first, second = np.zeros(dims[::-1], dtype=np.uint8), np.zeros(dims[::-1], dtype=np.uint8)
+        first[z - 2:z + 3, 20:35, 30:50] = 1
+        second[z - 2:z + 3, 42:55, 80:100] = 1
+        slicer.util.updateSegmentBinaryLabelmapFromArray(first + second, segmentationNode, segmentID, volumeNode)
+
+        editorWidget = slicer.qMRMLSegmentEditorWidget()
+        editorWidget.setMRMLScene(slicer.mrmlScene)
+        editorNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentEditorNode")
+        editorWidget.setMRMLSegmentEditorNode(editorNode)
+        editorWidget.setSegmentationNode(segmentationNode)
+        editorWidget.setSourceVolumeNode(volumeNode)
+        editorWidget.setCurrentSegmentID(segmentID)
+        editorWidget.setupViewObservations()
+        editorWidget.setActiveEffectByName("Islands")
+        effect = editorWidget.activeEffect()
+
+        # click in the middle of the first island
+        ijkToRAS = vtk.vtkMatrix4x4()
+        volumeNode.GetIJKToRASMatrix(ijkToRAS)
+        ras = ijkToRAS.MultiplyPoint((40, 27, z, 1))
+        slicer.vtkMRMLSliceNode.JumpAllSlices(slicer.mrmlScene, *ras[:3], slicer.vtkMRMLSliceNode.CenteredJumpSlice)
+        slicer.app.processEvents()
+        sliceWidget = slicer.app.layoutManager().sliceWidget("Red")
+        rasToXY = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Invert(sliceWidget.mrmlSliceNode().GetXYToRAS(), rasToXY)
+        x, y = (round(value) for value in rasToXY.MultiplyPoint(ras)[:2])
+        for operation, expected in (("KEEP_SELECTED_ISLAND", first), ("REMOVE_SELECTED_ISLAND", second)):
+            effect.setParameter("Operation", operation)
+            slicer.util.clickAndDrag(sliceWidget, start=(x, y), end=(x, y), steps=1)
+            slicer.app.processEvents()
+            result = slicer.util.arrayFromSegmentBinaryLabelmap(segmentationNode, segmentID, volumeNode)
+            np.testing.assert_array_equal(result != 0, expected != 0, err_msg=operation)
+            editorWidget.undo()
+        editorWidget.setActiveEffectByName("")
+        editorWidget.removeViewObservations()
+        editorWidget.setSegmentationNode(None)
+        self.delayDisplay("Test passed")
 
     def test_SegmentationOnAstroVolume(self):
         import AstroSampleData

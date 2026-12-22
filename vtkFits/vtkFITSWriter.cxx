@@ -275,6 +275,9 @@ void vtkFITSWriter::WriteData()
     case VTK_FLOAT:
       fits_create_imgll(fptr, FLOAT_IMG, naxes, naxe.data(), &WriteStatus);
       break;
+    case VTK_UNSIGNED_CHAR:
+      fits_create_imgll(fptr, BYTE_IMG, naxes, naxe.data(), &WriteStatus);
+      break;
     case  VTK_SHORT:
       fits_create_imgll(fptr, SHORT_IMG, naxes, naxe.data(), &WriteStatus);
       break;
@@ -475,6 +478,13 @@ void vtkFITSWriter::WriteData()
             {
             vtkErrorMacro(<< vtkAstroFITSErrorMessage(WriteStatus));
             vtkErrorMacro("Write: Error writing "<< this->GetFileName());
+            this->WriteErrorOn();
+            }
+          break;
+        case VTK_UNSIGNED_CHAR:
+          if(fits_write_img(fptr, TBYTE, 1, dim, buffer, &WriteStatus))
+            {
+            vtkErrorMacro("Write: Error writing "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
             this->WriteErrorOn();
             }
           break;

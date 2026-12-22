@@ -41,7 +41,9 @@
 #include <vector>
 
 // VTK includes
+#include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkErrorCode.h>
 #include <vtkFloatArray.h>
 #include <vtkImageData.h>
 #include <vtkIntArray.h>
@@ -52,9 +54,11 @@
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkShortArray.h>
+#include <vtkSmartPointer.h>
 #include <vtksys/SystemTools.hxx>
 #include <vtkStreamingDemandDrivenPipeline.h>
 #include <vtkStringArray.h>
+#include <vtkUnsignedCharArray.h>
 
 // Slicer includes
 
@@ -849,7 +853,9 @@ bool vtkFITSReader::AstroExecuteInformation()
 
   if (!dataModel.compare("MASK"))
     {
-    const int maskType = this->MaskScalarType == VTK_INT ? VTK_INT : VTK_SHORT;
+    // the smallest type is found while the voxels are read (ReadMaskVoxels)
+    const int maskType = this->MaskScalarType == VTK_VOID ? VTK_UNSIGNED_CHAR :
+                         this->MaskScalarType == VTK_INT ? VTK_INT : VTK_SHORT;
     this->SetDataType( maskType );
     this->SetDataScalarType( maskType );
     }
@@ -982,7 +988,9 @@ void vtkFITSReader::ExecuteInformation()
 
   if (!dataModel.compare("MASK"))
     {
-    const int maskType = this->MaskScalarType == VTK_INT ? VTK_INT : VTK_SHORT;
+    // the smallest type is found while the voxels are read (ReadMaskVoxels)
+    const int maskType = this->MaskScalarType == VTK_VOID ? VTK_UNSIGNED_CHAR :
+                         this->MaskScalarType == VTK_INT ? VTK_INT : VTK_SHORT;
     this->SetDataType( maskType );
     this->SetDataScalarType( maskType );
     }
@@ -3562,6 +3570,9 @@ bool vtkFITSReader::AllocatePointData(vtkImageData *out, vtkInformation* outInfo
     case VTK_INT:
       pd = vtkIntArray::New();
       break;
+    case VTK_UNSIGNED_CHAR:
+      pd = vtkUnsignedCharArray::New();
+      break;
     default:
       vtkErrorMacro("vtkFITSReader::AllocatePointData: Could not allocate data type.");
       return false;
@@ -3625,6 +3636,7 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
     {
     vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: "
                   "could not open "<< this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+    this->SetErrorCode(vtkErrorCode::CannotOpenFileError);
     return;
     }
 
@@ -3684,6 +3696,16 @@ void vtkFITSReader::ExecuteDataWithInformation(vtkDataObject *output, vtkInforma
                     << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
       return;
       }
+    break;
+  case VTK_UNSIGNED_CHAR:
+    if (!this->ReadMaskVoxels(data))
+      {
+      this->SetErrorCode(vtkErrorCode::PrematureEndOfFileError);
+      vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: could not read the voxels of "
+                    << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(this->ReadStatus));
+      return;
+      }
+    vtkDataObject::SetPointDataActiveScalarInfo(outInfo, data->GetScalarType(), 1);
     break;
     default:
       vtkErrorMacro("vtkFITSReader::ExecuteDataWithInformation: Could not load data");
@@ -3993,12 +4015,82 @@ void vtkFITSReader::ApplySubExtentToWCS()
 }
 
 //----------------------------------------------------------------------------
+bool vtkFITSReader::ReadMaskVoxels(vtkImageData* data)
+{
+  int dims[3] = {1, 1, 1};
+  data->GetDimensions(dims);
+  const vtkIdType sliceSize = static_cast<vtkIdType>(dims[0]) * dims[1];
+  const vtkIdType numberOfVoxels = sliceSize * dims[2];
+  if (numberOfVoxels < 1)
+    {
+    return true;
+    }
+  // some slices at a time: a mask is as large as its cube
+  const vtkIdType blockSize = 4 * 1024 * 1024;
+  const int blockSlices = static_cast<int>(std::max<vtkIdType>(1, std::min<vtkIdType>(dims[2], blockSize / sliceSize)));
+  std::vector<int> block(sliceSize * blockSlices);
+  int nullInt = 0;
+  int anyNull = 0;
+  for (int slice = 0; slice < dims[2]; slice += blockSlices)
+    {
+    const int slices = std::min(blockSlices, dims[2] - slice);
+    const vtkIdType first = sliceSize * slice;
+    const vtkIdType size = sliceSize * slices;
+    if (this->ReadFITSVoxels(TINT, &nullInt, block.data(), size, &anyNull, slice, slices))
+      {
+      return false;
+      }
+    const std::pair<std::vector<int>::const_iterator, std::vector<int>::const_iterator> range =
+      std::minmax_element(block.cbegin(), block.cbegin() + size);
+    const int type = vtkFITSReader::GetMaskScalarTypeForRange(*range.first, *range.second);
+    vtkSmartPointer<vtkDataArray> voxels = data->GetPointData()->GetScalars();
+    if (vtkDataArray::GetDataTypeSize(type) > voxels->GetDataTypeSize())
+      {
+      // larger labels than in the previous slices
+      vtkSmartPointer<vtkDataArray> wider = vtkSmartPointer<vtkDataArray>::Take(vtkDataArray::CreateDataArray(type));
+      wider->SetName(voxels->GetName());
+      wider->SetNumberOfTuples(numberOfVoxels);
+      if (wider->GetNumberOfTuples() != numberOfVoxels || !wider->GetVoidPointer(0))
+        {
+        vtkErrorMacro("vtkFITSReader::ReadMaskVoxels: not enough memory for " << numberOfVoxels << " voxels.");
+        return false;
+        }
+      if (first > 0)
+        {
+        wider->InsertTuples(0, first, 0, voxels);
+        }
+      data->GetPointData()->SetScalars(wider);
+      voxels = wider;
+      }
+    void* output = voxels->GetVoidPointer(first);
+    switch (voxels->GetDataType())
+      {
+      vtkTemplateMacro(std::transform(block.cbegin(), block.cbegin() + size, static_cast<VTK_TT*>(output),
+                                      [](int label) { return static_cast<VTK_TT>(label); }));
+      }
+    }
+  return true;
+}
+
+//----------------------------------------------------------------------------
+int vtkFITSReader::GetMaskScalarTypeForRange(int minimum, int maximum)
+{
+  if (minimum >= VTK_UNSIGNED_CHAR_MIN && maximum <= VTK_UNSIGNED_CHAR_MAX)
+    {
+    return VTK_UNSIGNED_CHAR;
+    }
+  return minimum >= VTK_SHORT_MIN && maximum <= VTK_SHORT_MAX ? VTK_SHORT : VTK_INT;
+}
+
+//----------------------------------------------------------------------------
 int vtkFITSReader::ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, long long numberOfElements,
-                                  int* anyNull)
+                                  int* anyNull, int firstSlice, int numberOfSlices)
 {
   if (!this->UseSubExtent)
     {
-    return fits_read_img(this->fptr, fitsType, 1, numberOfElements, nullValue, buffer, anyNull, &this->ReadStatus);
+    const LONGLONG firstElement = numberOfSlices > 0 ? numberOfElements / numberOfSlices * firstSlice + 1 : 1;
+    return fits_read_img(this->fptr, fitsType, firstElement, numberOfElements, nullValue, buffer, anyNull,
+                         &this->ReadStatus);
     }
   // the sub-cube: first and last pixels (1-based) on each axis of the file
   int naxis = 0;
@@ -4017,6 +4109,11 @@ int vtkFITSReader::ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, l
       const int size = StringToInt(this->GetHeaderValue(("SlicerAstro.NAXIS" + IntToString(axis + 1)).c_str()));
       firstPixel[axis] = this->SubExtentOffset[axis] + 1;
       lastPixel[axis] = this->SubExtentOffset[axis] + size;
+      if (axis == 2 && numberOfSlices > 0)
+        {
+        firstPixel[axis] += firstSlice;
+        lastPixel[axis] = firstPixel[axis] + numberOfSlices - 1;
+        }
       }
     }
   return fits_read_subset(this->fptr, fitsType, firstPixel.data(), lastPixel.data(), increment.data(), nullValue,

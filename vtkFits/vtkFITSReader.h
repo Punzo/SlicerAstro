@@ -168,10 +168,17 @@ public:
 
   ///
   /// Scalar type of the voxels of masks (DATAMODEL = MASK): VTK_SHORT
-  /// (default, label map volumes) or VTK_INT (e.g. source IDs of SoFiA
-  /// masks larger than 32767, segmentations).
+  /// (default, label map volumes), VTK_INT (e.g. source IDs of SoFiA
+  /// masks larger than 32767) or VTK_VOID: the smallest of
+  /// GetMaskScalarTypeForRange for the labels of the file (segmentations: the
+  /// mask of a very large cube must fit in the memory with the cube).
   vtkSetMacro(MaskScalarType, int);
   vtkGetMacro(MaskScalarType, int);
+
+  ///
+  /// Smallest scalar type for labels between minimum and maximum:
+  /// VTK_UNSIGNED_CHAR, VTK_SHORT or VTK_INT.
+  static int GetMaskScalarTypeForRange(int minimum, int maximum);
 
   ///
   /// Return true if the file is a FITS mask: DATAMODEL = 'MASK', a mask
@@ -271,8 +278,12 @@ protected:
   bool ApplySubExtentToHeader();
   /// Shifts the reference pixel of the WCS to the sub-cube
   void ApplySubExtentToWCS();
-  /// Reads the voxels (all, or the sub-cube) with cfitsio
-  int ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, long long numberOfElements, int* anyNull);
+  /// Reads the voxels (all, or the sub-cube) with cfitsio; with
+  /// numberOfSlices > 0 only these slices of the third axis
+  int ReadFITSVoxels(int fitsType, void* nullValue, void* buffer, long long numberOfElements, int* anyNull,
+                     int firstSlice = 0, int numberOfSlices = 0);
+  /// Reads the labels of a mask; the scalars become wider if the labels need it
+  bool ReadMaskVoxels(vtkImageData* data);
 
 
   bool FixGipsyHeaderOn;
