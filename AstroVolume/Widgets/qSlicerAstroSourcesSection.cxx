@@ -44,6 +44,7 @@
 
 // STD includes
 #include <algorithm>
+#include <vector>
 
 // VTK includes
 #include <vtkCollection.h>
@@ -1056,16 +1057,23 @@ void qSlicerAstroSourcesSection::selectSource(int row)
   d->Status->setText(parts.join(QString::fromUtf8(" · ")));
 
   // the segment of the source in the mask of the data (SoFiA id), selected in
-  // the Segment Editor when it edits that mask
+  // the editors of that mask (Mask tab, Segment Editor)
   d->SelectedSegmentID.clear();
   vtkSlicerAstroVolumeLogic* logic = AstroVolumeLogic();
   vtkMRMLSegmentationNode* mask = (logic && d->Volume) ? logic->GetMaskSegmentationForVolume(d->Volume, false) : nullptr;
   d->SelectedSegmentID = QString::fromStdString(vtkSlicerAstroVolumeLogic::GetSourceSegmentID(mask, sourceID.c_str()));
-  vtkMRMLSegmentEditorNode* editorNode = d->Scene ? vtkMRMLSegmentEditorNode::SafeDownCast(
-    d->Scene->GetSingletonNode("SegmentEditor", "vtkMRMLSegmentEditorNode")) : nullptr;
-  if (!d->SelectedSegmentID.isEmpty() && editorNode && editorNode->GetSegmentationNode() == mask)
+  if (!d->SelectedSegmentID.isEmpty() && d->Scene)
     {
-    editorNode->SetSelectedSegmentID(d->SelectedSegmentID.toUtf8().constData());
+    std::vector<vtkMRMLNode*> editorNodes;
+    d->Scene->GetNodesByClass("vtkMRMLSegmentEditorNode", editorNodes);
+    for (vtkMRMLNode* node : editorNodes)
+      {
+      vtkMRMLSegmentEditorNode* editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(node);
+      if (editorNode && editorNode->GetSegmentationNode() == mask)
+        {
+        editorNode->SetSelectedSegmentID(d->SelectedSegmentID.toUtf8().constData());
+        }
+      }
     }
 }
 

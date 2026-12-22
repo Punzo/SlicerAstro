@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import shutil
 
@@ -1679,6 +1680,76 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         slicer.mrmlScene.RemoveNode(image)
         workbench().exit()
 
+    def checkEditAndUndo(self, masks, segmentID):
+        """A lasso drawn with the mouse in a slice view is an edit of the Mask
+        tab: its Undo and Redo take it back and do it again. The editor of the
+        Segment Editor module, which exists too (hidden), keeps the mask but
+        not the effect: with the effect it took the mouse events first, and
+        the edits were in its undo history (Undo of the Mask tab: disabled)."""
+        import time
+
+        editor = masks.segmentEditor()
+        module = slicer.modules.segmenteditor.widgetRepresentation().self().editor
+        self.assertNotEqual(module.mrmlSegmentEditorNode(), editor.mrmlSegmentEditorNode())
+        self.assertEqual(module.mrmlSegmentEditorNode().GetSegmentationNode(), masks.maskNode())
+        undo, redo = (slicer.util.findChild(masks, name) for name in ("UndoButton", "RedoButton"))
+        layoutManager = slicer.app.layoutManager()
+        view = next(layoutManager.sliceWidget(name).sliceView() for name in layoutManager.sliceViewNames()
+                    if layoutManager.sliceWidget(name).isVisible())
+        volume = editor.sourceVolumeNode()
+
+        def voxels():
+            return int((slicer.util.arrayFromSegmentBinaryLabelmap(masks.maskNode(), segmentID, volume) != 0).sum())
+
+        editor.setActiveEffectByName("AstroCloudLasso")
+        self.process(5)
+        self.assertIsNotNone(editor.activeEffect())
+        self.assertIsNone(module.activeEffect())
+        editor.mrmlSegmentEditorNode().SetSourceVolumeIntensityMask(False)
+        before = voxels()
+        interactor = view.interactorStyle().GetInteractor()
+        width, height = view.renderWindow().GetSize()
+        radius = min(width, height) / 4
+        points = [(int(width / 2 + radius * math.cos(math.pi * i / 12)),
+                   int(height / 2 + radius * math.sin(math.pi * i / 12))) for i in range(25)]
+        interactor.SetEventInformation(points[0][0], points[0][1], 0, 0, chr(0), 0, None)
+        interactor.MouseMoveEvent()
+        interactor.LeftButtonPressEvent()
+        for x, y in points[1:]:
+            interactor.SetEventInformation(x, y, 0, 0, chr(0), 0, None)
+            interactor.MouseMoveEvent()
+        interactor.LeftButtonReleaseEvent()
+        self.process(5)
+        after = voxels()
+        self.assertGreater(after, before)
+        self.assertTrue(undo.isEnabled())
+        undo.click()
+        self.process(5)
+        self.assertEqual(voxels(), before)
+        self.assertTrue(redo.isEnabled())
+        redo.click()
+        self.process(5)
+        self.assertEqual(voxels(), after)
+        # their keys, also when a view has the focus
+        mainWindow = slicer.util.mainWindow()
+        for key, modifier, expected in ((qt.Qt.Key_Z, qt.Qt.ControlModifier, before),
+                                        (qt.Qt.Key_Y, qt.Qt.NoModifier, after),
+                                        (qt.Qt.Key_Z, qt.Qt.NoModifier, before)):
+            # (the window active: it is late under Xvfb)
+            end = time.monotonic() + 10.
+            while (qt.QGuiApplication.focusWindow() != mainWindow.windowHandle()
+                   or qt.QApplication.activeWindow() != mainWindow) and time.monotonic() < end:
+                mainWindow.activateWindow()
+                self.process(5)
+            for eventType in (qt.QEvent.KeyPress, qt.QEvent.KeyRelease):
+                slicer.app.sendEvent(view, qt.QKeyEvent(eventType, key, modifier))
+            self.process(5)
+            self.assertEqual(voxels(), expected)
+        redo.click()
+        self.process(5)
+        editor.setActiveEffect(None)
+        self.process(5)
+
     def test_MaskEditing(self):
         """The Mask tab shows the Masks section (always there); Edit shows the
         Segment Editor with the effects in a bar of the section and the
@@ -1794,6 +1865,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         editor.setActiveEffectByName("")
         self.process(30)
         self.assertLessEqual(abs(dock.width - width), 4)
+        self.checkEditAndUndo(masks, segmentID)
         # leaving the tab ends the editing
         inspector.tabs["Inspect"].click()
         self.process(10)

@@ -43,6 +43,7 @@
 #include <QFormLayout>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
@@ -105,6 +106,37 @@ vtkSlicerAstroVolumeLogic* AstroVolumeLogic()
   qSlicerApplication* app = qSlicerApplication::application();
   qSlicerAbstractCoreModule* module = app && app->moduleManager() ? app->moduleManager()->module("AstroVolume") : nullptr;
   return module ? vtkSlicerAstroVolumeLogic::SafeDownCast(module->logic()) : nullptr;
+}
+
+//----------------------------------------------------------------------------
+/// The parameter node of a segment editor (singleton), created if needed
+vtkMRMLSegmentEditorNode* SegmentEditorNode(vtkMRMLScene* scene, const char* singletonTag)
+{
+  if (!scene)
+    {
+    return nullptr;
+    }
+  vtkMRMLSegmentEditorNode* editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(
+    scene->GetSingletonNode(singletonTag, "vtkMRMLSegmentEditorNode"));
+  if (!editorNode)
+    {
+    vtkNew<vtkMRMLSegmentEditorNode> newEditorNode;
+    newEditorNode->SetSingletonTag(singletonTag);
+    editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(scene->AddNode(newEditorNode));
+    }
+  return editorNode;
+}
+
+//----------------------------------------------------------------------------
+/// The edited mask is the one of the Segment Editor module too, and of the
+/// modules that follow it (moment maps, profiles, ...)
+void ShareMask(vtkMRMLScene* scene, vtkMRMLSegmentationNode* mask)
+{
+  vtkMRMLSegmentEditorNode* editorNode = SegmentEditorNode(scene, "SegmentEditor");
+  if (editorNode)
+    {
+    editorNode->SetAndObserveSegmentationNode(mask);
+    }
 }
 
 //----------------------------------------------------------------------------
@@ -378,6 +410,25 @@ qSlicerAstroMasksSection::qSlicerAstroMasksSection(QWidget* parent)
   d->EffectsRowLayout->setContentsMargins(0, 0, 0, 0);
   d->EffectsRowLayout->setSpacing(6);
   effectsLayout->addLayout(d->EffectsRowLayout);
+  // their keys: active in every window (the views may be in another one than
+  // this section), but only while the effects are shown. A text field with the
+  // focus keeps its own undo.
+  const auto addKey = [d](const QKeySequence& key, const char* buttonName)
+    {
+    QShortcut* shortcut = new QShortcut(key, d->EffectsBar);
+    shortcut->setContext(Qt::ApplicationShortcut);
+    QObject::connect(shortcut, &QShortcut::activated, d->EffectsBar, [d, buttonName]()
+      {
+      if (QToolButton* button = d->EffectsBar->findChild<QToolButton*>(buttonName))
+        {
+        button->click();
+        }
+      });
+    };
+  addKey(QKeySequence(QKeySequence::Undo), "UndoButton");
+  addKey(QKeySequence(Qt::Key_Z), "UndoButton");
+  addKey(QKeySequence(QKeySequence::Redo), "RedoButton");
+  addKey(QKeySequence(Qt::Key_Y), "RedoButton");
   d->EffectsBar->hide();
   layout->addWidget(d->EffectsBar);
   d->EditorHolder = new QVBoxLayout();
@@ -522,6 +573,7 @@ void qSlicerAstroMasksSection::onMaskSelected(vtkMRMLNode* node)
     {
     d->Editor->setSegmentationNode(mask);
     d->Editor->setSourceVolumeNode(d->Volume);
+    ShareMask(d->Scene, mask);
     }
   this->updateFromMask();
 }
@@ -1213,14 +1265,12 @@ void qSlicerAstroMasksSection::setEditing(bool editing)
     d->Editor = new qMRMLSegmentEditorWidget(this);
     d->Editor->setObjectName("MasksSegmentEditor");
     d->Editor->setMRMLScene(d->Scene);
-    vtkMRMLSegmentEditorNode* editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(
-      d->Scene->GetSingletonNode("SegmentEditor", "vtkMRMLSegmentEditorNode"));
-    if (!editorNode)
-      {
-      vtkNew<vtkMRMLSegmentEditorNode> newEditorNode;
-      newEditorNode->SetSingletonTag("SegmentEditor");
-      editorNode = vtkMRMLSegmentEditorNode::SafeDownCast(d->Scene->AddNode(newEditorNode));
-      }
+    // Its own parameter node, not the one of the Segment Editor module: all the
+    // editors of a node activate its effect, also the hidden one of the module.
+    // That one would get the mouse events of the views first: the edits would
+    // be in its undo history, not in the one of this editor, and it would keep
+    // a second labelmap of the size of the data for its effect.
+    vtkMRMLSegmentEditorNode* editorNode = SegmentEditorNode(d->Scene, "SlicerAstroMasks");
     d->Editor->setMRMLSegmentEditorNode(editorNode);
     this->applyBrushDefaults();
     // the active effect (its options need more width, see editorWidthHint)
@@ -1253,6 +1303,7 @@ void qSlicerAstroMasksSection::setEditing(bool editing)
       }
     d->Editor->setSegmentationNode(d->mask());
     d->Editor->setSourceVolumeNode(d->Volume);
+    ShareMask(d->Scene, d->mask());
     d->Editor->setupViewObservations();
     this->restyleEditor();
     // the edited segment: the selected one, otherwise the first

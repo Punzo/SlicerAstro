@@ -88,6 +88,10 @@ SHORTCUTS = [
         ("Insert · Keypad 0", "reset the camera"),
         ("Ctrl+B", "tilt lock"),
     ]),
+    ("Masks (Mask tab, Edit)", [
+        ("Ctrl+Z · z", "undo the last change of the mask"),
+        ("y", "do it again"),
+    ]),
     ("Segment Editor: AstroCloudLasso", [
         ("n · m", "lower or raise the minimum threshold"),
         ("k · l", "lower or raise the maximum threshold"),
