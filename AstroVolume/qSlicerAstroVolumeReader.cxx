@@ -260,7 +260,7 @@ bool qSlicerAstroVolumeReader::load(const IOProperties& properties)
   Q_ASSERT(properties.contains("fileName"));
   QString fileName = properties["fileName"].toString();
 
-  QString name = QFileInfo(fileName).baseName();
+  QString name = QString::fromStdString(vtkFITSReader::GetNameWithoutExtension(fileName.toStdString()));
   // a picture: its 2D FITS image
   const bool picture = isPicture(fileName);
   if (picture)

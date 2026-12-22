@@ -1063,6 +1063,33 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertVoxels(self.load(saved), data)
         self.delayDisplay("Test passed")
 
+    def test_NamesWithDots(self):
+        """The dots of a name are part of it: the mask of survey_v1.2GB is a
+        mask (the name was cut at the first dot, without "_mask"), and the
+        data have the whole name."""
+        shape = (8, 9, 10)
+        wcs = celestialWCS() + radioVelocityWCS()
+        labels = np.zeros(shape, np.int16)
+        labels[2:4, 3:6, 4:7] = 1
+        for extension in (".fits", ".fits.gz", ".FIT"):
+            slicer.mrmlScene.Clear(0)
+            cube, mask = (os.path.join(self.directory, f"survey_v1.2GB{kind}{extension}") for kind in ("", "_mask"))
+            writeFITS(cube, np.arange(np.prod(shape), dtype=np.float32).reshape(shape), -32, wcs)
+            writeFITS(mask, labels, 16, wcs)
+            for path, kind in ((cube, "AstroVolumeFile"), (mask, "SegmentationFile")):
+                self.assertEqual(slicer.app.coreIOManager().fileType(path), kind)
+            volume = slicer.util.loadNodeFromFile(cube, "AstroVolumeFile")
+            self.assertEqual(volume.GetName(), "survey_v1.2GB")
+            # the name offered in the Add data dialog
+            options = slicer.app.ioManager().fileOptionsWidget("AstroVolume")
+            options.setFileName(cube)
+            self.assertEqual(options.findChild("QLineEdit", "NameLineEdit").text, "survey_v1.2GB")
+            segmentation = slicer.util.loadNodeFromFile(mask, "SegmentationFile")
+            self.assertTrue(segmentation.IsA("vtkMRMLSegmentationNode"))
+            self.assertEqual(segmentation.GetName(), "survey_v1.2GB_mask")
+            self.assertEqual(segmentation.GetSegmentation().GetNumberOfSegments(), 1)
+        self.delayDisplay("Test passed")
+
     def test_NamesWithBrackets(self):
         """Names that have a meaning for CFITSIO (a template in parentheses, an
         extension or a part in square brackets), e.g. "cube (1).fits" of a web

@@ -2314,11 +2314,10 @@ bool vtkFITSReader::AllocateHeader()
 
    if (this->HeaderKeyValue.find("SlicerAstro.DATAMODEL") == this->HeaderKeyValue.end())
      {
-     // Guess the data model from the file name (name up to the first '.')
+     // Guess the data model from the file name
      // CurrentFileName is set only once ExecuteInformation has run
      const char* currentFile = this->CurrentFileName ? this->CurrentFileName : this->GetFileName();
-     const std::string fileName = currentFile ? std::filesystem::path(currentFile).filename().string() : std::string();
-     const std::string baseName = fileName.substr(0, fileName.find('.'));
+     const std::string baseName = vtkFITSReader::GetNameWithoutExtension(currentFile ? currentFile : "");
      std::function<bool(const char*)> nameContains = [&baseName](const char* keyword)
        {
        // keyword delimited by word boundaries or underscores
@@ -4288,11 +4287,25 @@ bool vtkFITSReader::IsMaskFile(const char* fileName)
     return isMask;
     }
 
-  // Name of the file (up to the first '.')
-  const std::string name = std::filesystem::path(fileName).filename().string();
-  const std::string baseName = name.substr(0, name.find('.'));
+  // Name of the file
+  const std::string baseName = vtkFITSReader::GetNameWithoutExtension(fileName);
   const std::regex pattern("(\\b|_)([Ll]abel(s)?|[Ss]eg|[Mm]ask)(\\b|_)");
   return bitpix > 0 && std::regex_search(baseName, pattern);
+}
+
+//----------------------------------------------------------------------------
+std::string vtkFITSReader::GetNameWithoutExtension(const std::string& fileName)
+{
+  // (not std::filesystem: the text is UTF-8, also on Windows)
+  const std::string name = fileName.substr(fileName.find_last_of("/\\") + 1);
+  static const std::regex fits("(\\.(fits|fit|fts))?\\.(gz|z|fz|bz2)$|\\.(fits|fit|fts)$", std::regex::icase);
+  std::smatch match;
+  if (std::regex_search(name, match, fits) && match.position(0) > 0)
+    {
+    return name.substr(0, match.position(0));
+    }
+  const size_t dot = name.find_last_of('.');
+  return dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
 }
 
 //----------------------------------------------------------------------------

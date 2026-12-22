@@ -26,8 +26,8 @@
 #include <ctkFlowLayout.h>
 #include <ctkUtils.h>
 
-// VTK includes
-#include <vtkNew.h>
+// vtkFits includes
+#include <vtkFITSReader.h>
 
 // AstroVolume includes
 #include <qSlicerIOOptions_p.h>
@@ -39,7 +39,6 @@
 #include <vtkMRMLColorLogic.h>
 #include <vtkMRMLColorTableNode.h>
 #include <vtkMRMLScene.h>
-#include <vtkMRMLVolumeArchetypeStorageNode.h>
 #include <vtkSlicerApplicationLogic.h>
 #include <vtkSlicerAstroVolumeLogic.h>
 
@@ -134,16 +133,13 @@ void qSlicerAstroVolumeIOOptionsWidget::setFileNames(const QStringList& fileName
   bool onlyNumberInName = false;
   bool onlyNumberInExtension = false;
 
-  vtkNew<vtkMRMLVolumeArchetypeStorageNode> snode;
   for (const QString& fileName : fileNames)
     {
     QFileInfo fileInfo(fileName);
     QString fileBaseName = fileInfo.baseName();
     if (fileInfo.isFile())
       {
-      std::string fileNameStd = fileInfo.fileName().toStdString();
-      std::string filenameWithoutExtension = snode->GetFileNameWithoutExtension(fileNameStd.c_str());
-      fileBaseName = QString(filenameWithoutExtension.c_str());
+      fileBaseName = QString::fromStdString(vtkFITSReader::GetNameWithoutExtension(fileName.toStdString()));
       names << fileBaseName;
       // Single file
       // If the name (or the extension) is just a number, then it must be a 2D

@@ -106,7 +106,7 @@ bool qSlicerAstroSegmentationReader::load(const IOProperties& properties)
     }
   this->userMessages()->ClearMessages();
 
-  QString name = QFileInfo(fileName).baseName();
+  QString name = QString::fromStdString(vtkFITSReader::GetNameWithoutExtension(fileName.toStdString()));
   if (properties.contains("name"))
     {
     name = properties["name"].toString();

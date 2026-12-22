@@ -199,6 +199,12 @@ public:
   /// containing mask, seg or label. Only the header is read.
   static bool IsMaskFile(const char* fileName);
 
+  /// Name of a file without its folder and its FITS extension (.fits, .fit,
+  /// .fts, also compressed: .gz, .Z, .fz, .bz2); the other dots are part of
+  /// the name: "NGC2403_v1.2_mask" of NGC2403_v1.2_mask.fits.gz. The last
+  /// extension is removed from the name of another file.
+  static std::string GetNameWithoutExtension(const std::string& fileName);
+
   /// Rotation of the celestial axes (CROTA2, degrees, FITS convention) of the
   /// linear transformation M_ij = CDELT_i PC_ij (or CD_ij), averaged over both
   /// columns (skewed matrices, e.g. DSS plate solutions), as SlicerAstro.CROTA2
