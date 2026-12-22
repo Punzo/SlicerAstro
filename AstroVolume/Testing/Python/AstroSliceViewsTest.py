@@ -71,8 +71,11 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         for name, widget in widgets.items():
             sliceNode = widget.mrmlSliceNode()
 
-            # Only the SlicerAstro slice widgets, with astronomical presets
-            self.assertEqual(widget.className(), "qMRMLSliceAstroWidget", name)
+            # Only the SlicerAstro slice widgets, with astronomical presets.
+            # Their class name is the one of Slicer: the Python effects of the
+            # Segment Editor ignore the views with another name
+            self.assertEqual(widget.sliceController().className(), "qMRMLSliceAstroControllerWidget", name)
+            self.assertEqual(widget.className(), "qMRMLSliceWidget", name)
             presets = vtk.vtkStringArray()
             sliceNode.GetSliceOrientationPresetNames(presets)
             names = {presets.GetValue(i) for i in range(presets.GetNumberOfValues())}

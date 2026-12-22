@@ -184,8 +184,7 @@ void qSlicerAstroVolumeLayoutSliceViewFactory::removeSlicerRulerRenderers(qMRMLS
 //------------------------------------------------------------------------------
 void qSlicerAstroVolumeLayoutSliceViewFactory::deleteView(vtkMRMLAbstractViewNode *viewNode)
 {
-  qMRMLSliceAstroWidget* sliceWidget =
-    qobject_cast<qMRMLSliceAstroWidget*>(this->viewWidget(viewNode));
+  qMRMLSliceWidget* sliceWidget = qobject_cast<qMRMLSliceWidget*>(this->viewWidget(viewNode));
   if (sliceWidget)
     {
     this->sliceLogics()->RemoveItem(sliceWidget->sliceLogic());

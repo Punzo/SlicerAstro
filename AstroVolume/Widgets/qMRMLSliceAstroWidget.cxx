@@ -84,7 +84,7 @@ void qMRMLSliceAstroWidgetPrivate::init()
   this->SliceView->interactorObserver()->SetSliceLogic(sliceLogic);
 
   connect(this->SliceView, SIGNAL(resized(QSize)),
-          this, SLOT(astroResetSliceViewSize(QSize)));
+          this, SLOT(setSliceViewSize(QSize)));
 
   connect(this->SliceController, SIGNAL(imageDataConnectionChanged(vtkAlgorithmOutput*)),
           this, SLOT(setImageDataConnection(vtkAlgorithmOutput*)));
@@ -96,16 +96,6 @@ void qMRMLSliceAstroWidgetPrivate::init()
           q, SIGNAL(nodeAboutToBeEdited(vtkMRMLNode*)));
 
   this->updateSliceOffsetSliderOrientation();
-}
-
-//---------------------------------------------------------------------------
-void qMRMLSliceAstroWidgetPrivate::astroResetSliceViewSize(const QSize &size)
-{
-  Q_Q(qMRMLSliceAstroWidget);
-  Q_UNUSED(size);
-
-  this->setSliceViewSize(this->SliceView->size());
-  emit q->windowsResized();
 }
 
 // --------------------------------------------------------------------------

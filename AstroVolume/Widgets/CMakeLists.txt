@@ -133,7 +133,6 @@ set(${KIT}_MOC_SRCS
   qSlicer${MODULE_NAME}ModuleWidget.h
   qMRMLSliceAstroControllerWidget.h
   qMRMLSliceAstroControllerWidget_p.h
-  qMRMLSliceAstroWidget.h
   qMRMLSliceAstroWidget_p.h
   qSlicerAstroAxisScrubber.h
   qSlicerAstroBeam3DButton.h
@@ -177,6 +176,10 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroValueField.h
   qSlicerAstroViewFrame.h
   )
+
+# qMRMLSliceWidget for Qt (see the header): not to be registered again in
+# Python, with the constructor of SlicerAstro
+set_source_files_properties(qMRMLSliceAstroWidget.h PROPERTIES WRAP_EXCLUDE TRUE)
 
 set(${KIT}_UI_SRCS
   Resources/UI/qSlicer${MODULE_NAME}IOOptionsWidget.ui

@@ -32,11 +32,16 @@ class qMRMLSliceAstroWidgetPrivate;
 class qMRMLSliceAstroControllerWidget;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
+/// The slice widget of Slicer with the controller of SlicerAstro.
+///
+/// It is not a Qt class of its own (no macro of the meta-object system) on
+/// purpose: its Qt class name stays "qMRMLSliceWidget".
+/// The Python effects of the Segment Editor (Draw, Islands, Level tracing,
+/// Threshold; also those of other extensions) compare this name with the one
+/// of the view, and ignore the mouse in a view with another name.
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qMRMLSliceAstroWidget
     : public qMRMLSliceWidget
 {
-  Q_OBJECT
-
 public:
   /// Superclass typedef
   typedef qMRMLSliceWidget Superclass;
@@ -44,9 +49,6 @@ public:
   /// Constructors
   explicit qMRMLSliceAstroWidget(QWidget* parent = 0);
   virtual ~qMRMLSliceAstroWidget();
-
-signals:
-  void windowsResized();
 
 protected:
   qMRMLSliceAstroWidget(qMRMLSliceAstroWidgetPrivate* pimpl, QWidget* parent = 0);
