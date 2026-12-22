@@ -272,8 +272,11 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         slicer.app.processEvents()
         threeDView.forceRender()
         slicer.app.processEvents()
-        self.drawLasso(threeDView, (threeDView.width // 2, threeDView.height // 2),
-                       min(threeDView.width, threeDView.height) // 3)
+        lasso = (threeDView, (threeDView.width // 2, threeDView.height // 2),
+                 min(threeDView.width, threeDView.height) // 3)
+        editorWidget.setMaximumNumberOfUndoStates(10)
+        before = counts()
+        self.drawLasso(*lasso)
         first = counts()
         self.assertGreater(first[segmentID], 0)
 
@@ -291,6 +294,40 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         editorNode.SetSourceVolumeIntensityMaskRange(low, high)
         slicer.app.processEvents()
         self.assertEqual(counts(), first)
+
+        # the voxels the lasso took from the other segments are back when the
+        # range selects nothing (the lasso clears nothing else)
+        maximum = float(self.volumeVoxels(volumeNode).max())
+        editorNode.SetSourceVolumeIntensityMaskRange(2.0 * maximum, 3.0 * maximum)
+        slicer.app.processEvents()
+        self.assertEqual(counts(), before)
+        editorNode.SetSourceVolumeIntensityMaskRange(low, high)
+        slicer.app.processEvents()
+        self.assertEqual(counts(), first)
+
+        # an undone lasso stays undone when the range changes
+        editorWidget.undo()
+        slicer.app.processEvents()
+        undone = counts()
+        self.assertLess(undone[segmentID], first[segmentID])
+        editorNode.SetSourceVolumeIntensityMaskRange(1.5 * low, high)
+        slicer.app.processEvents()
+        self.assertEqual(counts(), undone)
+
+        # an erased lasso does not depend on the range either: nothing filled
+        # again, nothing back
+        editorNode.SetSourceVolumeIntensityMaskRange(low, high)
+        effect.setParameter("Operation", "FillInside")
+        self.drawLasso(*lasso)
+        self.assertGreater(counts()[segmentID], 0)
+        effect.setParameter("Operation", "EraseInside")
+        self.drawLasso(*lasso)
+        erased = counts()
+        self.assertLess(erased[segmentID], first[segmentID])
+        editorNode.SetSourceVolumeIntensityMaskRange(1.5 * low, high)
+        slicer.app.processEvents()
+        self.assertEqual(counts(), erased)
+        effect.setParameter("Operation", "FillInside")
         effect.setParameter("AutomaticThresholdUpdating", "0")
         editorWidget.setActiveEffect(None)
 
@@ -389,9 +426,8 @@ class AstroCloudLassoTestTest(ScriptedLoadableModuleTest):
         self.pressKey(focusWidget, qt.Qt.Key_C, "c")
         self.assertNotEqual(effect.integerParameter("AutomaticThresholdUpdating"), automatic)
 
-        # a second editor on the same editor node (e.g. the Mask tab of the
-        # Workbench and the Segment Editor): one set of shortcuts (a set per
-        # effect made every key ambiguous: none worked)
+        # a second editor on the same editor node: one set of shortcuts (a set
+        # per effect made every key ambiguous: none worked)
         second = slicer.qMRMLSegmentEditorWidget()
         second.setMRMLScene(slicer.mrmlScene)
         second.setMRMLSegmentEditorNode(editorNode)

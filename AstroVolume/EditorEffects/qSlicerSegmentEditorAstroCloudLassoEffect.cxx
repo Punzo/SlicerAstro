@@ -41,6 +41,7 @@
 
 // SegmentationCore includes
 #include <vtkOrientedImageData.h>
+#include <vtkOrientedImageDataResample.h>
 #include <vtkSegment.h>
 #include <vtkSegmentation.h>
 #include <vtkSegmentationConverter.h>
@@ -102,6 +103,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -269,15 +271,20 @@ public:
 
   /// Last lasso (modifier labelmap), its segment, and the segmentation before
   /// it: used to apply the lasso again when the intensity range changes.
+  /// Only the box of the lasso is kept (the rest does not change): a mask can
+  /// be as large as the data.
   /// The segments share labelmaps (layers, e.g. the segments of a SoFiA
   /// mask): the layers before the lasso are kept, with their segments, so
   /// that the voxels the lasso took from the other segments come back too.
-  /// If the layers changed since (a segment moved to a layer of its own),
-  /// only the segment of the lasso is set back as it was.
+  /// If the lasso moved the segment to a layer of its own, only this segment
+  /// is set back as it was.
   vtkSmartPointer<vtkOrientedImageData> LastLasso;
   std::vector<vtkSmartPointer<vtkOrientedImageData>> LayersBeforeLastLasso;
   std::vector<std::vector<std::string>> LayerSegmentsBeforeLastLasso;
   vtkSmartPointer<vtkOrientedImageData> SegmentBeforeLastLasso;
+  /// The voxels of the layers as the last lasso left them: if they changed
+  /// since (Undo, another effect), the lasso is not applied again
+  std::vector<std::pair<vtkWeakPointer<vtkDataArray>, vtkMTimeType>> LayersAfterLastLasso;
   std::string LastSegmentID;
   qSlicerSegmentEditorAbstractEffect::ModificationMode LastModificationMode{
     qSlicerSegmentEditorAbstractEffect::ModificationModeAdd };
@@ -289,14 +296,94 @@ public:
     this->LayersBeforeLastLasso.clear();
     this->LayerSegmentsBeforeLastLasso.clear();
     this->SegmentBeforeLastLasso = nullptr;
+    this->LayersAfterLastLasso.clear();
     this->LastSegmentID.clear();
+  }
+
+  /// The voxels of the layers of a segmentation, with their modification time
+  static std::vector<std::pair<vtkWeakPointer<vtkDataArray>, vtkMTimeType>> LayerStates(vtkSegmentation* segmentation)
+  {
+    std::vector<std::pair<vtkWeakPointer<vtkDataArray>, vtkMTimeType>> states;
+    for (int layer = 0; segmentation && layer < segmentation->GetNumberOfLayers(); ++layer)
+      {
+      vtkOrientedImageData* image = vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer));
+      vtkDataArray* voxels = image && image->GetPointData() ? image->GetPointData()->GetScalars() : nullptr;
+      states.emplace_back(voxels, image ? image->GetMTime() : 0);
+      }
+    return states;
+  }
+
+  /// Copy of the part of an image in the box (empty image: no voxel in the
+  /// box); nullptr if the image is not on the grid of the box
+  static vtkSmartPointer<vtkOrientedImageData> CopyBox(vtkOrientedImageData* image, vtkOrientedImageData* box)
+  {
+    vtkSmartPointer<vtkOrientedImageData> copy = vtkSmartPointer<vtkOrientedImageData>::New();
+    if (!image || image->IsEmpty())
+      {
+      return copy;
+      }
+    if (!vtkOrientedImageDataResample::DoGeometriesMatch(image, box))
+      {
+      return nullptr;
+      }
+    int extent[6] = { 0, -1, 0, -1, 0, -1 };
+    if (Intersection(image->GetExtent(), box->GetExtent(), extent))
+      {
+      vtkOrientedImageDataResample::CopyImage(image, copy, extent);
+      }
+    return copy;
+  }
+
+  /// Common part of two extents; false if they have none
+  static bool Intersection(const int a[6], const int b[6], int common[6])
+  {
+    for (int axis = 0; axis < 3; ++axis)
+      {
+      common[2 * axis] = std::max(a[2 * axis], b[2 * axis]);
+      common[2 * axis + 1] = std::min(a[2 * axis + 1], b[2 * axis + 1]);
+      if (common[2 * axis] > common[2 * axis + 1])
+        {
+        return false;
+        }
+      }
+    return true;
+  }
+
+  /// Set the voxels of a layer in the box back to the ones of the copy
+  static void RestoreBox(vtkOrientedImageData* layer, vtkOrientedImageData* copy, vtkOrientedImageData* box)
+  {
+    int extent[6] = { 0, -1, 0, -1, 0, -1 };
+    if (!layer->IsEmpty() && Intersection(layer->GetExtent(), box->GetExtent(), extent))
+      {
+      vtkOrientedImageDataResample::FillImage(layer, 0., extent);
+      }
+    if (!copy->IsEmpty())
+      {
+      if (layer->IsEmpty())
+        {
+        layer->DeepCopy(copy);
+        }
+      else
+        {
+        // (the layer may have been cropped since: it is enlarged if needed)
+        vtkOrientedImageDataResample::MergeImage(
+          layer, copy, layer, vtkOrientedImageDataResample::OPERATION_MAXIMUM);
+        }
+      }
+    // (the segmentation observes its layers: their segments are updated)
+    if (layer->GetPointData() && layer->GetPointData()->GetScalars())
+      {
+      layer->GetPointData()->GetScalars()->Modified();
+      }
+    layer->Modified();
   }
 
   /// The voxels of a segment (1 inside, 0 outside). In a shared labelmap the
   /// segment is its label value (Slicer gives the whole shared labelmap for
-  /// an empty segment: the voxels of the other segments).
+  /// an empty segment: the voxels of the other segments). Only the ones in the
+  /// box, if the segment is on its grid.
   static vtkSmartPointer<vtkOrientedImageData> SegmentVoxels(vtkMRMLSegmentationNode* segmentationNode,
-                                                             const std::string& segmentID)
+                                                             const std::string& segmentID, vtkOrientedImageData* box)
   {
     vtkSegmentation* segmentation = segmentationNode ? segmentationNode->GetSegmentation() : nullptr;
     vtkSegment* segment = segmentation ? segmentation->GetSegment(segmentID) : nullptr;
@@ -312,8 +399,20 @@ public:
     threshold->SetInValue(1);
     threshold->SetOutValue(0);
     threshold->SetOutputScalarTypeToUnsignedChar();
-    threshold->Update();
     vtkSmartPointer<vtkOrientedImageData> voxels = vtkSmartPointer<vtkOrientedImageData>::New();
+    if (vtkOrientedImageDataResample::DoGeometriesMatch(layer, box))
+      {
+      int extent[6] = { 0, -1, 0, -1, 0, -1 };
+      if (!Intersection(layer->GetExtent(), box->GetExtent(), extent))
+        {
+        return voxels;
+        }
+      threshold->UpdateExtent(extent);
+      }
+    else
+      {
+      threshold->Update();
+      }
     voxels->ShallowCopy(threshold->GetOutput());
     vtkNew<vtkMatrix4x4> imageToWorld;
     layer->GetImageToWorldMatrix(imageToWorld);
@@ -1183,32 +1282,36 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::modifySelectedSegmentByLabelmap(
 
   vtkMRMLSegmentEditorNode* parameterSetNode = this->parameterSetNode();
   vtkMRMLSegmentationNode* segmentationNode = parameterSetNode ? parameterSetNode->GetSegmentationNode() : nullptr;
-  if (!d->Reapplying && modifierLabelmap && segmentationNode && parameterSetNode->GetSelectedSegmentID())
+  // Filled: the lasso and the voxels under it are kept (automatic threshold
+  // updating). An erased lasso does not depend on the intensity range.
+  if (!d->Reapplying)
     {
-    // keep the lasso and the segment before it (automatic threshold updating)
+    d->clearLastLasso();
+    }
+  int box[6] = { 0, -1, 0, -1, 0, -1 };
+  if (!d->Reapplying && modificationMode == ModificationModeAdd && modifierLabelmap && segmentationNode &&
+      parameterSetNode->GetSelectedSegmentID() &&
+      vtkOrientedImageDataResample::CalculateEffectiveExtent(modifierLabelmap, box))
+    {
     d->LastLasso = vtkSmartPointer<vtkOrientedImageData>::New();
-    d->LastLasso->DeepCopy(modifierLabelmap);
+    vtkOrientedImageDataResample::CopyImage(modifierLabelmap, d->LastLasso, box);
     d->LastModificationMode = modificationMode;
     d->LastSegmentID = parameterSetNode->GetSelectedSegmentID();
-    d->SegmentBeforeLastLasso = qSlicerSegmentEditorAstroCloudLassoEffectPrivate::SegmentVoxels(
-      segmentationNode, d->LastSegmentID);
-    d->LayersBeforeLastLasso.clear();
-    d->LayerSegmentsBeforeLastLasso.clear();
     vtkSegmentation* segmentation = segmentationNode->GetSegmentation();
     for (int layer = 0; layer < segmentation->GetNumberOfLayers(); ++layer)
       {
       vtkOrientedImageData* layerImage = vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer));
-      if (!layerImage)
+      vtkSmartPointer<vtkOrientedImageData> copy = layerImage ? d->CopyBox(layerImage, d->LastLasso) : nullptr;
+      if (!copy)
         {
         d->LayersBeforeLastLasso.clear();
         d->LayerSegmentsBeforeLastLasso.clear();
         break;
         }
-      vtkSmartPointer<vtkOrientedImageData> copy = vtkSmartPointer<vtkOrientedImageData>::New();
-      copy->DeepCopy(layerImage);
       d->LayersBeforeLastLasso.push_back(copy);
       d->LayerSegmentsBeforeLastLasso.push_back(segmentation->GetSegmentIDsForLayer(layer));
       }
+    d->SegmentBeforeLastLasso = d->SegmentVoxels(segmentationNode, d->LastSegmentID, d->LastLasso);
     }
 
   // erasing removes all the voxels inside the lasso (not only the ones in the intensity range)
@@ -1223,6 +1326,10 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::modifySelectedSegmentByLabelmap(
     {
     parameterSetNode->SetSourceVolumeIntensityMask(true);
     }
+  if (d->LastLasso && segmentationNode)
+    {
+    d->LayersAfterLastLasso = d->LayerStates(segmentationNode->GetSegmentation());
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1235,6 +1342,12 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::reapplyLastLasso()
   if (!d->LastLasso || !segmentationNode || d->LastModificationMode != ModificationModeAdd ||
       !segmentationNode->GetSegmentation()->GetSegment(d->LastSegmentID))
     {
+    return;
+    }
+  if (d->LayersAfterLastLasso != d->LayerStates(segmentationNode->GetSegmentation()))
+    {
+    // changed since the lasso (e.g. the lasso was undone)
+    d->clearLastLasso();
     return;
     }
   const std::string selectedSegmentID = parameterSetNode->GetSelectedSegmentID() ?
@@ -1255,13 +1368,29 @@ void qSlicerSegmentEditorAstroCloudLassoEffect::reapplyLastLasso()
     {
     for (int layer = 0; layer < segmentation->GetNumberOfLayers(); ++layer)
       {
-      // (the segmentation observes its layers: their segments are updated)
-      vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer))
-        ->DeepCopy(d->LayersBeforeLastLasso[layer]);
+      d->RestoreBox(vtkOrientedImageData::SafeDownCast(segmentation->GetLayerDataObject(layer)),
+                    d->LayersBeforeLastLasso[layer], d->LastLasso);
+      }
+    }
+  else if (!d->LayersBeforeLastLasso.empty())
+    {
+    // the segment has a layer of its own now: its voxels in the box as they were
+    vtkNew<vtkOrientedImageData> empty;
+    empty->CopyStructure(d->LastLasso);
+    empty->CopyDirections(d->LastLasso);
+    empty->AllocateScalars(VTK_UNSIGNED_CHAR, 1);
+    vtkOrientedImageDataResample::FillImage(empty, 0.);
+    vtkSlicerSegmentationsModuleLogic::SetBinaryLabelmapToSegment(
+      empty, segmentationNode, d->LastSegmentID, vtkSlicerSegmentationsModuleLogic::MODE_MERGE_MIN);
+    if (d->SegmentBeforeLastLasso && !d->SegmentBeforeLastLasso->IsEmpty())
+      {
+      vtkSlicerSegmentationsModuleLogic::SetBinaryLabelmapToSegment(
+        d->SegmentBeforeLastLasso, segmentationNode, d->LastSegmentID, vtkSlicerSegmentationsModuleLogic::MODE_MERGE_MASK);
       }
     }
   else
     {
+    // a layer on another grid: the whole segment as it was
     vtkSlicerSegmentationsModuleLogic::ClearSegment(segmentationNode, d->LastSegmentID);
     if (d->SegmentBeforeLastLasso && d->SegmentBeforeLastLasso->GetNumberOfPoints() > 0)
       {
