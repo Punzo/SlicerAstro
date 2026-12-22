@@ -312,7 +312,8 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
     def test_RemoveSourceAndMask(self):
         """A source removed from the data tree leaves the others as they are; a
         mask removed from the scene is not erased source by source, which takes
-        long in the mask of a large cube."""
+        long in the mask of a large cube (in SlicerAstroApp: a change of its
+        3D Slicer)."""
         path = os.path.join(self.directory, "removed_mask.fits")
         original = syntheticMask()
         writeFITS(path, original, WCS_CARDS)
@@ -340,8 +341,9 @@ class AstroSegmentationMaskTestTest(ScriptedLoadableModuleTest):
         modifiedTime = labelmap.GetMTime()
         slicer.mrmlScene.RemoveNode(segmentationNode)
         self.assertEqual(shNode.GetItemByDataNode(segmentationNode), shNode.GetInvalidItemID())
-        self.assertEqual(segmentation.GetNumberOfSegments(), numberOfSources - 1)
-        self.assertEqual(labelmap.GetMTime(), modifiedTime, "the mask was erased source by source")
+        if slicer.app.mainApplicationName == "SlicerAstro":
+            self.assertEqual(segmentation.GetNumberOfSegments(), numberOfSources - 1)
+            self.assertEqual(labelmap.GetMTime(), modifiedTime, "the mask was erased source by source")
 
     def test_UndoAndNewSegmentWhenTypeIsFull(self):
         """A mask that uses all the values of its type (255 sources, 1 byte):

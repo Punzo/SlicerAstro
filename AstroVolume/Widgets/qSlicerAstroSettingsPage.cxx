@@ -226,10 +226,14 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->GPUMemoryField->setFixedWidth(110);
   memoryLayout->addWidget(d->GPUMemoryButton);
   memoryLayout->addWidget(d->GPUMemoryField);
-  this->addRow(views, Tr("Graphics card memory"),
-               Tr("Memory of the graphics card for the 3D views: the cubes larger than three quarters of it are "
-                  "rendered from bricks kept in memory, at the resolution of the screen. %1")
-                 .arg(automaticGPUMemoryText()), memory);
+  // the rendering from bricks is in the VTK of SlicerAstroApp, with the memory
+  // reported by the driver (negative: a VTK without them)
+  const QString memoryText = reportedGPUMemoryMegabytes() < 0. ?
+    Tr("Memory of the graphics card for the 3D views. The rendering of the cubes larger than it, from bricks kept "
+       "in memory, is only in the SlicerAstro application. %1") :
+    Tr("Memory of the graphics card for the 3D views: the cubes larger than three quarters of it are "
+       "rendered from bricks kept in memory, at the resolution of the screen. %1");
+  this->addRow(views, Tr("Graphics card memory"), memoryText.arg(automaticGPUMemoryText()), memory);
   d->AutoShowField = new qSlicerAstroValueField(this);
   d->AutoShowField->setObjectName("SettingsAutoShowField");
   d->AutoShowField->setUnit("MB");

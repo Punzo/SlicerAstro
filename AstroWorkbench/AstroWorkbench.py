@@ -1202,7 +1202,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         moment it was the active dataset (the Masks section of the Workbench
         follows the active dataset; its threshold effect reads the range of
         the source volume). On Linux, the memory of the process does not
-        grow when the editor reads a cube of 512 MB."""
+        grow when the editor reads a cube of 512 MB. This is a change of the
+        3D Slicer of SlicerAstroApp: in 3D Slicer the editor reads a copy,
+        with the same values."""
         import numpy as np
         import vtk
         from vtk.util.numpy_support import vtk_to_numpy
@@ -1255,9 +1257,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                              f"{after - before:.0f} MB")
             # the cube itself
             self.assertEqual(source.GetDimensions(), volume.GetImageData().GetDimensions())
-            self.assertEqual(address(source), address(volume.GetImageData()))
-            if before is not None:
-                self.assertLess(after - before, 0.25 * cubeMegabytes)
+            if inSlicerAstroApp():
+                self.assertEqual(address(source), address(volume.GetImageData()))
+                if before is not None:
+                    self.assertLess(after - before, 0.25 * cubeMegabytes)
+            else:
+                np.testing.assert_array_equal(vtk_to_numpy(source.GetPointData().GetScalars()),
+                                              vtk_to_numpy(volume.GetImageData().GetPointData().GetScalars()))
 
             # moved by a transform: resampled into the geometry of the
             # segmentation (a new image), with the values of the cube
