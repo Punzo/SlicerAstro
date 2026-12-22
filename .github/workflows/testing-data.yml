@@ -1,0 +1,49 @@
+# The large cube of the tests (rendering from bricks, masks, editing) and its
+# mask: made from the WEIN069 sample cube with
+# AstroVolume/Testing/Python/RealData/prepare_survey_cube.py and attached to
+# the TestingData-v1 pre-release. The data are only for tests: they are not in
+# the sample data of SlicerAstro. Started by hand, when the script changes.
+name: Testing data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  survey-cube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE: TestingData-v1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install numpy==2.5.3 scipy==1.18.1 astropy==8.0.3
+      - name: Make the cube and its mask
+        run: |
+          gh release download SampleData-v2 -p WEIN069.fits
+          mkdir data
+          cd data
+          cp ../AstroVolume/Testing/Python/RealData/prepare_survey_cube.py .
+          python prepare_survey_cube.py ../WEIN069.fits WEIN069_survey
+          # the same voxels and headers as the files the tests were made with
+          gzip -dc WEIN069_survey.fits.gz | sha256sum | tee cube.sum
+          gzip -dc WEIN069_survey_mask.fits.gz | sha256sum | tee mask.sum
+          grep -q 020268fff6e891b429448e7d2e4d6f2758db559a1c27cc4f38b804237b86887f cube.sum
+          grep -q bd34a0083e25abdb9f2ab2d6ab34df30e80caaa63275353762ec70bf6225f320 mask.sum
+      - name: Attach them to the testing data
+        working-directory: data
+        run: |
+          gh release download "$RELEASE" -p SHA256SUMS
+          grep -v ' WEIN069_survey' SHA256SUMS > sums || true
+          sha256sum WEIN069_survey.fits.gz WEIN069_survey_mask.fits.gz >> sums
+          mv sums SHA256SUMS
+          gh release view "$RELEASE" --json body -q .body > RELEASE_NOTES.md
+          gh release upload "$RELEASE" --clobber WEIN069_survey.fits.gz WEIN069_survey_mask.fits.gz \
+            WEIN069_survey.json prepare_survey_cube.py SHA256SUMS RELEASE_NOTES.md
