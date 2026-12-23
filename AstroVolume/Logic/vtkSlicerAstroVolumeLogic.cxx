@@ -7444,6 +7444,17 @@ bool vtkSlicerAstroVolumeLogic::CenterCameraOnVolume(vtkMRMLCameraNode* cameraNo
   cameraNode->SetParallelScale(1.05 * radius);
   cameraNode->ResetClippingRange();
   cameraNode->EndModify(wasModifying);
+
+  // the box of the view and its labels (N, E, S, W...) around the data:
+  // Slicer updates them only when it is asked to (as its reset of the focal
+  // point does); the camera is not changed
+  vtkMRMLScene* scene = cameraNode->GetScene();
+  vtkMRMLNode* viewNode = scene && cameraNode->GetLayoutName() ?
+    scene->GetSingletonNode(cameraNode->GetLayoutName(), "vtkMRMLViewNode") : nullptr;
+  if (viewNode)
+    {
+    viewNode->InvokeEvent(vtkMRMLViewNode::ResetFocalPointRequestedEvent);
+    }
   return true;
 }
 
