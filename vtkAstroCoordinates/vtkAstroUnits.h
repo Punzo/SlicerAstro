@@ -23,6 +23,9 @@
 
 #include <vtkObject.h>
 
+// STD includes
+#include <string>
+
 /// \brief Brightness units of astronomical data (FITS BUNIT).
 ///
 /// The unit strings of the FITS standard (Pence et al. 2010, A&A 524, A42,
@@ -89,6 +92,13 @@ public:
   /// All of the above at once (C++): kind, scale and velocity factor.
   /// Returns false (kind UnknownBrightness, scale 0) for an unknown unit.
   static bool ParseBrightnessUnit(const char* unit, int& kind, double& scale, bool& velocity);
+
+  /// The unit in which values up to \a largest (absolute) are easy to read, and
+  /// the factor of these values: Jy/beam as mJy/beam (1e3) below 1 and as
+  /// uJy/beam (with the micro sign) (1e6) below 0.001; the same for Jy, Jy/pixel, Jy/sr, K and
+  /// their products with km/s. Another unit (one with a prefix, a power such as
+  /// K^2, counts...) is returned as it is, with a factor of 1.
+  static std::string GetReadableUnit(const char* unit, double largest, double& factor);
 #endif
 
 protected:

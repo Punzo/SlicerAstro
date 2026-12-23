@@ -246,6 +246,11 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
   /// the spectral axis), otherwise 1 channel (the width of a channel).
   double GetSpectralFWHM();
 
+  /// True if a volume is drawn by a 3D view with this display node: a volume
+  /// rendering, visible and not transparent, in this view, and not in a hidden
+  /// folder (as the volume rendering of Slicer decides it).
+  static bool IsRenderedInView(vtkMRMLDisplayNode* displayNode, vtkMRMLAbstractViewNode* viewNode);
+
   /// The cube whose 3D resolution element (beam x spectral FWHM ellipsoid) a
   /// 3D view shows: a cube with a beam rendered (volume rendering) in the
   /// view; nullptr if none.

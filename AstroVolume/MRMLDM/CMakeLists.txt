@@ -6,12 +6,14 @@ set(${KIT}_EXPORT_DIRECTIVE "VTK_MRMLDISPLAYABLEMANAGER_ASTRO_EXPORT")
 
 set(${KIT}_INCLUDE_DIRECTORIES
   ${vtkSlicer${MODULE_NAME}ModuleMRML_INCLUDE_DIRS}
+  ${vtkSlicerVolumeRenderingModuleMRML_INCLUDE_DIRS}
   ${WCSLIB_INCLUDE_DIR}
   )
 
 set(displayable_manager_SRCS
   vtkMRMLAstroBeam3DDisplayableManager.cxx
   vtkMRMLAstroBeamDisplayableManager.cxx
+  vtkMRMLAstroColorBarDisplayableManager.cxx
   vtkMRMLAstroThreeDAxesDisplayableManager.cxx
   vtkMRMLAstroTwoDAxesDisplayableManager.cxx
   )
@@ -32,6 +34,7 @@ set(${KIT}_SRCS
 set(${KIT}_TARGET_LIBRARIES
   ${MRML_LIBRARIES}
   vtkSlicer${MODULE_NAME}ModuleMRML
+  vtkSlicerVolumeRenderingModuleMRML
   )
 
 #-----------------------------------------------------------------------------

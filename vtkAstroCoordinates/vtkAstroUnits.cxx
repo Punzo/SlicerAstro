@@ -437,6 +437,40 @@ bool vtkAstroUnits::ParseBrightnessUnit(const char* unit, int& kind, double& sca
 }
 
 //----------------------------------------------------------------------------
+std::string vtkAstroUnits::GetReadableUnit(const char* unit, double largest, double& factor)
+{
+  factor = 1.;
+  std::string text = unit ? unit : "";
+  const std::size_t first = text.find_first_not_of(" \t'");
+  text = first == std::string::npos ? std::string() :
+    text.substr(first, text.find_last_not_of(" \t'") - first + 1);
+  if (text == "UNDEFINED" || text == "undefined")
+    {
+    return std::string();
+    }
+  int kind = UnknownBrightness;
+  double scale = 0.;
+  bool velocity = false;
+  if (!ParseBrightnessUnit(text.c_str(), kind, scale, velocity) || scale != 1.)
+    {
+    // the units in capitals of older headers
+    return text == "KM/S" ? "km/s" : (text == "M/S" ? "m/s" : text);
+    }
+  std::string prefix;
+  if (largest < 0.001)
+    {
+    prefix = "\xC2\xB5"; // micro sign, UTF-8
+    factor = 1.e6;
+    }
+  else if (largest < 1.)
+    {
+    prefix = "m";
+    factor = 1.e3;
+    }
+  return prefix + GetBrightnessKindName(kind) + (velocity ? " km/s" : "");
+}
+
+//----------------------------------------------------------------------------
 int vtkAstroUnits::GetBrightnessKind(const char* unit)
 {
   int kind = UnknownBrightness;

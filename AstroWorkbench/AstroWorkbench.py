@@ -3293,6 +3293,124 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         slicer.mrmlScene.RemoveNode(line)
         theme.setMode(mode)
 
+    def colorBar(self, view):
+        """The displayable manager of the colour bar of a view, after a render."""
+        view.forceRender()
+        return view.displayableManagerByClassName("vtkMRMLAstroColorBarDisplayableManager")
+
+    def test_ColorBar(self):
+        """The colour bar of the 2D and 3D views: its buttons, the values in the
+        unit that suits them, and the bar that follows the limits, the colours
+        and the data."""
+        import vtk
+        volume = self.cube()
+        wb = workbench()
+        wb.enter()
+        wb.header.layoutButton.setCurrentIndex(2)
+        self.wait(0.6)
+        sliceView = slicer.app.layoutManager().sliceWidget("Red").sliceView()
+        view3D = layoutThreeDWidget().threeDView()
+        # (each 3D view has its bar with a button of this name)
+        buttons = [wb.views.bars[key].colorBar for key in ("Red", wb.threeDKey())]
+        labels = lambda view: [float(text) for text in self.colorBar(view).GetLabels().split("|") if text]
+        self.assertEqual(volume.GetAttribute("SlicerAstro.BUNIT").strip().upper(), "JY/BEAM")
+
+        # off, until the button of the view is pressed; only in this view
+        for view, button in zip((sliceView, view3D), buttons):
+            button.checked = False
+            self.assertFalse(self.colorBar(view).IsShown())
+        buttons[0].click()
+        self.assertTrue(self.colorBar(sliceView).IsShown())
+        self.assertFalse(self.colorBar(view3D).IsShown())
+        buttons[1].click()
+        for view in (sliceView, view3D):
+            bar = self.colorBar(view)
+            self.assertTrue(bar.IsShown())
+            self.assertEqual(bar.GetTitle(), "mJy/beam")
+            self.assertGreaterEqual(len(labels(view)), 3)
+            self.assertGreater(bar.GetNumberOfMinorTicks(), 0)
+            # inside the view
+            bounds = [0.0] * 4
+            bar.GetBounds(bounds)
+            size = view.renderWindow().GetSize()
+            self.assertTrue(0 <= bounds[0] < bounds[1] <= size[0] and 0 <= bounds[2] < bounds[3] <= size[1], bounds)
+
+        # the depth of the surfaces in the 3D view, which picking reads, is not
+        # cleared, with the bar and without
+        source = vtk.vtkSphereSource()
+        source.SetRadius(10.0)
+        source.SetCenter(view3D.cameraNode().GetCamera().GetFocalPoint())
+        surface = vtk.vtkActor()
+        surface.SetMapper(vtk.vtkPolyDataMapper())
+        surface.GetMapper().SetInputConnection(source.GetOutputPort())
+        renderer = view3D.renderWindow().GetRenderers().GetFirstRenderer()
+        center = [size // 2 for size in view3D.renderWindow().GetSize()]
+        for _ in range(2):
+            depths = []
+            for shown in (False, True):
+                (renderer.AddActor if shown else renderer.RemoveActor)(surface)
+                view3D.forceRender()
+                values = vtk.vtkFloatArray()
+                view3D.renderWindow().GetZbufferData(*center, *center, values)
+                depths.append(values.GetValue(0))
+            renderer.RemoveActor(surface)
+            self.assertLess(depths[1], depths[0])
+            buttons[1].click()
+        self.assertTrue(self.colorBar(view3D).IsShown())
+
+        # 2D: the limits and the unit follow the window
+        display = volume.GetDisplayNode()
+        display.AutoWindowLevelOff()
+        before = labels(view3D)
+        for low, high, unit, factor in ((-0.001, 0.003, "mJy/beam", 1.0e3), (0.0, 0.006, "mJy/beam", 1.0e3),
+                                        (0.0, 2.0e-5, "\u00b5Jy/beam", 1.0e6), (0.0, 20.0, "Jy/beam", 1.0)):
+            display.SetWindowLevelMinMax(low, high)
+            bar = self.colorBar(sliceView)
+            values = labels(sliceView)
+            self.assertEqual(bar.GetTitle(), unit)
+            self.assertGreaterEqual(values[0], low * factor - 1e-6)
+            self.assertLessEqual(values[-1], high * factor * (1 + 1e-6))
+            self.assertGreater(values[-1] - values[0], 0.5 * (high - low) * factor)
+            # at least three digits in the largest value
+            self.assertGreaterEqual(len(bar.GetLabels().split("|")[-1].replace(".", "").lstrip("0")), 3)
+        self.assertEqual(labels(view3D), before)
+
+        # 3D: they follow the colour function
+        preset = slicer.util.findChild(wb.inspector, "RenderingPreset")
+        shown = set()
+        for index in range(3, 6):
+            preset.setCurrentIndex(index)
+            preset.activated(index)
+            self.wait(0.4)
+            shown.add(self.colorBar(view3D).GetLabels())
+        self.assertGreater(len(shown), 1)
+        rendering = slicer.modules.volumerendering.logic().GetFirstVolumeRenderingDisplayNode(volume)
+        propertyNode = rendering.GetVolumePropertyNode()
+        opacity = vtk.vtkPiecewiseFunction()
+        for point in ((-1.0, 0.0), (0.004, 0.0), (0.005, 1.0), (1.0, 1.0)):
+            opacity.AddPoint(*point)
+        colors = vtk.vtkColorTransferFunction()
+        colors.AddRGBPoint(0.0, 0, 0, 1)
+        colors.AddRGBPoint(0.012, 1, 0, 0)
+        propertyNode.SetScalarOpacity(opacity)
+        propertyNode.SetColor(colors)
+        self.assertEqual((labels(view3D)[0], labels(view3D)[-1]), (4.0, 12.0))
+
+        # hidden with the rendering, without data, and with the button
+        rendering.SetVisibility(False)
+        self.assertFalse(self.colorBar(view3D).IsShown())
+        rendering.SetVisibility(True)
+        self.assertTrue(self.colorBar(view3D).IsShown())
+        buttons[0].click()
+        self.assertFalse(self.colorBar(sliceView).IsShown())
+        buttons[0].click()
+        self.assertTrue(self.colorBar(sliceView).IsShown())
+        slicer.mrmlScene.RemoveNode(volume)
+        self.process()
+        for view, button in zip((sliceView, view3D), buttons):
+            self.assertFalse(self.colorBar(view).IsShown())
+            button.checked = False
+
     def test_Figures(self):
         """The camera button of the 2D and 3D views: the size and the format of
         the files, the views as they were, no file replaced, and the reason of
@@ -3309,7 +3427,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         shutil.rmtree(root, ignore_errors=True)
         folder = os.path.join(root, "new", "Figures")
         sliceView = slicer.app.layoutManager().sliceWidget("Red").sliceView()
-        view3D = slicer.app.layoutManager().threeDWidget(0).threeDView()
+        view3D = layoutThreeDWidget().threeDView()
         try:
             maker.directory = folder
             maker.widthMillimeters = 88.0
@@ -3462,23 +3580,22 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(displayNode.IsDisplayableInView("vtkMRMLSliceNodeYellow"))
         self.assertFalse(displayNode.IsDisplayableInView("vtkMRMLSliceNodeGreen"))
 
-        # compass and scale bar of the sky view: from the WCS
-        import math
+        # compass of the sky view: from the WCS, with the button of the axes
         from AstroWorkbenchLib import Astro
         redNode = layoutManager.sliceWidget("Red").mrmlSliceNode()
-        geometry = Astro.skyGeometry(volume, redNode)
-        self.assertIsNotNone(geometry)
-        arcsecPerPixel, north, east = geometry
+        directions = Astro.skyDirections(volume, redNode)
+        self.assertIsNotNone(directions)
+        north, east = directions
         self.assertLess(abs(north[0]), 0.1)
         self.assertLess(north[1], -0.99)       # north up
         self.assertLess(east[0], -0.99)        # east left
-        xyToRAS = redNode.GetXYToRAS()
-        mmPerPixel = math.hypot(xyToRAS.GetElement(0, 0), xyToRAS.GetElement(1, 0), xyToRAS.GetElement(2, 0))
-        cdelt = abs(float(volume.GetAttribute("SlicerAstro.CDELT1"))) * 3600.0
-        self.assertAlmostEqual(arcsecPerPixel / (cdelt / volume.GetSpacing()[0] * mmPerPixel), 1.0, delta=0.03)
-        pixels, label = Astro.scaleBar(arcsecPerPixel)
-        self.assertTrue(30 < pixels < 300)
-        self.assertTrue(label[-1] in "″′°")
+        skyBar = workbench().views.bars["Red"]
+        self.assertTrue(skyBar.frame.isCompassVisible())
+        for visible in (False, True):
+            skyBar.axesButton.click()
+            self.wait(0.4)
+            self.assertEqual(skyBar.axesButton.checked, visible)
+            self.assertEqual(skyBar.frame.isCompassVisible(), visible)
 
         # the cube dropped on the 3D view: rendered there
         threeD = layoutThreeDWidget()

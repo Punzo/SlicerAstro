@@ -575,22 +575,14 @@ def segmentAt(segmentation, ras):
     return None
 
 
-def angularSeparation(world0, world1):
-    """Angle (degrees) between two (RA, Dec) positions in degrees."""
-    ra0, dec0, ra1, dec1 = (math.radians(v) for v in (world0[0], world0[1], world1[0], world1[1]))
-    s = (math.sin((dec1 - dec0) / 2) ** 2 + math.cos(dec0) * math.cos(dec1) * math.sin((ra1 - ra0) / 2) ** 2)
-    return math.degrees(2 * math.asin(min(1.0, math.sqrt(s))))
-
-
 def hasBeam(volume):
     return math.isfinite(floatAttribute(volume, "BMAJ")) and floatAttribute(volume, "BMAJ") > 0
 
 
-def skyGeometry(volume, sliceNode):
+def skyDirections(volume, sliceNode):
     """Of a slice view on the sky plane of a volume, at the centre of the
-    view: arc seconds per pixel of the view (XY), and the directions of north
-    and east on the screen (unit vectors, y down). None if the view does not
-    show the sky."""
+    view: the directions of north and east on the screen (unit vectors, y
+    down). None if the view does not show the sky."""
     if not isAstroVolume(volume) or sliceNode.GetOrientation() != "XY":
         return None
     displayNode = volume.GetDisplayNode()
@@ -619,10 +611,6 @@ def skyGeometry(volume, sliceNode):
         return xy[0], xy[1]
 
     w0 = world(*centre)
-    w1 = world(centre[0] + 100.0, centre[1])
-    arcsecPerPixel = angularSeparation(w0, w1) * 3600.0 / 100.0
-    if not arcsecPerPixel > 0:
-        return None
     x0, y0 = screen(w0)
     step = 1.0 / 60.0
     directions = []
@@ -633,19 +621,4 @@ def skyGeometry(volume, sliceNode):
         if norm == 0:
             return None
         directions.append((dx / norm, dy / norm))
-    return arcsecPerPixel, directions[0], directions[1]
-
-
-SCALE_LENGTHS = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 18000]
-
-
-def scaleBar(arcsecPerPixel, targetPixels=90.0):
-    """A round angular length close to targetPixels: (pixels, label)."""
-    best = min(SCALE_LENGTHS, key=lambda a: abs(math.log(a / (arcsecPerPixel * targetPixels))))
-    if best >= 3600:
-        label = f"{best // 3600}°"
-    elif best >= 60:
-        label = f"{best // 60}′"
-    else:
-        label = f"{best}″"
-    return best / arcsecPerPixel, label
+    return directions[0], directions[1]

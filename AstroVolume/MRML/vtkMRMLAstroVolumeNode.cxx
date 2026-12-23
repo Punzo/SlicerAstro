@@ -49,6 +49,7 @@
 #include <vtkMRMLVolumeNode.h>
 #include <vtkMRMLTransformNode.h>
 #include <vtkMRMLAbstractViewNode.h>
+#include <vtkMRMLFolderDisplayNode.h>
 #include <vtkMRMLSegmentationDisplayNode.h>
 #include <vtkMRMLSegmentationNode.h>
 #include <vtkMRMLSelectionNode.h>
@@ -803,6 +804,16 @@ double vtkMRMLAstroVolumeNode::GetSpectralFWHM()
 }
 
 //----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeNode::IsRenderedInView(vtkMRMLDisplayNode* displayNode, vtkMRMLAbstractViewNode* viewNode)
+{
+  return displayNode && viewNode && displayNode->IsA("vtkMRMLVolumeRenderingDisplayNode") &&
+    displayNode->GetVisibility() && displayNode->GetVisibility3D() && displayNode->GetOpacity() > 0. &&
+    displayNode->IsDisplayableInView(viewNode->GetID()) &&
+    (!displayNode->GetFolderDisplayOverrideAllowed() ||
+     vtkMRMLFolderDisplayNode::GetHierarchyVisibility(displayNode->GetDisplayableNode()));
+}
+
+//----------------------------------------------------------------------------
 vtkMRMLAstroVolumeNode* vtkMRMLAstroVolumeNode::GetBeam3DVolume(vtkMRMLAbstractViewNode* viewNode)
 {
   vtkMRMLScene* scene = viewNode ? viewNode->GetScene() : nullptr;
@@ -823,8 +834,7 @@ vtkMRMLAstroVolumeNode* vtkMRMLAstroVolumeNode::GetBeam3DVolume(vtkMRMLAbstractV
     for (int displayIndex = 0; displayIndex < volume->GetNumberOfDisplayNodes(); displayIndex++)
       {
       vtkMRMLDisplayNode* displayNode = volume->GetNthDisplayNode(displayIndex);
-      if (displayNode && displayNode->IsA("vtkMRMLVolumeRenderingDisplayNode") &&
-          displayNode->GetVisibility() && displayNode->IsDisplayableInView(viewNode->GetID()))
+      if (vtkMRMLAstroVolumeNode::IsRenderedInView(displayNode, viewNode))
         {
         return volume;
         }
@@ -879,8 +889,7 @@ vtkMRMLAstroVolumeNode* vtkMRMLAstroVolumeNode::GetAxes3DVolume(vtkMRMLAbstractV
     for (int index = 0; volume && (active || !rendered) && index < volume->GetNumberOfDisplayNodes(); index++)
       {
       vtkMRMLDisplayNode* displayNode = volume->GetNthDisplayNode(index);
-      if (displayNode && displayNode->IsA("vtkMRMLVolumeRenderingDisplayNode") && displayNode->GetVisibility() &&
-          displayNode->IsDisplayableInView(viewNode->GetID()) && withAxes(volume))
+      if (vtkMRMLAstroVolumeNode::IsRenderedInView(displayNode, viewNode) && withAxes(volume))
         {
         rendered = volume;
         break;

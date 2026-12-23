@@ -317,7 +317,7 @@ class ViewBar(qt.QFrame):
         self.setStyleSheet(barStyle())
         self.barLayout = qt.QHBoxLayout(self)
         self.barLayout.setContentsMargins(10, 0, 6, 0)
-        self.barLayout.setSpacing(6)
+        self.barLayout.setSpacing(3)
         self.tag = qt.QLabel()
         self.tag.setObjectName("AstroViewTag")
         self.tag.setStyleSheet("font-weight: 700;")
@@ -349,6 +349,17 @@ class ViewBar(qt.QFrame):
         button.setIconSize(qt.QSize(15, 15))
         button.setView(view)
         button.connect("message(QString)", lambda text: self.workbench.statusBar.showMessage(text, 15000))
+        self.barLayout.addWidget(button)
+        return button
+
+    def colorBarButton(self, viewNode, objectName):
+        """The toggle of the colour bar (C++ control of SlicerAstro, also in
+        the view controllers of Slicer)."""
+        button = slicer.qSlicerAstroColorBarButton()
+        button.setObjectName(objectName)
+        button.iconColorToken = "view-subtle"
+        button.setIconSize(qt.QSize(15, 15))
+        button.setMRMLViewNode(viewNode)
         self.barLayout.addWidget(button)
         return button
 
@@ -399,9 +410,10 @@ class SliceViewBar(ViewBar):
         self.beamButton = self.button("beam", BEAM_TOOLTIP, True, f"ViewBeam_{self.viewName}")
         self.beamButton.connect("toggled(bool)", self.setBeamVisible)
         self.frame = None
-        self.axesButton = self.button("wcsAxes", "Show the WCS axes (coordinates along the borders of the view)", True,
+        self.axesButton = self.button("wcsAxes", "Show the WCS axes (coordinates along the borders of the view) and the compass", True,
                                       f"ViewAxes_{self.viewName}")
         self.axesButton.connect("toggled(bool)", self.setAxesVisible)
+        self.colorBar = self.colorBarButton(self.sliceNode, f"ViewColorBar_{self.viewName}")
         self.slice3DButton = self.button("sliceIn3D", "Show this slice in the 3D views", True,
                                          f"ViewSliceIn3D_{self.viewName}")
         self.slice3DButton.connect("toggled(bool)", self.setSliceVisibleIn3D)
@@ -460,26 +472,23 @@ class SliceViewBar(ViewBar):
         self.sliceNode.SetAttribute("SlicerAstro.Beam", "on" if visible else "off")
         self.sliceNode.Modified()
 
-    def updateOverlays(self, volume):
-        """Compass and scale bar of a sky view (from the WCS)."""
+    def updateCompass(self, volume):
+        """Compass of a sky view (from the WCS), with the WCS axes."""
         if self.frame is None:
             return
-        geometry = Astro.skyGeometry(volume, self.sliceNode) if volume is not None else None
-        if geometry is None:
+        axes = self.sliceNode.GetRulerType() != slicer.vtkMRMLAbstractViewNode.RulerTypeNone
+        directions = Astro.skyDirections(volume, self.sliceNode) if axes and volume is not None else None
+        if directions is None:
             self.frame.setCompass(False, 0, -1, -1, 0)
-            self.frame.setScaleBar(0, "")
             return
-        arcsecPerPixel, north, east = geometry
-        ratio = self.sliceWidget.sliceView().devicePixelRatioF()
+        north, east = directions
         self.frame.setCompass(True, north[0], north[1], east[0], east[1])
-        pixels, label = Astro.scaleBar(arcsecPerPixel * ratio)
-        self.frame.setScaleBar(pixels, label)
 
     def refresh(self, caller=None, event=None):
         volume = self.volume()
         orientation = self.sliceNode.GetOrientation()
         self.refreshBeam()
-        self.updateOverlays(volume)
+        self.updateCompass(volume)
         for button, checked in ((self.axesButton,
                                  self.sliceNode.GetRulerType() != slicer.vtkMRMLAbstractViewNode.RulerTypeNone),
                                 (self.slice3DButton, bool(self.sliceNode.GetSliceVisible()))):
@@ -625,6 +634,7 @@ class ThreeDViewBar(ViewBar):
         self.wcsAxesButton.setIconSize(qt.QSize(15, 15))
         self.wcsAxesButton.setMRMLViewNode(self.viewNode)
         self.barLayout.insertWidget(self.barLayout.indexOf(self.beam3DButton), self.wcsAxesButton)
+        self.colorBar = self.colorBarButton(self.viewNode, "View3DColorBar")
         self.axesButton, self.axesMenu = self.menuButton(
             "viewOrientation", "Look from: the camera turned to a side of the data (north, south, east, west, "
             "along the spectral axis)", "View3DAxes")

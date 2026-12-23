@@ -50,6 +50,7 @@
 
 #include <vtkWeakPointer.h>
 
+class qSlicerAstroColorBarButton;
 class qSlicerApplication;
 class vtkMRMLVolumeNode;
 
@@ -89,6 +90,7 @@ public:
 
   QLabel*      WCSDisplay;
   QToolButton* BeamButton;
+  qSlicerAstroColorBarButton* ColorBarButton{nullptr};
   vtkWeakPointer<vtkMRMLSliceLogic> BeamObservedSliceLogic;
   /// Background and foreground volumes of the view (their beam keywords)
   vtkWeakPointer<vtkMRMLVolumeNode> BeamObservedVolumes[2];

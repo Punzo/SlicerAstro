@@ -779,7 +779,7 @@ QImage qSlicerAstroFigureMaker::renderView(QWidget* widget, int widthPixels, dou
   window->Render();
   view->setRenderEnabled(wasRenderEnabled);
 
-  // the compass and the scale bar, drawn over the view by its frame
+  // the compass, drawn over the view by its frame
   for (QWidget* parent = view->parentWidget(); parent && !image.isNull(); parent = parent->parentWidget())
     {
     bool found = false;
@@ -790,7 +790,7 @@ QImage qSlicerAstroFigureMaker::renderView(QWidget* widget, int widthPixels, dou
         QPainter painter(&image);
         // (the frame is drawn in the units of the widgets)
         const double ratio = view->devicePixelRatioF();
-        frame->paintOverlays(painter, QRectF(QPointF(0., 0.), QSizeF(image.size())), labelScale * ratio, scale * ratio);
+        frame->paintCompass(painter, QRectF(QPointF(0., 0.), QSizeF(image.size())), labelScale * ratio);
         found = true;
         }
       }

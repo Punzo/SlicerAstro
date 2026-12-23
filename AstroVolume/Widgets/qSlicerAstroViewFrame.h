@@ -61,14 +61,11 @@ public:
   /// Compass of a sky view: directions of north and east on the screen
   /// (unit vectors, y down); hidden when visible is false
   Q_INVOKABLE void setCompass(bool visible, double northX, double northY, double eastX, double eastY);
-  /// Angular scale bar: length in pixels of the view and its label (e.g.
-  /// "5′"); hidden for a length of 0
-  Q_INVOKABLE void setScaleBar(double pixels, const QString& label);
-  /// Draws the compass and the scale bar of a view (also on its figures)
+  Q_INVOKABLE bool isCompassVisible() const;
+  /// Draws the compass of a view (also on its figures)
   /// \param view area of the view
   /// \param scale size of the texts and of the lines
-  /// \param lengthScale pixels of the drawing for each one of the view
-  void paintOverlays(QPainter& painter, const QRectF& view, double scale = 1., double lengthScale = 1.) const;
+  void paintCompass(QPainter& painter, const QRectF& view, double scale = 1.) const;
   double cornerRadius() const;
   void setCornerRadius(double radius);
   /// Theme token of the colour around the views (default "bg")
@@ -93,8 +90,6 @@ protected:
   bool CompassVisible{false};
   double North[2]{0., -1.};
   double East[2]{-1., 0.};
-  double ScaleBarPixels{0.};
-  QString ScaleBarLabel;
   QString CornerToken{"bg"};
 };
 

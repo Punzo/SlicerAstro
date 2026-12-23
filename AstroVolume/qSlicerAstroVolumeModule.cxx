@@ -106,8 +106,10 @@
 #include <vtkMRMLAstroTwoDAxesDisplayableManager.h>
 #include <vtkMRMLAstroBeam3DDisplayableManager.h>
 #include <vtkMRMLAstroThreeDAxesDisplayableManager.h>
+#include <vtkMRMLAstroColorBarDisplayableManager.h>
 #include <vtkMRMLAstroBeamDisplayableManager.h>
 #include "qSlicerAstroAxes3DButton.h"
+#include "qSlicerAstroColorBarButton.h"
 #include "qSlicerAstroBeam3DButton.h"
 #include "qSlicerAstroFigureButton.h"
 
@@ -228,8 +230,8 @@ namespace
 /// Hide the Scissors effect in the Segment Editor widgets (the Cloud Lasso
 /// effect is a Scissors effect for astronomical data). The other effects are
 /// shown in their order, including the ones registered later.
-// The toggles of the coordinate axes and of the 3D resolution element and the
-// camera button in the bar of the 3D view controllers of Slicer (also of the 3D views created later
+// The toggles of the coordinate axes, of the 3D resolution element and of the
+// colour bar and the camera button in the bar of the 3D view controllers of Slicer (also of the 3D views created later
 // by a change of layout); the AstroWorkbench adds the same widgets to its 3D
 // view bars
 void AddThreeDViewButtons(qMRMLLayoutManager* layoutManager)
@@ -250,10 +252,13 @@ void AddThreeDViewButtons(qMRMLLayoutManager* layoutManager)
     button->setMRMLViewNode(widget->mrmlViewNode());
     qSlicerAstroAxes3DButton* axesButton = new qSlicerAstroAxes3DButton(controller->barWidget());
     axesButton->setMRMLViewNode(widget->mrmlViewNode());
+    qSlicerAstroColorBarButton* colorBarButton = new qSlicerAstroColorBarButton(controller->barWidget());
+    colorBarButton->setMRMLViewNode(widget->mrmlViewNode());
     qSlicerAstroFigureButton* figureButton = new qSlicerAstroFigureButton(controller->barWidget());
     figureButton->setView(widget->threeDView());
     controller->barLayout()->addWidget(axesButton);
     controller->barLayout()->addWidget(button);
+    controller->barLayout()->addWidget(colorBarButton);
     controller->barLayout()->addWidget(figureButton);
     }
 }
@@ -928,6 +933,11 @@ void qSlicerAstroVolumeModule::setup()
   // Register the coordinate axes (WCS) of the 3D views
   vtkMRMLThreeDViewDisplayableManagerFactory::GetInstance()->
     RegisterDisplayableManager("vtkMRMLAstroThreeDAxesDisplayableManager");
+
+  // Register the colour bar of the slice and 3D views
+  vtkMRMLSliceViewDisplayableManagerFactory::GetInstance()->
+    RegisterDisplayableManager("vtkMRMLAstroColorBarDisplayableManager");
+  threeDViewFactory->RegisterDisplayableManager("vtkMRMLAstroColorBarDisplayableManager");
   if (d->app->layoutManager())
     {
     qMRMLLayoutManager* layoutManager = d->app->layoutManager();

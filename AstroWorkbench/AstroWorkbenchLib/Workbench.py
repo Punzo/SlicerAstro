@@ -1027,8 +1027,9 @@ class StatusBar(qt.QFrame):
         self.labels["mask"].text = f"{self.subtle('mask')} {segment}" if segment else ""
         self.labels["ra"].text = f"{self.subtle(result['longitudeName'])} {result['ra']}"
         self.labels["dec"].text = f"{self.subtle(result['latitudeName'])} {result['dec']}"
-        # the symbol of the spectral axis shown: v, \u03BD (frequency), \u03BB (wavelength)
-        symbol = {"frequency": "\u03BD", "wavelength": "\u03BB"}.get(Astro.spectralQuantity(volume), "v")
+        # the letter of the spectral axis shown, as on the axes of the views: v,
+        # f (frequency) or w (wavelength)
+        symbol = {"frequency": "f", "wavelength": "w"}.get(Astro.spectralQuantity(volume), "v")
         self.labels["velocity"].text = f"{self.subtle(symbol)} {result['velocity']}" if result["velocity"] else ""
         unit = Astro.displayUnit(result["unit"])
         self.labels["value"].text = f"<span style='color:{data}'>{result['value']:.4g} {unit}</span>"

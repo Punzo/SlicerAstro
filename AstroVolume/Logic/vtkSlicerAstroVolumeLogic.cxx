@@ -211,36 +211,11 @@ void SetIntensityUnit(vtkMRMLUnitNode* unitNode, double min, double max, const c
     {
     return;
     }
-  int kind = vtkAstroUnits::UnknownBrightness;
-  double scale = 0.;
-  bool velocity = false;
-  const bool known = vtkAstroUnits::ParseBrightnessUnit(bunit, kind, scale, velocity);
-  const bool jansky = known && scale == 1. &&
-    (kind == vtkAstroUnits::JanskyPerBeam || kind == vtkAstroUnits::JanskyPerPixel || kind == vtkAstroUnits::Jansky ||
-     kind == vtkAstroUnits::JanskyPerSteradian);
-  std::string suffix;
+  // (a volume made in Python may have no unit)
   double coefficient = 1.;
-  if (jansky)
-    {
-    const double largest = std::max(std::fabs(min), std::fabs(max));
-    std::string prefix;
-    if (largest < 0.001)
-      {
-      prefix = "\xC2\xB5"; // micro sign, UTF-8
-      coefficient = 1.e6;
-      }
-    else if (largest < 1.)
-      {
-      prefix = "m";
-      coefficient = 1.e3;
-      }
-    suffix = " " + prefix + vtkAstroUnits::GetBrightnessKindName(kind) + (velocity ? " km/s" : "");
-    }
-  else if (bunit && *bunit && strcmp(bunit, "UNDEFINED") != 0)
-    {
-    // a volume made in Python may have no unit
-    suffix = std::string(" ") + bunit;
-    }
+  const std::string unit =
+    vtkAstroUnits::GetReadableUnit(bunit, std::max(std::fabs(min), std::fabs(max)), coefficient);
+  const std::string suffix = unit.empty() ? unit : " " + unit;
   const int wasModifying = unitNode->StartModify();
   unitNode->SetMaximumValue(max);
   unitNode->SetMinimumValue(min);

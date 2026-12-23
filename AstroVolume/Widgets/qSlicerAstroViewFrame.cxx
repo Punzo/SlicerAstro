@@ -120,6 +120,12 @@ void qSlicerAstroViewFrame::setActive(bool active)
 }
 
 //-----------------------------------------------------------------------------
+bool qSlicerAstroViewFrame::isCompassVisible() const
+{
+  return this->CompassVisible;
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroViewFrame::setCompass(bool visible, double northX, double northY, double eastX, double eastY)
 {
   this->CompassVisible = visible;
@@ -127,14 +133,6 @@ void qSlicerAstroViewFrame::setCompass(bool visible, double northX, double north
   this->North[1] = northY;
   this->East[0] = eastX;
   this->East[1] = eastY;
-  this->update();
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroViewFrame::setScaleBar(double pixels, const QString& label)
-{
-  this->ScaleBarPixels = pixels;
-  this->ScaleBarLabel = label;
   this->update();
 }
 
@@ -233,10 +231,9 @@ bool qSlicerAstroViewFrame::eventFilter(QObject* watched, QEvent* event)
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroViewFrame::paintOverlays(QPainter& painter, const QRectF& viewArea, double scale,
-                                          double lengthScale) const
+void qSlicerAstroViewFrame::paintCompass(QPainter& painter, const QRectF& viewArea, double scale) const
 {
-  if (!(scale > 0.) || (!this->CompassVisible && !(this->ScaleBarPixels > 0.)))
+  if (!(scale > 0.) || !this->CompassVisible)
     {
     return;
     }
@@ -247,42 +244,29 @@ void qSlicerAstroViewFrame::paintOverlays(QPainter& painter, const QRectF& viewA
   painter.translate(viewArea.topLeft());
   painter.scale(scale, scale);
   const QRectF view(QPointF(0., 0.), viewArea.size() / scale);
-  const QColor text = theme->color("view-text");
-  QColor shadow = theme->color("view");
+  // light on a dark background, dark on a light one
+  const QColor background = this->View ? this->View->property("backgroundColor").value<QColor>() : QColor();
+  const bool dark = !background.isValid() || background.lightnessF() < 0.5;
+  const QColor text(dark ? "#E7EBF3" : "#121826");
+  QColor shadow(dark ? "#070A12" : "#E6EAF1");
   shadow.setAlphaF(0.85);
   // (in pixels: the points of a font depend on the resolution of the device)
   QFont font = theme->font("monoSmall");
   font.setPixelSize(std::max(1, QFontInfo(font).pixelSize()));
   painter.setFont(font);
-  if (this->CompassVisible)
+  const QPointF origin(view.right() - 40., view.top() + 40.);
+  const double length = 22.;
+  const CompassArrow arrows[2] =
+    {{this->North, "N", theme->color("accent")}, {this->East, "E", text}};
+  for (const CompassArrow& arrow : arrows)
     {
-    const QPointF origin(view.right() - 40., view.top() + 40.);
-    const double length = 22.;
-    const CompassArrow arrows[2] =
-      {{this->North, "N", theme->color("accent")}, {this->East, "E", text}};
-    for (const CompassArrow& arrow : arrows)
-      {
-      const QPointF tip(origin.x() + length * arrow.Direction[0], origin.y() + length * arrow.Direction[1]);
-      painter.setPen(QPen(shadow, 4., Qt::SolidLine, Qt::RoundCap));
-      painter.drawLine(origin, tip);
-      painter.setPen(QPen(arrow.Colour, 1.6, Qt::SolidLine, Qt::RoundCap));
-      painter.drawLine(origin, tip);
-      const QPointF label(origin.x() + (length + 9.) * arrow.Direction[0], origin.y() + (length + 9.) * arrow.Direction[1]);
-      painter.drawText(QRectF(label.x() - 8., label.y() - 8., 16., 16.), Qt::AlignCenter, arrow.Label);
-      }
-    }
-  if (this->ScaleBarPixels > 0.)
-    {
-    const double right = view.right() - 22.;
-    const double left = right - this->ScaleBarPixels * lengthScale / scale;
-    const double y = view.bottom() - 52.;
-    painter.setPen(QPen(shadow, 4., Qt::SolidLine, Qt::FlatCap));
-    painter.drawLine(QPointF(left, y), QPointF(right, y));
-    painter.setPen(QPen(text, 1.6, Qt::SolidLine, Qt::FlatCap));
-    painter.drawLine(QPointF(left, y), QPointF(right, y));
-    painter.drawLine(QPointF(left, y - 4.), QPointF(left, y + 4.));
-    painter.drawLine(QPointF(right, y - 4.), QPointF(right, y + 4.));
-    painter.drawText(QRectF((left + right) / 2. - 100., y - 20., 200., 14.), Qt::AlignCenter, this->ScaleBarLabel);
+    const QPointF tip(origin.x() + length * arrow.Direction[0], origin.y() + length * arrow.Direction[1]);
+    painter.setPen(QPen(shadow, 4., Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(origin, tip);
+    painter.setPen(QPen(arrow.Colour, 1.6, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(origin, tip);
+    const QPointF label(origin.x() + (length + 9.) * arrow.Direction[0], origin.y() + (length + 9.) * arrow.Direction[1]);
+    painter.drawText(QRectF(label.x() - 8., label.y() - 8., 16., 16.), Qt::AlignCenter, arrow.Label);
     }
   painter.restore();
 }
@@ -313,7 +297,7 @@ void qSlicerAstroViewFrame::paintEvent(QPaintEvent* event)
   // overlays in the area of the view (below the bar, left of the slider)
   if (this->View && this->Container)
     {
-    this->paintOverlays(painter, QRectF(QPointF(this->View->mapTo(this->Container, QPoint(0, 0))),
+    this->paintCompass(painter, QRectF(QPointF(this->View->mapTo(this->Container, QPoint(0, 0))),
                                         QSizeF(this->View->size())));
     }
   if (this->DropTarget || this->Active)

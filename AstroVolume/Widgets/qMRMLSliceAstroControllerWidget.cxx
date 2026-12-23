@@ -65,6 +65,7 @@
 #include <vtksys/SystemTools.hxx>
 
 // SlicerAstro includes
+#include "qSlicerAstroColorBarButton.h"
 #include "qSlicerAstroFigureButton.h"
 #include "qSlicerAstroTheme.h"
 
@@ -152,6 +153,11 @@ void qMRMLSliceAstroControllerWidgetPrivate::init()
   QObject::connect(this->BeamButton, SIGNAL(toggled(bool)),
                    this, SLOT(onBeamToggled(bool)));
 
+  // the colour bar of the view
+  this->ColorBarButton = new qSlicerAstroColorBarButton(q);
+  this->ColorBarButton->setFixedSize(this->MaximizeViewButton->sizeHint());
+  this->BarLayout->addWidget(this->ColorBarButton);
+
   // the view saved as a figure (the view of the slice widget of this
   // controller)
   qSlicerAstroFigureButton* figureButton = new qSlicerAstroFigureButton(q);
@@ -173,6 +179,10 @@ void qMRMLSliceAstroControllerWidgetPrivate::updateAstroWidgetFromMRMLSliceNode(
 
   q->setWCSDisplay();
   this->updateBeamButton();
+  if (this->ColorBarButton->mrmlViewNode() != q->mrmlSliceNode())
+    {
+    this->ColorBarButton->setMRMLViewNode(q->mrmlSliceNode());
+    }
 
   // the state of the view (MRML -> button only: linked views are not changed)
   const char* beam = q->mrmlSliceNode()->GetAttribute("SlicerAstro.Beam");
