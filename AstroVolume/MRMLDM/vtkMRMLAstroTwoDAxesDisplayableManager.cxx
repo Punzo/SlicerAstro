@@ -45,6 +45,7 @@
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
 #include <vtkGeneralTransform.h>
+#include <vtkImageData.h>
 #include <vtkAbstractTransform.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
@@ -68,6 +69,9 @@
 #include <cstring>
 #include <algorithm>
 #include <limits>
+#include <map>
+#include <string>
+#include <utility>
 #include <cmath>
 #include <vector>
 
@@ -161,11 +165,19 @@ public:
                      int rulerType, int fontSize);
   void AddTick(double x0, double y0, double x1, double y1);
   void FinishTicks(int rulerType);
-  /// Label of a tick: the text actors are reused between updates (creating
-  /// them, with their textures, for every render was slow)
   /// Label of a tick: centred below the tick of the horizontal axis (x: tick
   /// position), or right of the vertical axis, centred on the tick (y: tick position)
   void AddAxisLabel(const std::string& text, int x, int y, int fontSize, bool horizontalAxis);
+  /// Style of the text of a label
+  void SetLabelText(vtkTextActor* textActor, const std::string& text, int fontSize);
+  /// Width of a label in pixels
+  double GetLabelWidth(const std::string& text, int fontSize);
+  /// Labels of the horizontal axis (position of the middle, text) that do not
+  /// touch each other
+  typedef std::vector<std::pair<double, std::string> > AxisLabels;
+  bool DoLabelsFit(const AxisLabels& labels, int fontSize);
+  std::map<std::string, double> LabelWidths;
+  vtkNew<vtkTextActor> MeasuredLabel;
   void HideUnusedLabels();
   void HideSlicerRuler();
   void ShowActors(bool show);
@@ -190,6 +202,12 @@ public:
   /// modification times of the inputs of the last update (InputsChanged);
   /// cleared to force the next update
   std::vector<vtkMTimeType> InputTimes;
+
+  /// Pixels of the window for one of a usual screen (72 per inch): the ticks,
+  /// lines and distances grow as the labels on the screens with more pixels
+  /// per inch and in the figures of the views
+  double PixelScale{1.};
+  void UpdatePixelScale();
 
   bool ActorsAddedToRenderer;
 
@@ -483,7 +501,6 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::AddAxisLabel(const std
   // (the setters do nothing if the value is unchanged: the texture of the
   // label is updated only if its text or style changed)
   vtkTextProperty* textProperty = textActor->GetTextProperty();
-  textProperty->SetFontSize(fontSize);
   // justified on the tick, whatever the length of the label
   if (horizontalAxis)
     {
@@ -495,6 +512,21 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::AddAxisLabel(const std
     textProperty->SetJustificationToLeft();
     textProperty->SetVerticalJustificationToCentered();
     }
+  this->SetLabelText(textActor, text, fontSize);
+  textActor->SetDisplayPosition(x, y);
+  textActor->VisibilityOn();
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::SetLabelText(vtkTextActor* textActor,
+                                                                       const std::string& text, int fontSize)
+{
+  vtkTextProperty* textProperty = textActor->GetTextProperty();
+  textProperty->SetFontSize(fontSize);
+  // (readable over bright emission)
+  textProperty->ShadowOn();
+  const int shadow = std::max(1, static_cast<int>(std::lround(this->PixelScale)));
+  textProperty->SetShadowOffset(shadow, -shadow);
   if (!this->fontStyle.compare("Courier"))
     {
     textProperty->SetFontFamilyToCourier();
@@ -515,8 +547,44 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::AddAxisLabel(const std
   const std::size_t first = text.find_first_not_of(' ');
   const std::size_t last = text.find_last_not_of(' ');
   textActor->SetInput(first == std::string::npos ? "" : text.substr(first, last - first + 1).c_str());
-  textActor->SetDisplayPosition(x, y);
-  textActor->VisibilityOn();
+}
+
+//---------------------------------------------------------------------------
+double vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::GetLabelWidth(const std::string& text, int fontSize)
+{
+  const std::string key = this->fontStyle + "|" + std::to_string(fontSize) + "|" +
+    std::to_string(std::lround(72. * this->PixelScale)) + "|" + text;
+  const std::map<std::string, double>::const_iterator known = this->LabelWidths.find(key);
+  if (known != this->LabelWidths.end())
+    {
+    return known->second;
+    }
+  if (this->LabelWidths.size() > 5000)
+    {
+    this->LabelWidths.clear();
+    }
+  this->SetLabelText(this->MeasuredLabel, text, fontSize);
+  double size[2] = {0., 0.};
+  this->MeasuredLabel->GetSize(this->MarkerRenderer, size);
+  this->LabelWidths[key] = size[0];
+  return size[0];
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::DoLabelsFit(const AxisLabels& labels, int fontSize)
+{
+  AxisLabels sorted = labels;
+  std::sort(sorted.begin(), sorted.end());
+  for (std::size_t index = 1; index < sorted.size(); index++)
+    {
+    const double room = (this->GetLabelWidth(sorted[index - 1].second, fontSize) +
+                         this->GetLabelWidth(sorted[index].second, fontSize)) / 2. + 0.8 * fontSize * this->PixelScale;
+    if (sorted[index].first - sorted[index - 1].first < room)
+      {
+      return false;
+      }
+    }
+  return true;
 }
 
 //---------------------------------------------------------------------------
@@ -547,7 +615,8 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::FinishTicks(int rulerT
   this->twoDAxesPolyData->Modified();
   this->twoDAxesMapper->SetInputData(this->twoDAxesPolyData);
   this->twoDAxesActor->SetMapper(this->twoDAxesMapper);
-  this->twoDAxesActor->GetProperty()->SetLineWidth(rulerType == vtkMRMLAbstractViewNode::RulerTypeThick ? 3 : 1);
+  this->twoDAxesActor->GetProperty()->SetLineWidth(
+    std::max(1., (rulerType == vtkMRMLAbstractViewNode::RulerTypeThick ? 3. : 1.) * this->PixelScale));
   this->twoDAxesActor->GetProperty()->SetColor(this->Color->GetValue(0),
                                                this->Color->GetValue(1),
                                                this->Color->GetValue(2));
@@ -605,10 +674,34 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
     return false;
     }
 
-  int numberOfPointsHorizontal = std::max(5, static_cast<int>(viewWidthPixel / 150.) + 1);
-  int numberOfPointsVertical = std::max(5, static_cast<int>(viewHeightPixel / 150.) + 1);
-  const double offsetStep = displayNode->GetWcsTickStepAxisY(fabs(offsetB - offsetA), &numberOfPointsHorizontal);
-  const double firstOffset = displayNode->GetFirstWcsTickAxisY(offsetA, offsetB, offsetStep);
+  int numberOfPointsHorizontal = std::max(5, static_cast<int>(viewWidthPixel / (150. * this->PixelScale)) + 1);
+  int numberOfPointsVertical = std::max(5, static_cast<int>(viewHeightPixel / (150. * this->PixelScale)) + 1);
+  // the most ticks whose labels do not touch each other
+  double offsetStep = 0., firstOffset = 0.;
+  AxisLabels offsetLabels;
+  for (int requested = numberOfPointsHorizontal; requested > 0; requested--)
+    {
+    numberOfPointsHorizontal = requested;
+    offsetStep = displayNode->GetWcsTickStepAxisY(fabs(offsetB - offsetA), &numberOfPointsHorizontal);
+    firstOffset = displayNode->GetFirstWcsTickAxisY(offsetA, offsetB, offsetStep);
+    offsetLabels.clear();
+    for (int i = 0; i < numberOfPointsHorizontal && offsetStep > 0.; i++)
+      {
+      const double offset = firstOffset + offsetStep * i;
+      double ijk[3] = {offset / cdelt1 + crpix1 - 1., ijkA[1], 0.}, xy[3] = {0., 0., 0.};
+      ijkToXY->TransformPoint(ijk, xy);
+      const std::string label = FormatAngularOffset(offset, offsetStep);
+      const double half = std::max(30. * this->PixelScale, this->GetLabelWidth(label, fontSize) / 2. + 4. * this->PixelScale);
+      if (xy[0] >= half && xy[0] <= viewWidthPixel - half)
+        {
+        offsetLabels.emplace_back(xy[0], label);
+        }
+      }
+    if (this->DoLabelsFit(offsetLabels, fontSize))
+      {
+      break;
+      }
+    }
   const double velocityStep = displayNode->GetWcsTickStepAxisZ(fabs(velocityC - velocityA), &numberOfPointsVertical);
   const double firstVelocity = displayNode->GetFirstWcsTickAxisZ(velocityA, velocityC, velocityStep);
   if (!(offsetStep > 0.) || !(velocityStep > 0.))
@@ -620,33 +713,24 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
   const double columnA = ijkA[0];
 
   // major tick and three minor ticks per step
-  double oldOutputValues[3] = {0., 0., 0.}, outputValues[3] = {0., 0., 0.};
   for (int i = 0; i < numberOfPointsHorizontal; i++)
     {
     const double offset = firstOffset + offsetStep * i;
-    double labelX = 0.;
     for (int quarter = 0; quarter < 4; quarter++)
       {
       double ijk[3] = {(offset + offsetStep * quarter / 4.) / cdelt1 + crpix1 - 1., rowA, 0.};
       double xy[3] = {0., 0., 0.};
       ijkToXY->TransformPoint(ijk, xy);
-      if (quarter == 0)
-        {
-        labelX = xy[0];
-        }
       this->AddTick(xy[0], quarter == 0 ? majorTickMin : minorTickMin,
                     xy[0], quarter == 0 ? majorTickMax : minorTickMax);
       }
-    if (labelX < 30 || labelX > viewWidthPixel - 30)
-      {
-      continue;
-      }
-    std::string label = FormatAngularOffset(offset, offsetStep);
-    this->AddAxisLabel(label, static_cast<int>(labelX), 15, fontSize, true);
+    }
+  for (const std::pair<double, std::string>& label : offsetLabels)
+    {
+    this->AddAxisLabel(label.second, static_cast<int>(label.first), static_cast<int>(15 * this->PixelScale), fontSize, true);
     }
 
-  std::fill(oldOutputValues, oldOutputValues + 3, 0.);
-  std::fill(outputValues, outputValues + 3, 0.);
+  double fields[3] = {0., -1., 0.};
   for (int i = 0; i < numberOfPointsVertical; i++)
     {
     const double velocity = firstVelocity + velocityStep * i;
@@ -667,13 +751,12 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
       this->AddTick(quarter == 0 ? majorTickMin : minorTickMin, xy[1],
                     quarter == 0 ? majorTickMax : minorTickMax, xy[1]);
       }
-    if (labelY < 50 || labelY > viewHeightPixel)
+    if (labelY < 50. * this->PixelScale || labelY > viewHeightPixel - fontSize * this->PixelScale / 2.)
       {
       continue;
       }
-    std::string label = displayNode->GetDisplayStringFromValueZ(velocity, oldOutputValues, outputValues, 0);
-    std::copy(outputValues, outputValues + 3, oldOutputValues);
-    this->AddAxisLabel(label, 20, static_cast<int>(labelY), fontSize, false);
+    std::string label = displayNode->GetTickLabel(2, velocity, velocityStep, fields);
+    this->AddAxisLabel(label, static_cast<int>(20 * this->PixelScale), static_cast<int>(labelY), fontSize, false);
     }
 
   this->FinishTicks(rulerType);
@@ -814,31 +897,10 @@ double FirstTick(DisplayNodeType* displayNode, int coordinate, double minimum, d
 //---------------------------------------------------------------------------
 template <class DisplayNodeType>
 std::string TickLabel(DisplayNodeType* displayNode, int coordinate, double value, double step,
-                      const double oldOutputValues[3], double outputValues[3], bool horizontal)
+                      double fields[3], bool horizontal)
 {
-  switch (coordinate)
-    {
-    case ANGULAR_OFFSET:
-      return FormatAngularOffset(value, step);
-    case 0:
-      {
-      // longitude in [0, 360)
-      double longitude = fmod(value, 360.);
-      if (longitude < 0.)
-        {
-        longitude += 360.;
-        }
-      if (longitude > 360. - 1.E-9)
-        {
-        longitude = 0.;
-        }
-      return displayNode->GetDisplayStringFromValueX(longitude, oldOutputValues, outputValues, 0, horizontal);
-      }
-    case 1:
-      return displayNode->GetDisplayStringFromValueY(value, oldOutputValues, outputValues, 0, horizontal);
-    default:
-      return displayNode->GetDisplayStringFromValueZ(value, oldOutputValues, outputValues, 0, horizontal);
-    }
+  return coordinate == ANGULAR_OFFSET ? FormatAngularOffset(value, step) :
+    displayNode->GetTickLabel(coordinate, value, step, fields, horizontal);
 }
 } // end of anonymous namespace
 
@@ -901,6 +963,22 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
   // longitude (unwrapped across 0/360 degrees) and latitude of a celestial WCS
   struct wcsprm* wcs = displayNode->GetDisplayWCSStruct();
   const bool celestial = wcs && wcs->lng == 0 && wcs->lat == 1;
+
+  // (a rotated cube: the coordinate that varies along each axis, as in the 3D
+  // views)
+  vtkMRMLVolumeNode* volumeNode = sliceLayerLogic->GetVolumeNode();
+  if (celestial && volumeNode && volumeNode->GetImageData())
+    {
+    const int* dimensions = volumeNode->GetImageData()->GetDimensions();
+    const double centerIJK[3] = {(dimensions[0] - 1) / 2., (dimensions[1] - 1) / 2., (dimensions[2] - 1) / 2.};
+    if (displayNode->AreSkyAxesSwapped(centerIJK))
+      {
+      for (int* coordinate : {&horizontalCoordinate, &verticalCoordinate})
+        {
+        *coordinate = *coordinate == 0 ? 1 : (*coordinate == 1 ? 0 : *coordinate);
+        }
+      }
+    }
 
   bool drawn = false;
   for (int side = 0; side < 2; side++)
@@ -965,19 +1043,54 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
       {
       continue;
       }
-    int numberOfTicks = std::max(5, static_cast<int>(lengthPixel / 150.) + 1);
-    const double step = TickStep(displayNode, coordinate, maximum - minimum, &numberOfTicks);
-    if (!(step > 0.) || (maximum - minimum) / step > 1000.)
+    // the most ticks whose labels do not touch each other
+    double step = 0., first = 0.;
+    AxisLabels labels;
+    std::vector<double> crossings;
+    for (int requested = std::max(5, static_cast<int>(lengthPixel / (150. * this->PixelScale)) + 1); requested > 0; requested--)
+      {
+      int numberOfTicks = requested;
+      step = TickStep(displayNode, coordinate, maximum - minimum, &numberOfTicks);
+      if (!(step > 0.) || (maximum - minimum) / step > 1000.)
+        {
+        step = 0.;
+        break;
+        }
+      first = FirstTick(displayNode, coordinate, minimum, maximum, step);
+      // (increasing values: the repeated leading fields of the sexagesimal
+      // labels are not shown)
+      double fields[3] = {0., -1., 0.};
+      labels.clear();
+      for (int tick = 0; first + step * tick <= maximum + step; tick++)
+        {
+        FindCrossings(samples, first + step * tick, crossings);
+        for (double position : crossings)
+          {
+          double labelFields[3] = {fields[0], fields[1], fields[2]};
+          const std::string label =
+            TickLabel(displayNode, coordinate, first + step * tick, step, labelFields, horizontal);
+          // labels away from the corners of the view
+          const double start = horizontal ? std::max(30. * this->PixelScale, this->GetLabelWidth(label, fontSize) / 2. + 4. * this->PixelScale) : 50. * this->PixelScale;
+          const double end = horizontal ? viewWidthPixel - start : viewHeightPixel - fontSize * this->PixelScale / 2.;
+          if (position < start || position > end)
+            {
+            continue;
+            }
+          std::copy(labelFields, labelFields + 3, fields);
+          labels.emplace_back(position, label);
+          }
+        }
+      if (!horizontal || this->DoLabelsFit(labels, fontSize))
+        {
+        break;
+        }
+      }
+    if (!(step > 0.))
       {
       continue;
       }
-    const double first = FirstTick(displayNode, coordinate, minimum, maximum, step);
 
     // major tick, three minor ticks per step; labels of the major ticks
-    // (increasing values: the repeated leading fields of the sexagesimal
-    // labels are not shown)
-    double oldOutputValues[3] = {0., 0., 0.}, outputValues[3] = {0., 0., 0.};
-    std::vector<double> crossings;
     for (int tick = 0; first + step * tick <= maximum + step; tick++)
       {
       const double majorValue = first + step * tick;
@@ -997,32 +1110,14 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
             this->AddTick(tickMin, position, tickMax, position);
             }
           drawn = true;
-          if (quarter != 0)
-            {
-            continue;
-            }
-          // labels away from the corners of the view
-          if (horizontal && (position < 30 || position > viewWidthPixel - 30))
-            {
-            continue;
-            }
-          if (!horizontal && (position < 50 || position > viewHeightPixel))
-            {
-            continue;
-            }
-          std::string label = TickLabel(displayNode, coordinate, majorValue, step,
-                                        oldOutputValues, outputValues, horizontal);
-          std::copy(outputValues, outputValues + 3, oldOutputValues);
-          if (horizontal)
-            {
-            this->AddAxisLabel(label, static_cast<int>(position), 15, fontSize, true);
-            }
-          else
-            {
-            this->AddAxisLabel(label, 20, static_cast<int>(position), fontSize, false);
-            }
           }
         }
+      }
+    for (const std::pair<double, std::string>& label : labels)
+      {
+      const int position = static_cast<int>(label.first);
+      this->AddAxisLabel(label.second, horizontal ? position : static_cast<int>(20 * this->PixelScale),
+                         horizontal ? static_cast<int>(15 * this->PixelScale) : position, fontSize, horizontal);
       }
     }
 
@@ -1038,9 +1133,19 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
 }
 
 //---------------------------------------------------------------------------
+void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePixelScale()
+{
+  vtkRenderer* renderer = this->External->GetRenderer();
+  vtkRenderWindow* renderWindow = renderer ? renderer->GetRenderWindow() : nullptr;
+  this->PixelScale = renderWindow && renderWindow->GetDPI() > 0 ? renderWindow->GetDPI() / 72. : 1.;
+}
+
+//---------------------------------------------------------------------------
 bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::InputsChanged()
 {
   std::vector<vtkMTimeType> inputTimes;
+  this->UpdatePixelScale();
+  inputTimes.push_back(static_cast<vtkMTimeType>(std::lround(72. * this->PixelScale)));
   vtkMRMLSliceNode* sliceNode = vtkMRMLSliceNode::SafeDownCast(this->External->GetMRMLDisplayableNode());
   inputTimes.push_back(sliceNode ? sliceNode->GetMTime() : 0);
   qSlicerApplication* application = qSlicerApplication::application();
@@ -1055,7 +1160,7 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::InputsChanged()
     for (vtkMRMLSliceLayerLogic* layer : layers)
       {
       vtkMRMLVolumeNode* volumeNode = layer ? layer->GetVolumeNode() : nullptr;
-      vtkMRMLVolumeDisplayNode* displayNode = layer ? layer->GetVolumeDisplayNode() : nullptr;
+      vtkMRMLDisplayNode* displayNode = volumeNode ? volumeNode->GetDisplayNode() : nullptr;
       inputTimes.push_back(volumeNode ? volumeNode->GetMTime() : 0);
       inputTimes.push_back(displayNode ? displayNode->GetMTime() : 0);
       }
@@ -1072,6 +1177,7 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::InputsChanged()
 void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateAxes()
 {
   this->HideSlicerRuler();
+  this->UpdatePixelScale();
 
   // the layers of the slice logic are added below: the collection may still
   // hold the layers of a previous update that returned early
@@ -1213,10 +1319,18 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateAxes()
         internalFontSize *= 1.5;
         break;
       }
+    for (int* length : {&MinorTickMin, &MinorTickMax, &MajorTickMin, &MajorTickMax})
+      {
+      *length = static_cast<int>(std::lround(*length * this->PixelScale));
+      }
 
+    // the display node of the volume, not the copy of the layer: the copy has
+    // no volume, whose attributes are needed (e.g. the spectral axis as it is
+    // in the file)
+    vtkMRMLVolumeNode* layerVolume = sliceLayerLogic->GetVolumeNode();
     vtkMRMLAstroVolumeDisplayNode* displayNode =
       vtkMRMLAstroVolumeDisplayNode::SafeDownCast
-        (sliceLayerLogic->GetVolumeDisplayNode());
+        (layerVolume ? layerVolume->GetDisplayNode() : nullptr);
 
     if (displayNode)
       {

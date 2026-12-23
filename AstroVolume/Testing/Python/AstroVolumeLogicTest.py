@@ -133,13 +133,13 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
     #
 
     def test_AxisLabels(self):
-        """The 3D views have the axes of the sky (W/E, S/N, Z), also the view
+        """The 3D views have the axes of the sky (W/E, S/N, -v/+v), also the view
         of the application, created before the logic observes the scene."""
         self.delayDisplay("Axis labels of the 3D views")
         views = slicer.util.getNodesByClass("vtkMRMLViewNode")
         self.assertTrue(views)
         for view in views:
-            self.assertEqual([view.GetAxisLabel(index) for index in range(6)], ["W", "E", "Z", "z", "S", "N"],
+            self.assertEqual([view.GetAxisLabel(index) for index in range(6)], ["W", "E", "-v", "+v", "S", "N"],
                              view.GetID())
 
     def test_RenderingMethod(self):

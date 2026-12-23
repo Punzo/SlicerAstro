@@ -269,20 +269,23 @@ void vtkSlicerAstroVolumeLogic::UpdateFromMRMLScene()
 //----------------------------------------------------------------------------
 namespace
 {
-/// Axes of the 3D views on the sky: W/E, Z (velocity), S/N instead of R/L,
-/// A/P, S/I
+/// Axes of the views on the sky: W/E, -v/+v (velocity), S/N instead of R/L,
+/// A/P, S/I. For the cube shown in a 3D view the axes of the view
+/// (vtkMRMLAstroThreeDAxesDisplayableManager) set the ones of its WCS and of
+/// the spectral quantity chosen.
+const char* const SkyAxisLabels[6] = {"W", "E", "-v", "+v", "S", "N"};
+
 void SetAstroAxisLabels(vtkMRMLViewNode* viewNode, bool notify = false)
 {
   if (!viewNode)
     {
     return;
     }
-  const char* labels[6] = {"W", "E", "Z", "z", "S", "N"};
   bool changed = false;
   for (int index = 0; index < 6; ++index)
     {
     const char* label = viewNode->GetAxisLabel(index);
-    changed = changed || !label || std::string(label) != labels[index];
+    changed = changed || !label || std::string(label) != SkyAxisLabels[index];
     }
   if (!changed)
     {
@@ -297,7 +300,7 @@ void SetAstroAxisLabels(vtkMRMLViewNode* viewNode, bool notify = false)
   const int wasModifying = viewNode->StartModify();
   for (int index = 0; index < 6; ++index)
     {
-    viewNode->SetAxisLabel(index, labels[index]);
+    viewNode->SetAxisLabel(index, SkyAxisLabels[index]);
     }
   // a view already shown (e.g. the 3D view of the application) updates its labels
   viewNode->Modified();
@@ -1778,12 +1781,10 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
     sliceNode->DisableModifiedEventOn();
 
     // setting Axes Labels
-    sliceNode->SetAxisLabel(0,"W");
-    sliceNode->SetAxisLabel(1,"E");
-    sliceNode->SetAxisLabel(2,"Z");
-    sliceNode->SetAxisLabel(3,"z");
-    sliceNode->SetAxisLabel(4,"S");
-    sliceNode->SetAxisLabel(5,"N");
+    for (int index = 0; index < 6; ++index)
+      {
+      sliceNode->SetAxisLabel(index, SkyAxisLabels[index]);
+      }
 
     sliceNode->SetAttribute("SlicerAstro.Beam", "off");
 
@@ -1866,29 +1867,7 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
 
   if (node->IsA("vtkMRMLAstroVolumeNode"))
     {
-    // change axes label names
-    vtkSmartPointer<vtkCollection> viewNodes = vtkSmartPointer<vtkCollection>::Take
-      (this->GetMRMLScene()->GetNodesByClass("vtkMRMLViewNode"));
-
-    for(int i = 0; i < viewNodes->GetNumberOfItems(); i++)
-      {
-      vtkMRMLViewNode* viewNode =
-        vtkMRMLViewNode::SafeDownCast(viewNodes->GetItemAsObject(i));
-      if (viewNode)
-        {
-        viewNode->DisableModifiedEventOn();
-
-        viewNode->SetAxisLabel(0,"W");
-        viewNode->SetAxisLabel(1,"E");
-        viewNode->SetAxisLabel(2,"Z");
-        viewNode->SetAxisLabel(3,"z");
-        viewNode->SetAxisLabel(4,"S");
-        viewNode->SetAxisLabel(5,"N");
-
-        viewNode->DisableModifiedEventOff();
-        }
-      }
-
+    // axes of the slice views (the ones of the 3D views follow the cube shown)
     vtkSmartPointer<vtkCollection> sliceNodes = vtkSmartPointer<vtkCollection>::Take
       (this->GetMRMLScene()->GetNodesByClass("vtkMRMLSliceNode"));
 
@@ -1900,12 +1879,10 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
         {
         sliceNode->DisableModifiedEventOn();
 
-        sliceNode->SetAxisLabel(0,"W");
-        sliceNode->SetAxisLabel(1,"E");
-        sliceNode->SetAxisLabel(2,"Z");
-        sliceNode->SetAxisLabel(3,"z");
-        sliceNode->SetAxisLabel(4,"S");
-        sliceNode->SetAxisLabel(5,"N");
+        for (int index = 0; index < 6; ++index)
+          {
+          sliceNode->SetAxisLabel(index, SkyAxisLabels[index]);
+          }
 
         sliceNode->SetAttribute("SlicerAstro.Beam", "off");
 

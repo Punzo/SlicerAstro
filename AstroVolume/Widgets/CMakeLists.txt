@@ -44,6 +44,8 @@ set(${KIT}_SRCS
   qSlicerAstroAnimation.h
   qSlicerAstroAxisScrubber.cxx
   qSlicerAstroAxisScrubber.h
+  qSlicerAstroAxes3DButton.cxx
+  qSlicerAstroAxes3DButton.h
   qSlicerAstroBeam3DButton.cxx
   qSlicerAstroBeam3DButton.h
   qSlicerAstroDatasetCard.cxx
@@ -139,6 +141,7 @@ set(${KIT}_MOC_SRCS
   qMRMLSliceAstroControllerWidget_p.h
   qMRMLSliceAstroWidget_p.h
   qSlicerAstroAxisScrubber.h
+  qSlicerAstroAxes3DButton.h
   qSlicerAstroBeam3DButton.h
   qSlicerAstroDatasetCard.h
   qSlicerAstroDatasetSelector.h

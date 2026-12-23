@@ -605,8 +605,16 @@ class ThreeDViewBar(ViewBar):
         self.beam3DButton.setIconSize(qt.QSize(15, 15))
         self.beam3DButton.setMRMLViewNode(self.viewNode)
         self.barLayout.addWidget(self.beam3DButton)
-        self.axesButton, self.axesMenu = self.menuButton("viewCamera", "Look at the data from an axis (north, south, east, west, along the velocity)",
-                                                         "View3DAxes")
+        # the coordinate axes around the data (WCS), also a C++ control
+        self.wcsAxesButton = slicer.qSlicerAstroAxes3DButton()
+        self.wcsAxesButton.setObjectName("View3DWcsAxes")
+        self.wcsAxesButton.iconColorToken = "view-subtle"
+        self.wcsAxesButton.setIconSize(qt.QSize(15, 15))
+        self.wcsAxesButton.setMRMLViewNode(self.viewNode)
+        self.barLayout.insertWidget(self.barLayout.indexOf(self.beam3DButton), self.wcsAxesButton)
+        self.axesButton, self.axesMenu = self.menuButton(
+            "viewOrientation", "Look from: the camera turned to a side of the data (north, south, east, west, "
+            "along the spectral axis)", "View3DAxes")
         self.axesMenu.connect("aboutToShow()", self.fillAxesMenu)
         self.resetButton = self.button("viewFit", "Fit the data to the view (camera reset to the data)",
                                        objectName="View3DReset")

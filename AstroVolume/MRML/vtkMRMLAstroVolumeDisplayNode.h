@@ -221,13 +221,25 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// GetDisplayWorld). nullptr without WCS.
   struct wcsprm* GetDisplayWCSStruct();
 
+  /// Text that changes when the coordinates shown change (the WCS and the
+  /// display options above), and not with the other properties of the node
+  /// (e.g. the window and level of the slice views).
+  std::string GetDisplayCoordinatesKey();
+
   /// Display coordinates (display options) of a voxel (IJK, from 0)
   bool GetDisplaySpace(const double ijk[3], double world[3]);
 
   /// Display coordinates of numberOfPoints FITS pixel coordinates (from 1, 4
-  /// per point, as wcsp2s): stat[i] != 0 (and NaN coordinates) for the points
-  /// outside the projection. False if the WCS is not valid.
+  /// per point, as wcsp2s): stat[i] != 0 and NaN sky coordinates for the points
+  /// outside the projection (the spectral one is NaN too only if it depends on
+  /// the position on the sky). False if the WCS is not valid.
   bool GetDisplayWorld(int numberOfPoints, const double* pixel, double* world, int* stat);
+
+  /// Whether, around a voxel, it is the display latitude that varies along the
+  /// first axis of the data and the longitude along the second one (e.g. a
+  /// cube rotated by 90 degrees, or shown in Galactic coordinates): the axes
+  /// of all the views show along each axis the coordinate that varies.
+  bool AreSkyAxesSwapped(const double ijk[3]);
 
   /// Spectral axis of the display WCS: its type (FREQ, VRAD, VOPT, WAVE...),
   /// its quantity (frequency, velocity, wavelength) and its reference frame
@@ -293,12 +305,25 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
   /// readable string describing the contents
   virtual std::string GetPixelString(double *ijk);
 
+  /// Label of a tick of a coordinate axis, in the units and the format shown
+  /// (display options of the coordinates): with the fields and the decimals
+  /// that the step of the ticks needs. Used by the axes of all the views.
+  /// \param axis 0: longitude, 1: latitude, 2: spectral
+  /// \param value display coordinate (GetDisplayWorld)
+  /// \param step distance between the ticks (GetWcsTickStepAxisX, Y, Z)
+  /// \param fields the sexagesimal fields of the label before, replaced by the
+  /// ones of this label: the leading fields equal to them are left out (e.g.
+  /// 10h 21m 30s, 40s, 50s, 22m 0s). For the first label fields[1] = -1.
+  std::string GetTickLabel(int axis, double value, double step, double fields[3],
+                           bool additionalSpace = false);
+
   /// \brief Get display string from a value
   /// \param world wcs coordinate
   /// \param unit node
-  /// \param decimal precision
-  /// \param language (C++ or Python)
-  /// create a string if special formatting is required
+  /// \param precision decimals of the last field (rounded)
+  /// \param oldOutputValues fields of the value before: the leading ones equal
+  /// to them are left out; oldOutputValues[1] = -1: all the fields are shown
+  /// \param outputValues fields of this value (the first one with the sign)
   virtual std::string GetDisplayStringFromValue(const double world,
                                                 vtkMRMLUnitNode *node,
                                                 int precision,

@@ -104,7 +104,9 @@
 // AstroVolume MRMLDM includes
 #include <vtkMRMLAstroTwoDAxesDisplayableManager.h>
 #include <vtkMRMLAstroBeam3DDisplayableManager.h>
+#include <vtkMRMLAstroThreeDAxesDisplayableManager.h>
 #include <vtkMRMLAstroBeamDisplayableManager.h>
+#include "qSlicerAstroAxes3DButton.h"
 #include "qSlicerAstroBeam3DButton.h"
 
 // Segment editor effects includes
@@ -224,10 +226,11 @@ namespace
 /// Hide the Scissors effect in the Segment Editor widgets (the Cloud Lasso
 /// effect is a Scissors effect for astronomical data). The other effects are
 /// shown in their order, including the ones registered later.
-// The toggle of the 3D resolution element in the bar of the 3D view
-// controllers of Slicer (also of the 3D views created later by a change of
-// layout); the AstroWorkbench adds the same widget to its 3D view bars
-void AddBeam3DButtons(qMRMLLayoutManager* layoutManager)
+// The toggles of the coordinate axes and of the 3D resolution element in the
+// bar of the 3D view controllers of Slicer (also of the 3D views created later
+// by a change of layout); the AstroWorkbench adds the same widgets to its 3D
+// view bars
+void AddThreeDViewButtons(qMRMLLayoutManager* layoutManager)
 {
   if (!layoutManager)
     {
@@ -243,6 +246,9 @@ void AddBeam3DButtons(qMRMLLayoutManager* layoutManager)
       }
     qSlicerAstroBeam3DButton* button = new qSlicerAstroBeam3DButton(controller->barWidget());
     button->setMRMLViewNode(widget->mrmlViewNode());
+    qSlicerAstroAxes3DButton* axesButton = new qSlicerAstroAxes3DButton(controller->barWidget());
+    axesButton->setMRMLViewNode(widget->mrmlViewNode());
+    controller->barLayout()->addWidget(axesButton);
     controller->barLayout()->addWidget(button);
     }
 }
@@ -913,12 +919,16 @@ void qSlicerAstroVolumeModule::setup()
   // Register the 3D resolution element (beam x spectral FWHM) of the 3D views
   vtkMRMLThreeDViewDisplayableManagerFactory::GetInstance()->
     RegisterDisplayableManager("vtkMRMLAstroBeam3DDisplayableManager");
+
+  // Register the coordinate axes (WCS) of the 3D views
+  vtkMRMLThreeDViewDisplayableManagerFactory::GetInstance()->
+    RegisterDisplayableManager("vtkMRMLAstroThreeDAxesDisplayableManager");
   if (d->app->layoutManager())
     {
     qMRMLLayoutManager* layoutManager = d->app->layoutManager();
-    AddBeam3DButtons(layoutManager);
+    AddThreeDViewButtons(layoutManager);
     QObject::connect(layoutManager, &qMRMLLayoutManager::layoutChanged, this,
-                     [layoutManager](int) { AddBeam3DButtons(layoutManager); });
+                     [layoutManager](int) { AddThreeDViewButtons(layoutManager); });
     }
 
   // Register Astro Editor Effects in the Segmentation Editor

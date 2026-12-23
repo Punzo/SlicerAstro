@@ -394,7 +394,11 @@ void vtkMRMLAstroBeamDisplayableManager::vtkInternal::UpdateBeam()
   this->beamPolyData->Modified();
   this->beamMapper->SetInputData(this->beamPolyData);
   this->beamActor->SetMapper(this->beamMapper);
-  this->beamActor->GetProperty()->SetLineWidth(2);
+  // (as wide as on the screen in the figures of the views, which have more
+  // pixels per inch)
+  vtkRenderer* renderer = this->External->GetRenderer();
+  const int dpi = renderer && renderer->GetRenderWindow() ? renderer->GetRenderWindow()->GetDPI() : 72;
+  this->beamActor->GetProperty()->SetLineWidth(std::max(1., 2. * dpi / 72.));
   this->beamActor->GetProperty()->SetColor(this->Color->GetValue(0),
                                            this->Color->GetValue(1),
                                            this->Color->GetValue(2));

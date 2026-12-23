@@ -337,6 +337,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(viewNode.GetBoxVisible(), boxVisible)
         self.assertEqual([bar for bar in mainWindow.findChildren("QFrame") if bar.objectName == "AstroViewBar"], [])
 
+    def axes3DManager(self, view):
+        return view.displayableManagerByClassName("vtkMRMLAstroThreeDAxesDisplayableManager")
+
     def test_DatasetsAndScrubber(self):
         """A card per dataset (preview from the data, chips), the moment
         maps as its products, the scrubber moves the XY view."""
@@ -388,6 +391,45 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         frequency = scrubber.currentValue()
         self.assertGreater(frequency, 1000.0)
 
+        # the same axis in the slice views with it (XZ, ZY) and in the 3D
+        # view: title and letters
+        # (a button for each 3D view of the layouts)
+        threeD = next(button for button in slicer.util.findChildren(mainWindow, "View3DWcsAxes")
+                      if button.isVisible())
+        layoutManager = slicer.app.layoutManager()
+        view3D = next(widget.threeDView() for widget in map(layoutManager.threeDWidget,
+                                                            range(layoutManager.threeDViewCount))
+                      if widget.mrmlViewNode().GetLayoutName() == "1")
+        viewNode = view3D.mrmlViewNode()
+        self.waitUntil(lambda: threeD.enabled)
+        self.assertTrue(threeD.enabled, threeD.toolTip)
+        if not threeD.checked:
+            threeD.click()
+        camera = view3D.cameraNode().GetCamera()
+        camera.Azimuth(40.0)
+        camera.Elevation(20.0)
+        camera.OrthogonalizeViewUp()
+
+        def assertThirdAxis(unit, letter):
+            axes3D = self.axes3DManager(view3D)
+            self.waitUntil(lambda: view3D.forceRender() or unit in axes3D.GetTitle(2))
+            self.assertIn(unit, axes3D.GetTitle(2))
+            self.assertEqual({viewNode.GetAxisLabel(index) for index in range(6)},
+                             {"N", "S", "E", "W", "-" + letter, "+" + letter})
+            for name in layoutManager.sliceViewNames():
+                sliceView = layoutManager.sliceWidget(name).sliceView()
+                if sliceView.mrmlSliceNode().GetOrientation() not in ("XZ", "ZY") or not sliceView.isVisible():
+                    continue
+                axes2D = sliceView.displayableManagerByClassName("vtkMRMLAstroTwoDAxesDisplayableManager")
+                sliceView.forceRender()
+                actors = axes2D.vtkMarkerRenderer().GetViewProps()
+                texts = [actors.GetItemAsObject(index).GetInput() for index in range(actors.GetNumberOfItems())
+                         if actors.GetItemAsObject(index).IsA("vtkTextActor")
+                         and actors.GetItemAsObject(index).GetVisibility()]
+                self.assertTrue(any(text.endswith(unit) for text in texts), f"{name}: {texts}")
+
+        assertThirdAxis("MHz", "f")
+
         def select(option):
             spectralAxis.setCurrentIndex(spectralAxis.findData(option))
 
@@ -397,6 +439,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         radio = scrubber.currentValue()
         self.assertEqual(Astro.spectralUnit(volume), "km/s")
         self.assertEqual(scrubber.currentIndex, 5)
+        assertThirdAxis("km/s", "v")
         select(D.SpectralAxisOpticalVelocity)
         self.waitUntil(lambda: abs(scrubber.currentValue() - radio) > 1e-3)
         # positive velocities: optical (c z) above radio (c z / (1 + z))
@@ -1870,14 +1913,17 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(paint.integerParameter("ColorSmudge"), int(on))
             self.assertEqual(smudge.checked, on)
             self.assertEqual(hint.isHidden(), not on)
-        for name in ("Paint", "Erase"):
+        # (the same brush for both: the two sliders are always the same)
+        sliders = [slicer.util.findChild(editor.effectByName(name).optionsFrame(), "AstroPixels_BrushAbsoluteDiameter")
+                   for name in ("Paint", "Erase")]
+        for name, slider, diameter in zip(("Paint", "Erase"), sliders, (6.0, 4.0)):
             options = editor.effectByName(name).optionsFrame()
-            slider = slicer.util.findChild(options, "AstroPixels_BrushAbsoluteDiameter")
             self.assertEqual(slider.suffix, " px", name)
-            self.assertAlmostEqual(slider.value, 2.0)
+            self.assertAlmostEqual(slider.value, 2.0 if name == "Paint" else 6.0)
             self.assertFalse(options.findChildren("qMRMLSliderWidget")[0].isVisibleTo(options))
-            slider.value = 6
-            self.assertAlmostEqual(paint.doubleParameter("BrushAbsoluteDiameter"), 6.0)
+            slider.value = diameter
+            self.assertAlmostEqual(paint.doubleParameter("BrushAbsoluteDiameter"), diameter)
+            self.assertEqual([other.value for other in sliders], [diameter, diameter])
             self.assertEqual(editor.effectByName("Erase").integerParameter("BrushDiameterIsRelative"), 0)
         # resized elsewhere (Shift + the mouse wheel): the sliders follow
         paint.setCommonParameter("BrushAbsoluteDiameter", 3.0)

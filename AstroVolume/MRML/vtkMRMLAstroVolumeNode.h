@@ -255,6 +255,15 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
   /// empty if it can.
   static std::string GetBeam3DUnavailableReason(vtkMRMLAbstractViewNode* viewNode);
 
+  /// The cube whose coordinate axes a 3D view shows: a cube with a WCS
+  /// rendered (volume rendering) in the view, otherwise the cube of a mask
+  /// shown in the view; nullptr if none.
+  static vtkMRMLAstroVolumeNode* GetAxes3DVolume(vtkMRMLAbstractViewNode* viewNode);
+
+  /// Why a 3D view cannot show the coordinate axes (translated text), empty if
+  /// it can.
+  static std::string GetAxes3DUnavailableReason(vtkMRMLAbstractViewNode* viewNode);
+
 protected:
   vtkMRMLAstroVolumeNode();
   ~vtkMRMLAstroVolumeNode() override;

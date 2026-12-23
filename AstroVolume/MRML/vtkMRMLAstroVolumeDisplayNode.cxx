@@ -858,12 +858,12 @@ void CelestialAxisCodes(int frame, const char*& longitude, const char*& latitude
 }
 
 /// Decimal degrees: precision > 0 (readouts) precision + 3 decimals; 0 (axis
-/// labels) the shortest form up to 6 decimals
-std::string DecimalDegreesString(double value, int precision)
+/// labels) the shortest form up to a number of decimals
+std::string DecimalDegreesString(double value, int precision, int decimals = 6)
 {
   std::ostringstream stream;
   stream.setf(std::ios::fixed, std::ios::floatfield);
-  stream.precision(precision > 0 ? precision + 3 : 6);
+  stream.precision(precision > 0 ? precision + 3 : decimals);
   stream << value;
   std::string text = stream.str();
   if (precision <= 0 && text.find('.') != std::string::npos)
@@ -881,12 +881,157 @@ std::string DecimalDegreesString(double value, int precision)
   return text + "°";
 }
 
-/// A round step (1, 2, 5 x 10^n) for the decimal axis labels
+/// The three fields of a sexagesimal value, rounded to the decimals shown
+/// (never 60 seconds or minutes); the sign is the one of the rounded value
+struct SexagesimalFields
+{
+  bool Negative{false};
+  long long First{0};
+  int Second{0};
+  double Third{0.};
+};
+
+SexagesimalFields ToSexagesimal(double value, int precision)
+{
+  const long long scale = static_cast<long long>(std::llround(pow(10., precision)));
+  long long units = std::llround(fabs(value) * 3600. * scale);
+  SexagesimalFields fields;
+  fields.Negative = value < 0. && units != 0;
+  fields.First = units / (3600 * scale);
+  units -= fields.First * 3600 * scale;
+  fields.Second = static_cast<int>(units / (60 * scale));
+  units -= fields.Second * 60 * scale;
+  fields.Third = static_cast<double>(units) / scale;
+  return fields;
+}
+
+/// Text of a sexagesimal value: the leading fields that are the same as in the
+/// previous values are left out (previous[1] < 0: no previous value, all the
+/// fields are shown), and the fields after numberOfFields. The sign belongs to
+/// the first field (-0 and 0 are different). The fields of the value (the
+/// first one with its sign) are written in output.
+std::string SexagesimalString(double value, bool hours, int precision, int numberOfFields,
+                              const double previous[3], double output[3], bool additionalSpace)
+{
+  precision = std::min(std::max(precision, 0), 9);
+  SexagesimalFields fields = ToSexagesimal(hours ? value / 15. : value, precision);
+  if (hours && fields.First >= 24)
+    {
+    // (e.g. 23h 59m 59.99s rounded)
+    fields.First -= 24;
+    }
+  const double first = fields.Negative ? -static_cast<double>(fields.First) : static_cast<double>(fields.First);
+  const bool noPrevious = previous[1] < 0.;
+  const bool showFirst = noPrevious || previous[0] != first || std::signbit(previous[0]) != fields.Negative;
+  const bool showSecond = numberOfFields > 1 && (showFirst || previous[1] != fields.Second || numberOfFields == 2);
+  output[0] = first;
+  output[1] = fields.Second;
+  output[2] = fields.Third;
+
+  std::ostringstream text;
+  text.setf(std::ios::fixed, std::ios::floatfield);
+  if (showFirst || numberOfFields == 1)
+    {
+    text << (fields.Negative ? "-" : "") << fields.First << (hours ? "h" : "\u00B0");
+    }
+  else if (additionalSpace)
+    {
+    text << "  ";
+    }
+  if (showSecond)
+    {
+    text << " " << std::setw(2) << fields.Second << (hours ? "m" : "'");
+    }
+  else if (additionalSpace && numberOfFields > 2)
+    {
+    text << "   ";
+    }
+  if (numberOfFields > 2)
+    {
+    text << " " << std::setw(precision > 0 ? precision + 3 : 2) << std::setprecision(precision) << fields.Third
+         << (hours ? "s" : "\"");
+    }
+  return text.str();
+}
+
+/// Decimals needed to write the multiples of a step (1, 2, 5 x 10^n)
+int DecimalsOfStep(double step)
+{
+  return step > 0. && step < 1. ? std::min(12, static_cast<int>(std::ceil(-log10(step) - 1.E-6))) : 0;
+}
+
+/// The step of a list closest to a length, in proportion
+double ClosestStep(double length, const std::vector<double>& steps)
+{
+  double closest = 0., distance = std::numeric_limits<double>::max();
+  for (double step : steps)
+    {
+    const double difference = fabs(log(length / step));
+    if (difference < distance)
+      {
+      distance = difference;
+      closest = step;
+      }
+    }
+  return closest;
+}
+
+/// A round step close to a length: 1, 2, 5 x 10^n
+double RoundTickStep(double length)
+{
+  const double power = pow(10., floor(log10(length)));
+  return ClosestStep(length, {power, 2. * power, 5. * power, 10. * power});
+}
+
+/// A round step close to a length of more than one hour or degree: the ones
+/// that divide the circle
+double CircleTickStep(double length, bool hours)
+{
+  return hours ? ClosestStep(length, {1., 2., 3., 6., 12.}) :
+    ClosestStep(length, {1., 2., 5., 10., 15., 30., 45., 90.});
+}
+
+/// A round step close to a length, in degrees or hours: 1, 2, 5, 10, 15, 20,
+/// 30 seconds or minutes; 1, 2, 5 x 10^n for fractions of a second
+double SexagesimalTickStep(double length, bool hours)
+{
+  const double seconds = length * 3600.;
+  if (seconds < 1.)
+    {
+    return RoundTickStep(seconds) / 3600.;
+    }
+  if (length > 1.)
+    {
+    return CircleTickStep(length, hours);
+    }
+  std::vector<double> steps;
+  for (double unit : {1., 60.})
+    {
+    for (double step : {1., 2., 5., 10., 15., 20., 30.})
+      {
+      steps.push_back(unit * step);
+      }
+    }
+  steps.push_back(3600.);
+  return ClosestStep(seconds, steps) / 3600.;
+}
+
+bool HasDisplayHint(vtkMRMLUnitNode* node, const char* hint)
+{
+  const char* nodeHint = node ? node->GetAttribute("DisplayHint") : nullptr;
+  return nodeHint && !strcmp(nodeHint, hint);
+}
+
+/// A round step (1, 2, 5 x 10^n) for the axis labels in decimal degrees
 double DecimalTickStep(double length)
 {
   if (!(length > 0.))
     {
     return 0.;
+    }
+  if (length > 5.)
+    {
+    return CircleTickStep(length, false);
     }
   const double power = pow(10., floor(log10(length)));
   const double mantissa = length / power;
@@ -1211,6 +1356,56 @@ struct wcsprm* vtkMRMLAstroVolumeDisplayNode::GetDisplayWCSStruct()
 }
 
 //----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayCoordinatesKey()
+{
+  std::ostringstream key;
+  key.precision(17);
+  const std::string quantity = this->GetDisplaySpectralQuantity();
+  key << (this->Space ? this->Space : "") << "|" << this->DisplaySkyFrame << "|" << this->DisplaySexagesimal << "|"
+      << this->DisplaySpectralAxis << "|" << this->DisplaySpectralFrame << "|" << quantity;
+  // the unit of the values (settings of the units of 3D Slicer)
+  vtkMRMLSelectionNode* selectionNode = this->GetScene() ? vtkMRMLSelectionNode::SafeDownCast(
+    this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton")) : nullptr;
+  vtkMRMLUnitNode* unitNode = selectionNode ? selectionNode->GetUnitNode(quantity.c_str()) : nullptr;
+  if (unitNode)
+    {
+    key << "|" << (unitNode->GetPrefix() ? unitNode->GetPrefix() : "") << "|"
+        << (unitNode->GetSuffix() ? unitNode->GetSuffix() : "") << "|" << unitNode->GetDisplayCoefficient() << "|"
+        << unitNode->GetDisplayOffset() << "|" << unitNode->GetPrecision();
+    }
+  if (!this->UpdateDisplayWCS())
+    {
+    return key.str();
+    }
+  key << "|" << this->DisplayFromSkyFrame << "|" << this->DisplayFromSkyEquinox << "|" << this->DisplayToSkyFrame
+      << "|" << this->DisplayToSkyEquinox << "|" << this->DisplaySkyEpoch << "|" << this->DisplayFromSpectralFrame
+      << "|" << this->DisplayToSpectralFrame;
+  for (const struct wcsprm* wcs : {this->WCS, this->DisplayWCS})
+    {
+    for (int axis = 0; axis < wcs->naxis; axis++)
+      {
+      key << "|" << wcs->ctype[axis] << "|" << wcs->cunit[axis] << "|" << wcs->crval[axis] << "|" << wcs->crpix[axis]
+          << "|" << wcs->cdelt[axis];
+      for (int other = 0; other < wcs->naxis; other++)
+        {
+        key << "|" << wcs->pc[axis * wcs->naxis + other];
+        }
+      }
+    for (int index = 0; index < wcs->npv; index++)
+      {
+      key << "|" << wcs->pv[index].i << "," << wcs->pv[index].m << "," << wcs->pv[index].value;
+      }
+    key << "|" << wcs->lonpole << "|" << wcs->latpole << "|" << wcs->restfrq << "|" << wcs->restwav << "|"
+        << wcs->radesys << "|" << wcs->equinox << "|" << wcs->specsys << "|" << wcs->mjdobs << "|" << wcs->mjdavg;
+    for (int index = 0; index < 3; index++)
+      {
+      key << "|" << wcs->obsgeo[index];
+      }
+    }
+  return key.str();
+}
+
+//----------------------------------------------------------------------------
 bool vtkMRMLAstroVolumeDisplayNode::ConvertDisplaySpectralFrame(double& spectral, double longitude, double latitude)
 {
   double equinox = 0.;
@@ -1303,10 +1498,18 @@ bool vtkMRMLAstroVolumeDisplayNode::GetDisplayWorld(int numberOfPoints, const do
       }
     if (!valid)
       {
+      // (the spectral coordinate has a value outside the projection of the sky
+      // too, unless its conversion depends on the direction)
+      const bool withSpectral = spec >= 0 && spec < 4 && !spectralConversion && !(stat[point] & (1 << spec));
+      const double spectral = withSpectral ? world[point * 4 + spec] : 0.;
       stat[point] = stat[point] ? stat[point] : 1;
       for (int axis = 0; axis < 4; axis++)
         {
         world[point * 4 + axis] = std::numeric_limits<double>::quiet_NaN();
+        }
+      if (withSpectral)
+        {
+        world[point * 4 + spec] = spectral;
         }
       }
     }
@@ -1325,6 +1528,34 @@ bool vtkMRMLAstroVolumeDisplayNode::GetDisplaySpace(const double ijk[3], double 
     }
   std::copy(displayWorld, displayWorld + 3, world);
   return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroVolumeDisplayNode::AreSkyAxesSwapped(const double ijk[3])
+{
+  if (!this->UpdateDisplayWCS() || this->DisplayWCS->lng != 0 || this->DisplayWCS->lat != 1)
+    {
+    return false;
+    }
+  // the change of the longitude and of the latitude along the two axes (over a
+  // voxel): both have the same factor cos(latitude) in the comparison
+  double change[2][2] = {{0., 0.}, {0., 0.}};
+  for (int axis = 0; axis < 2; axis++)
+    {
+    double before[3] = {ijk[0], ijk[1], ijk[2]}, after[3] = {ijk[0], ijk[1], ijk[2]};
+    double beforeWorld[3] = {0., 0., 0.}, afterWorld[3] = {0., 0., 0.};
+    before[axis] -= 0.5;
+    after[axis] += 0.5;
+    if (!this->GetDisplaySpace(before, beforeWorld) || !this->GetDisplaySpace(after, afterWorld))
+      {
+      return false;
+      }
+    change[axis][0] = afterWorld[0] - beforeWorld[0];
+    change[axis][0] -= 360. * std::round(change[axis][0] / 360.);
+    change[axis][1] = afterWorld[1] - beforeWorld[1];
+    }
+  // (45 degrees: not swapped, whatever the rounding)
+  return fabs(change[0][1] * change[1][0]) > (1. + 1.E-6) * fabs(change[0][0] * change[1][1]);
 }
 
 //----------------------------------------------------------------------------
@@ -1462,151 +1693,22 @@ double vtkMRMLAstroVolumeDisplayNode::GetWcsTickStepAxis(const double wcsLength,
                                                           int* numberOfPoints,
                                                           vtkMRMLUnitNode *node)
 {
-  if(!node)
+  if (!node || !(wcsLength > 0.) || *numberOfPoints <= 0)
     {
     return 0.;
     }
 
-  int nPoint = numberOfPoints[0];
-  double step = wcsLength / nPoint;
-
-  if (!strcmp(node->GetAttribute("DisplayHint"), "hoursAsMinutesSeconds"))
+  const double length = wcsLength / *numberOfPoints;
+  *numberOfPoints += 3;
+  if (HasDisplayHint(node, "hoursAsMinutesSeconds"))
     {
-    step *= 0.066666666666667;
+    return SexagesimalTickStep(length / 15., true) * 15.;
     }
-
-  std::string displayValueString;
-  std::stringstream strstream;
-
-  strstream.precision(1);
-  strstream << step;
-  strstream >> displayValueString;
-  for (int i = 9; i > 0; i--)
+  if (HasDisplayHint(node, "DegreeAsArcMinutesArcSeconds"))
     {
-
-    std::size_t found = displayValueString.find(IntToString(i));
-    std::size_t foundE = displayValueString.find("e");
-
-    if (found != std::string::npos && found > foundE)
-      {
-      continue;
-      }
-
-    if (found != std::string::npos)
-      {
-      if((!strcmp(node->GetAttribute("DisplayHint"), "DegreeAsArcMinutesArcSeconds") ||
-          !strcmp(node->GetAttribute("DisplayHint"), "hoursAsMinutesSeconds")))
-        {
-        if(step > 0.95)
-          {
-          if(i >= 5)
-            {
-            displayValueString.replace(found, found+1, "10");
-            }
-          else if(i >= 3)
-            {
-            displayValueString.replace(found, found+1, "5");
-            }
-          else
-            {
-            displayValueString.replace(found, found+1, "2");
-            }
-          }
-        else if(step < 0.95 && step > 0.095)
-          {
-          if(i > 6)
-            {
-            displayValueString.replace(found-1, found, "1");
-            }
-          else if(i > 3)
-            {
-            displayValueString.replace(found, found+1, "5");
-            }
-          else if(i > 1)
-            {
-            displayValueString.replace(found, found+1, "25");
-            }
-          else
-            {
-            displayValueString.replace(found, found+1, "1666666666666666666666");
-            }
-          }
-        else if(step < 0.095 && step > 0.0095)
-          {
-          if(i >= 5)
-            {
-            displayValueString.replace(found, found+1, "8333333333333333333333");
-            }
-          else if(i >= 2)
-            {
-            displayValueString.replace(found, found+1, "3333333333333333333333");
-            }
-          else
-            {
-            displayValueString.replace(found, found+1, "1666666666666666666666");
-            }
-          }
-        else if(step < 0.0095 && step > 0.00095)
-          {
-          if(i >= 5)
-            {
-            displayValueString.replace(found, found+1, "8333333333333333333333");
-            }
-          else if(i >= 3)
-            {
-            displayValueString.replace(found, found+1, "4166666666666666666666");
-            }
-          else if(i >= 2)
-            {
-            displayValueString.replace(found, found+1, "2083333333333333333333");
-            }
-          else
-            {
-            displayValueString.replace(found, found+1, "1388888888888888888888");
-            }
-          }
-        else if(step < 0.00095)
-          {
-          if(i > 6)
-            {
-            displayValueString.replace(found, found+1, "8333333333333334");
-            }
-          else if(i > 3)
-            {
-            displayValueString.replace(found, found+1, "5555555555555556");
-            }
-          else
-            {
-            displayValueString.replace(found, found+1, "2777777777777778");
-            }
-          }
-        }
-      else
-        {
-        if(i > 6)
-          {
-          displayValueString.replace(found, found+1, "10");
-          }
-        else if(i >= 3)
-          {
-          displayValueString.replace(found, found+1, "5");
-          }
-        else
-          {
-          displayValueString.replace(found, found+1, "2");
-          }
-        }
-      break;
-      }
+    return SexagesimalTickStep(length, false);
     }
-  step = StringToDouble(displayValueString.c_str());
-  if (!strcmp(node->GetAttribute("DisplayHint"), "hoursAsMinutesSeconds"))
-    {
-    step /= 0.066666666666667;
-    }
-
-  *numberOfPoints = nPoint + 3;
-  return step;
+  return RoundTickStep(length);
 }
 
 //----------------------------------------------------------------------------
@@ -2010,140 +2112,71 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValue(const doubl
                                                                      double outputValues[3],
                                                                      bool additionalSpace /* = false */)
 {
- std::string value = "";
- if(!node)
-   {
-   return value.c_str();
-   }
-
- if (!strcmp(node->GetAttribute("DisplayHint"), "DegreeAsArcMinutesArcSeconds") ||
-     !strcmp(node->GetAttribute("DisplayHint"), "hoursAsMinutesSeconds"))
-   {
-   std::string firstPrefix;
-   std::string secondPrefix;
-   std::string thirdPrefix;
-
-   double firstFractpart, firstIntpart, secondFractpart, secondIntpart, displayValue;
-   std::string displayValueString;
-   std::stringstream strstream;
-   strstream.setf(ios::fixed,ios::floatfield);
-
-   float sign = 1.;
-   if (world < 0.)
-     {
-     sign = -1.;
-     }
-
-   displayValue = fabs(world);
-
-   if (!strcmp(node->GetAttribute("DisplayHint"), "DegreeAsArcMinutesArcSeconds"))
-     {
-     firstPrefix = "\u00B0 ";
-     secondPrefix = "\x27 ";
-     thirdPrefix = "\x22";
-     }
-   if (!strcmp(node->GetAttribute("DisplayHint"), "hoursAsMinutesSeconds"))
-     {
-     firstPrefix = "h ";
-     secondPrefix = "m ";
-     thirdPrefix = "s";
-     displayValue /= 15.;
-     }
-
-   firstFractpart = modf(displayValue, &firstIntpart);
-   if(firstFractpart * 60. > 59.99999)
-     {
-     firstFractpart = 0.;
-     firstIntpart += 1.;
-     }
-
-   // First
-   outputValues[0] = firstIntpart;
-   if (firstIntpart > 0.00001 &&
-       fabs(outputValues[0] - oldOutputValues[0]) > 1.E-6)
-     {
-     if (sign < 0.)
-       {
-       value = "-";
-       }
-     value = value + DoubleToString(firstIntpart) + firstPrefix;
-     }
-   else if (additionalSpace)
-     {
-     value = "   ";
-     if (sign < 0.)
-       {
-       value = value + "-";
-       }
-     }
-   else
-     {
-     value = "";
-     if (sign < 0.)
-       {
-       value = value + "-";
-       }
-     }
-
-   // Second
-   secondFractpart = (modf(firstFractpart * 60., &secondIntpart)) * 60.;
-   if(secondFractpart > 59.99999)
-     {
-     secondFractpart = 0.;
-     secondIntpart += 1.;
-     }
-
-   outputValues[1] = secondIntpart;
-   if ((secondIntpart > 0.00001 || firstIntpart > 0.00001) &&
-       fabs(outputValues[1] - oldOutputValues[1]) > 1.E-6)
-     {
-     displayValueString = DoubleToString(fabs(secondIntpart));
-     }
-   else if (additionalSpace)
-     {
-     displayValueString = "   ";
-     }
-   else
-     {
-     displayValueString = "";
-     }
-
-   if(secondIntpart < 10.)
-     {
-     displayValueString = " " + displayValueString;
-     }
-   if ((secondIntpart > 0.00001 || firstIntpart > 0.00001) &&
-       fabs(outputValues[1] - oldOutputValues[1]) > 1.E-6)
-     {
-     displayValueString += secondPrefix;
-     }
-   value = value + displayValueString;
-
-   // Third
-   displayValueString = "";
-   strstream.precision(precision);
-   strstream << fabs(secondFractpart);
-   strstream >> displayValueString;
-
-   outputValues[2] = StringToDouble(displayValueString.c_str());
-   if(secondFractpart < 10.)
-     {
-     displayValueString = " " + displayValueString;
-     }
-
-   if (fabs(outputValues[2] - oldOutputValues[2]) > 1.E-6)
-     {
-     value = value + displayValueString + thirdPrefix;
-     }
-   else
-     {
-     value = "  " + value;
-     }
-
-   return value.c_str();
-   }
-
+  if (!node)
+    {
+    return std::string();
+    }
+  const bool hours = HasDisplayHint(node, "hoursAsMinutesSeconds");
+  if (hours || HasDisplayHint(node, "DegreeAsArcMinutesArcSeconds"))
+    {
+    return SexagesimalString(world, hours, precision, 3, oldOutputValues, outputValues, additionalSpace);
+    }
   return node->GetDisplayStringFromValue(world);
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeDisplayNode::GetTickLabel(int axis, double value, double step, double fields[3],
+                                                        bool additionalSpace /* = false */)
+{
+  if (axis == 0 || axis == 1)
+    {
+    if (axis == 0)
+      {
+      // longitude in [0, 360)
+      value -= 360. * floor(value / 360. + 1.E-12);
+      value = std::max(value, 0.);
+      }
+    if (!this->DisplaySexagesimal)
+      {
+      // (sums of steps: 0 may be e.g. 1e-17)
+      return DecimalDegreesString(fabs(value) < 1.E-6 * step ? 0. : value, 0, DecimalsOfStep(step));
+      }
+    const bool hours = axis == 0 && this->IsLongitudeRightAscension();
+    // the fields and the decimals the step needs
+    const double seconds = step * 3600. / (hours ? 15. : 1.);
+    const int numberOfFields = seconds > 3599.99 ? 1 : (seconds > 59.99 ? 2 : 3);
+    const double previous[3] = {fields[0], fields[1], fields[2]};
+    return SexagesimalString(value, hours, DecimalsOfStep(seconds), numberOfFields, previous, fields,
+                             additionalSpace);
+    }
+
+  std::string unit;
+  double factor = 1.;
+  const std::string quantity = this->GetDisplaySpectralQuantity();
+  if (quantity == "wavelength")
+    {
+    unit = "\u00C5";
+    factor = 1.E10;
+    }
+  else
+    {
+    vtkMRMLSelectionNode* selectionNode = this->GetScene() ? vtkMRMLSelectionNode::SafeDownCast(
+      this->GetScene()->GetNodeByID("vtkMRMLSelectionNodeSingleton")) : nullptr;
+    vtkMRMLUnitNode* unitNode = selectionNode ? selectionNode->GetUnitNode(quantity.c_str()) : nullptr;
+    if (!unitNode)
+      {
+      return std::string();
+      }
+    factor = unitNode->GetDisplayCoefficient();
+    unit = unitNode->GetSuffix() ? unitNode->GetSuffix() : "";
+    }
+  const double shown = value * factor;
+  const double shownStep = step * fabs(factor);
+  std::ostringstream text;
+  text.setf(std::ios::fixed, std::ios::floatfield);
+  text.precision(DecimalsOfStep(shownStep));
+  text << (fabs(shown) < 1.E-6 * shownStep ? 0. : shown) << " " << unit;
+  return text.str();
 }
 
 //----------------------------------------------------------------------------
@@ -2178,7 +2211,8 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetDisplayStringFromValueX(const doub
     }
   // sexagesimal right ascension in h m s, the other longitudes in d m s
   vtkMRMLUnitNode* unitNode = selectionNode->GetUnitNode(this->IsLongitudeRightAscension() ? "time" : "length");
-  return this->GetDisplayStringFromValue(world, unitNode, precision, oldOutputValues, outputValues, additionalSpace);
+  return this->GetDisplayStringFromValue(RightAscensionDegree, unitNode, precision, oldOutputValues, outputValues,
+                                         additionalSpace);
 }
 
 //----------------------------------------------------------------------------

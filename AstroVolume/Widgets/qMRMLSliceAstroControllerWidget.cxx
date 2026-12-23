@@ -357,7 +357,7 @@ void qMRMLSliceAstroControllerWidget::setWCSDisplay()
 
     vtkMRMLAstroVolumeDisplayNode* displayNode =
       vtkMRMLAstroVolumeDisplayNode::SafeDownCast
-        (sliceLayerLogic->GetVolumeDisplayNode());
+        (astroVolume ? astroVolume->GetDisplayNode() : nullptr);
 
     if (astroVolume && displayNode)
       {

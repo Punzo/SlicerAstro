@@ -49,6 +49,10 @@
 #include <vtkMRMLVolumeNode.h>
 #include <vtkMRMLTransformNode.h>
 #include <vtkMRMLAbstractViewNode.h>
+#include <vtkMRMLSegmentationDisplayNode.h>
+#include <vtkMRMLSegmentationNode.h>
+#include <vtkMRMLSelectionNode.h>
+#include <vtkSegmentation.h>
 #include <vtkMRMLI18N.h>
 #include <vtkMRMLSliceCompositeNode.h>
 #include <vtkMRMLSliceNode.h>
@@ -838,4 +842,100 @@ std::string vtkMRMLAstroVolumeNode::GetBeam3DUnavailableReason(vtkMRMLAbstractVi
     }
   return vtkMRMLTr("vtkMRMLAstroVolumeNode",
                    "No cube with a beam (BMAJ, BMIN and BPA keywords) is rendered in this view.");
+}
+
+//----------------------------------------------------------------------------
+vtkMRMLAstroVolumeNode* vtkMRMLAstroVolumeNode::GetAxes3DVolume(vtkMRMLAbstractViewNode* viewNode)
+{
+  vtkMRMLScene* scene = viewNode ? viewNode->GetScene() : nullptr;
+  if (!scene || !viewNode->GetID())
+    {
+    return nullptr;
+    }
+  const auto withAxes = [](vtkMRMLNode* node) -> vtkMRMLAstroVolumeNode*
+    {
+    vtkMRMLAstroVolumeNode* volume = vtkMRMLAstroVolumeNode::SafeDownCast(node);
+    vtkImageData* imageData = volume ? volume->GetImageData() : nullptr;
+    vtkMRMLAstroVolumeDisplayNode* displayNode = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+    vtkMRMLTransformNode* transformNode = volume ? volume->GetParentTransformNode() : nullptr;
+    if (transformNode && !transformNode->IsTransformToWorldLinear())
+      {
+      return nullptr;
+      }
+    return imageData && imageData->GetDimensions()[2] > 1 && displayNode && displayNode->GetSpace() &&
+      !strcmp(displayNode->GetSpace(), "WCS") && displayNode->GetDisplayWCSStruct() ? volume : nullptr;
+    };
+  // several cubes in the view: the active one
+  vtkMRMLSelectionNode* selectionNode = vtkMRMLSelectionNode::SafeDownCast(
+    scene->GetNodeByID("vtkMRMLSelectionNodeSingleton"));
+  const char* activeID = selectionNode ? selectionNode->GetActiveVolumeID() : nullptr;
+  vtkMRMLAstroVolumeNode* rendered = nullptr;
+  std::vector<vtkMRMLNode*> nodes;
+  scene->GetNodesByClass("vtkMRMLAstroVolumeNode", nodes);
+  for (vtkMRMLNode* node : nodes)
+    {
+    vtkMRMLAstroVolumeNode* volume = vtkMRMLAstroVolumeNode::SafeDownCast(node);
+    const bool active = activeID && volume && volume->GetID() && !strcmp(activeID, volume->GetID());
+    for (int index = 0; volume && (active || !rendered) && index < volume->GetNumberOfDisplayNodes(); index++)
+      {
+      vtkMRMLDisplayNode* displayNode = volume->GetNthDisplayNode(index);
+      if (displayNode && displayNode->IsA("vtkMRMLVolumeRenderingDisplayNode") && displayNode->GetVisibility() &&
+          displayNode->IsDisplayableInView(viewNode->GetID()) && withAxes(volume))
+        {
+        rendered = volume;
+        break;
+        }
+      }
+    if (active && rendered == volume)
+      {
+      break;
+      }
+    }
+  if (rendered)
+    {
+    return rendered;
+    }
+  // the rendering hidden, a mask of the cube shown (each cube has a mask from
+  // the start, without segments)
+  const auto hasSegmentShown = [](vtkMRMLSegmentationNode* segmentation, vtkMRMLSegmentationDisplayNode* displayNode)
+    {
+    vtkSegmentation* segments = segmentation->GetSegmentation();
+    for (int index = 0; segments && index < segments->GetNumberOfSegments(); index++)
+      {
+      const std::string id = segments->GetNthSegmentID(index);
+      if (displayNode->GetSegmentVisibility(id) && displayNode->GetSegmentVisibility3D(id))
+        {
+        return true;
+        }
+      }
+    return false;
+    };
+  scene->GetNodesByClass("vtkMRMLSegmentationNode", nodes);
+  for (vtkMRMLNode* node : nodes)
+    {
+    vtkMRMLSegmentationNode* segmentation = vtkMRMLSegmentationNode::SafeDownCast(node);
+    vtkMRMLSegmentationDisplayNode* displayNode =
+      segmentation ? vtkMRMLSegmentationDisplayNode::SafeDownCast(segmentation->GetDisplayNode()) : nullptr;
+    if (displayNode && displayNode->GetVisibility() && displayNode->GetVisibility3D() &&
+        displayNode->IsDisplayableInView(viewNode->GetID()) && hasSegmentShown(segmentation, displayNode))
+      {
+      vtkMRMLAstroVolumeNode* volume = withAxes(segmentation->GetNodeReference("referenceImageGeometryRef"));
+      if (volume)
+        {
+        return volume;
+        }
+      }
+    }
+  return nullptr;
+}
+
+//----------------------------------------------------------------------------
+std::string vtkMRMLAstroVolumeNode::GetAxes3DUnavailableReason(vtkMRMLAbstractViewNode* viewNode)
+{
+  if (vtkMRMLAstroVolumeNode::GetAxes3DVolume(viewNode))
+    {
+    return std::string();
+    }
+  return vtkMRMLTr("vtkMRMLAstroVolumeNode",
+                   "No cube with sky coordinates (WCS) is rendered in this view.");
 }

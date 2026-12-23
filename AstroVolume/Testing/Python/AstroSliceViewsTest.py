@@ -1,5 +1,6 @@
 import math
 import os
+import re
 import time
 
 import numpy as np
@@ -52,6 +53,12 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         self.test_LineMeasurements()
         self.setUp()
         self.test_Beam3D()
+        self.setUp()
+        self.test_SkyAxes()
+        self.setUp()
+        self.test_Axes3DButton()
+        self.setUp()
+        self.test_RotatedSkyAxes()
 
     def sliceWidgets(self):
         layoutManager = slicer.app.layoutManager()
@@ -707,6 +714,476 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         slicer.mrmlScene.RemoveNode(volumeNode)
         slicer.app.processEvents()
         self.assertFalse(button.enabled)
+        self.delayDisplay("Test passed")
+
+    #
+    # WCS axes of the slice views and of the 3D views
+    #
+
+    def loadSkyCube(self, name, crval, cdeltSigns, rotation=0.):
+        """Synthetic cube of 100 x 80 pixels of 6 arcsec and 40 channels of
+        4 km/s around a position of the sky, rotated on it (degrees)."""
+        from AstroFITSIOTest import beamCards, celestialWCS, radioVelocityWCS, writeFITS
+
+        data = np.random.default_rng(1).normal(0., 0.001, (40, 80, 100)).astype(np.float32)
+        data[15:25, 30:50, 35:65] += 0.05
+        scale = 6. / 3600.
+        wcs = celestialWCS(projection="SIN", crval=crval, crpix=(50.5, 40.5),
+                           cdelt=(cdeltSigns[0] * scale, cdeltSigns[1] * scale))
+        if rotation:
+            wcs += [("CROTA2", rotation)]
+        wcs += radioVelocityWCS(crval=1.1e6, cdelt=4000.) + beamCards() + [("OBJECT", name)]
+        path = os.path.join(slicer.app.temporaryPath, f"AstroSliceViewsTest{name}.fits")
+        writeFITS(path, data, -32, wcs)
+        volumeNode = slicer.util.loadVolume(path)
+        self.assertTrue(volumeNode.IsA("vtkMRMLAstroVolumeNode"))
+        # the coordinates of the reference pixel, as written
+        world = [0., 0., 0.]
+        self.assertTrue(volumeNode.GetAstroVolumeDisplayNode().GetReferenceSpace([49.5, 39.5, 0.], world))
+        np.testing.assert_allclose(world[:2], crval, atol=1e-6)
+        return volumeNode
+
+    def labelValues(self, axis, labels):
+        """Values (degrees) of the labels of a right ascension (axis 0) or
+        declination (axis 1) axis in their order, e.g. 23h 59m 45s, 0h 0m 0s,
+        15s: the leading fields left out are the ones of the label before."""
+        units = "hms" if axis == 0 else "\u00b0'\""
+        values, fields, negative = [], [None, 0., 0.], False
+        for label in labels:
+            found = re.findall(r"(-?)\s*(\d+(?:\.\d+)?)\s*([" + units + "])", label)
+            self.assertTrue(found, label)
+            for sign, number, unit in found:
+                index = units.index(unit)
+                if index == 0:
+                    negative = sign == "-"
+                fields[index] = float(number)
+                fields[index + 1:] = [0.] * (2 - index)
+            self.assertIsNotNone(fields[0], f"the first label {label} has no {units[0]}")
+            for index in (1, 2):
+                self.assertLess(fields[index], 60., label)
+            value = fields[0] + fields[1] / 60. + fields[2] / 3600.
+            values.append(value * 15. if axis == 0 else (-value if negative else value))
+        return np.array(values)
+
+    def spectralValue(self, velocity, unit):
+        """The radio velocity (m/s) of the synthetic cubes in the unit shown."""
+        from AstroFITSIOTest import HI_REST_FREQUENCY
+
+        return velocity * 1e-3 if unit == "km/s" else HI_REST_FREQUENCY * (1. - velocity / 299792458.) * 1e-6
+
+    def assertLabelsMatchTicks(self, view, volumeNode, axes, message):
+        """The number written at each tick of the horizontal and the vertical
+        axis is the coordinate there, and the labels do not touch."""
+        sliceNode = view.mrmlSliceNode()
+        renderer = view.displayableManagerByClassName("vtkMRMLAstroTwoDAxesDisplayableManager").vtkMarkerRenderer()
+        sides = ([], [])
+        actors = renderer.GetActors2D()
+        actors.InitTraversal()
+        for _ in range(actors.GetNumberOfItems()):
+            actor = actors.GetNextActor2D()
+            if actor.IsA("vtkTextActor") and actor.GetVisibility() and actor.GetInput():
+                box = [0., 0., 0., 0.]
+                actor.GetBoundingBox(renderer, box)
+                x, y = actor.GetPosition()
+                side = 0 if y <= 20. else 1
+                sides[side].append((x + box[0], x + box[1], y + box[2], y + box[3], actor.GetInput()))
+        for side, axis in enumerate(axes):
+            # (in the order of the coordinates: right ascension grows to the left)
+            labels = sides[side]
+            self.assertTrue(labels, f"{message}: axis {axis} has no labels")
+            placed = sorted(labels, key=lambda label: label[2 * side])
+            for first, second in zip(placed[:-1], placed[1:]):
+                self.assertLess(first[2 * side + 1], second[2 * side],
+                                f"{message}: {first[4]} and {second[4]} overlap")
+            centres = [0.5 * (label[2 * side] + label[2 * side + 1]) for label in labels]
+            texts = [label[4] for label in labels]
+            world = [self.worldAt(sliceNode, volumeNode, *((centre, 0.) if side == 0 else (0., centre)))[axis]
+                     for centre in centres]
+            pixel = abs(self.worldAt(sliceNode, volumeNode, *((centres[0] + 1., 0.) if side == 0 else
+                                                              (0., centres[0] + 1.)))[axis] - world[0])
+            if axis == 2:
+                values = [float(re.match(r"-?[\d.]+", text).group()) for text in texts]
+                unit = "km/s" if "km/s" in texts[0] else "MHz"
+                self.assertIn(unit, message)
+                differences = np.array([self.spectralValue(velocity, unit) for velocity in world]) - values
+                pixel = self.spectralValue(pixel, unit) - self.spectralValue(0., unit)
+            else:
+                differences = np.array(world) - self.labelValues(axis, texts)
+                if axis == 0:
+                    differences = (differences + 180.) % 360. - 180.
+                    pixel = (pixel + 180.) % 360. - 180.
+            self.assertLess(np.abs(differences).max(), 3. * abs(pixel), f"{message}: {texts} at {world}")
+
+    def showIn3D(self, volumeNode):
+        """The cube rendered in the 3D view of the layout; its widget."""
+        layoutManager = slicer.app.layoutManager()
+        widget = next(layoutManager.threeDWidget(index) for index in range(layoutManager.threeDViewCount)
+                      if layoutManager.threeDWidget(index).isVisible())
+        self.waitForView(widget.threeDView())
+        logic = slicer.modules.volumerendering.logic()
+        displayNode = logic.GetFirstVolumeRenderingDisplayNode(volumeNode) or \
+            logic.CreateDefaultVolumeRenderingNodes(volumeNode)
+        displayNode.SetVisibility(True)
+        slicer.app.processEvents()
+        return widget
+
+    def axes3DManager(self, view):
+        return view.displayableManagerByClassName("vtkMRMLAstroThreeDAxesDisplayableManager")
+
+    def renderAxes3D(self, view, shown=True):
+        """Rendered (the axes are updated before a render) until they are as
+        expected: the first renders of a new layout can be skipped."""
+        manager = self.axes3DManager(view)
+        end = time.time() + 5.
+        while True:
+            view.forceRender()
+            slicer.app.processEvents()
+            if (manager.GetNumberOfVisibleFaces() > 0) == shown or time.time() > end:
+                break
+            time.sleep(0.05)
+        self.assertEqual(manager.GetNumberOfVisibleFaces() > 0, shown)
+        return manager
+
+    def assertSkyLetters(self, viewNode, volumeNode, thirdAxis, message):
+        """The letters at the ends of the axes of the 3D view are the
+        directions in which the coordinates of the cube grow."""
+        letters = [viewNode.GetAxisLabel(index) for index in range(6)]
+        rasToIJK = vtk.vtkMatrix4x4()
+        volumeNode.GetRASToIJKMatrix(rasToIJK)
+        bounds = np.zeros(6)
+        volumeNode.GetRASBounds(bounds)
+        center = 0.5 * (bounds[0::2] + bounds[1::2])
+
+        def world(ras):
+            coordinates = [0., 0., 0.]
+            ijk = rasToIJK.MultiplyPoint(list(ras) + [1.])[:3]
+            self.assertTrue(volumeNode.GetAstroVolumeDisplayNode().GetReferenceSpace(ijk, coordinates))
+            return np.array(coordinates)
+
+        for direction in range(3):
+            step = np.zeros(3)
+            step[direction] = 5.
+            change = world(center + step) - world(center - step)
+            change[0] = ((change[0] + 180.) % 360. - 180.) * np.cos(np.radians(world(center)[1]))
+            change[2] *= 1e-9  # (m/s or Hz: only when nothing changes on the sky)
+            axis = int(np.argmax(np.abs(change)))
+            negative, positive = (("W", "E"), ("S", "N"), ("-" + thirdAxis, "+" + thirdAxis))[axis]
+            # (the velocity of the file: the frequency grows the other way)
+            if (change[axis] < 0) != (axis == 2 and thirdAxis == "f"):
+                negative, positive = positive, negative
+            self.assertEqual(letters[2 * direction:2 * direction + 2], [negative, positive], message)
+
+    def test_SkyAxes(self):
+        """The axes of the slice views and of the 3D view have the coordinates
+        of the cube, in both hemispheres, across 0h and the equator, and with
+        flipped axes; the third axis is the one of the display options."""
+        layoutManager = slicer.app.layoutManager()
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        slicer.app.processEvents()
+        widget = layoutManager.sliceWidget("Red")
+        view = widget.sliceView()
+        sliceNode = widget.mrmlSliceNode()
+        DisplayNode = slicer.vtkMRMLAstroVolumeDisplayNode
+        for name, crval, cdeltSigns in (("North", (50., 41.5), (-1, 1)),
+                                        ("South", (50., -41.5), (-1, 1)),
+                                        ("Zero", (0.02, -0.02), (-1, 1)),
+                                        ("Equator", (50., 0.), (-1, 1)),
+                                        ("SouthFlipped", (201.36, -43.02), (1, -1)),
+                                        ("SouthWestUp", (83.8, -69.), (1, 1))):
+            volumeNode = self.loadSkyCube(name, crval, cdeltSigns)
+            widget.sliceLogic().GetSliceCompositeNode().SetBackgroundVolumeID(volumeNode.GetID())
+            sliceNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+            options = ((DisplayNode.SpectralAxisRadioVelocity, "v", "km/s"),
+                       (DisplayNode.SpectralAxisFrequency, "f", "MHz"))
+            for option, letter, title in options:
+                slicer.modules.astrovolume.logic().SetDisplaySpectralAxis(volumeNode, option)
+                for orientation, axes in (("XY", (0, 1)), ("XZ", (0, 2)), ("ZY", (2, 1))):
+                    sliceNode.SetOrientation(orientation)
+                    widget.sliceLogic().FitSliceToAll()
+                    self.waitForRenders(view, 0.2)
+                    self.assertLabelsMatchTicks(view, volumeNode, axes, f"{name} {orientation} {title}")
+
+            # the 3D view alone: with room for the labels in any window
+            layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+            slicer.app.processEvents()
+            view3D = self.showIn3D(volumeNode).threeDView()
+            viewNode = view3D.mrmlViewNode()
+            viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+            # from the side: an axis seen along its direction has no labels
+            view3D.resetFocalPoint()
+            camera = view3D.cameraNode().GetCamera()
+            camera.SetPosition(*(np.array(camera.GetFocalPoint()) + 400. * np.array([-0.55, 0.75, 0.35])))
+            camera.SetViewUp(0., 0., 1.)
+            camera.OrthogonalizeViewUp()
+            view3D.renderWindow().GetRenderers().GetFirstRenderer().ResetCamera()
+            for option, letter, title in options:
+                slicer.modules.astrovolume.logic().SetDisplaySpectralAxis(volumeNode, option)
+                manager = self.renderAxes3D(view3D)
+                self.assertSkyLetters(viewNode, volumeNode, letter, f"{name} {title}")
+                self.assertIn(title, manager.GetTitle(2))
+                spectral = manager.GetTickLabels(2).split("|")
+                values = [float(text) for text in spectral]
+                ends = [[0., 0., 0.], [0., 0., 0.]]
+                for end, channel in zip(ends, (-0.5, 39.5)):
+                    volumeNode.GetAstroVolumeDisplayNode().GetReferenceSpace([49.5, 39.5, channel], end)
+                low, high = sorted(self.spectralValue(end[2], title) for end in ends)
+                self.assertGreaterEqual(len(values), 1)
+                self.assertTrue(all(low <= value <= high for value in values), f"{name}: {spectral} {low} {high}")
+                for axis, size in ((0, 100 * 6. / 3600. / np.cos(np.radians(crval[1]))), (1, 80 * 6. / 3600.)):
+                    texts = manager.GetTickLabels(axis).split("|")
+                    values = (self.labelValues(axis, texts) - crval[axis] + 180.) % 360. - 180.
+                    # in the cube (with the curvature of the sky near the
+                    # pole), at regular distances; one label where a second
+                    # one has no room
+                    self.assertGreaterEqual(len(values), 1 if name == "SouthWestUp" else 2, f"{name}: {texts}")
+                    self.assertLess(np.abs(values).max(), 0.53 * size, f"{name}: {texts}")
+                    if len(values) > 1:
+                        np.testing.assert_allclose(np.diff(values), np.diff(values)[0], atol=1e-6, err_msg=str(texts))
+                        self.assertNotAlmostEqual(values[1], values[0], msg=str(texts))
+            slicer.mrmlScene.RemoveNode(volumeNode)
+            layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+            slicer.app.processEvents()
+        self.delayDisplay("Test passed")
+
+    def test_Axes3DButton(self):
+        """The button of the 3D view controller shows and hides the axes of
+        the cube; turning the camera computes nothing again."""
+        layoutManager = slicer.app.layoutManager()
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+        slicer.app.processEvents()
+        volumeNode = self.loadSkyCube("South", (50., -41.5), (-1, 1))
+        widget = self.showIn3D(volumeNode)
+        view = widget.threeDView()
+        viewNode = view.mrmlViewNode()
+        none, thin = (slicer.vtkMRMLAbstractViewNode.RulerTypeNone, slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+        viewNode.SetRulerType(none)
+        slicer.app.processEvents()
+        button = slicer.util.findChild(widget.threeDController(), "Axes3DButton")
+        self.assertTrue(button.enabled)
+        self.assertFalse(button.checked)
+        self.assertEqual(slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode), "")
+        self.renderAxes3D(view, shown=False)
+        button.click()
+        self.assertEqual(viewNode.GetRulerType(), thin)
+        manager = self.renderAxes3D(view)
+        # the faces behind the data (all but the front one, seen from the front)
+        self.assertIn(manager.GetNumberOfVisibleFaces(), (3, 4, 5))
+        builds = manager.GetNumberOfBuilds()
+        camera = view.cameraNode().GetCamera()
+        for _ in range(12):
+            camera.Azimuth(30.)
+            camera.Elevation(3.)
+            camera.OrthogonalizeViewUp()
+            view.forceRender()
+            self.assertIn(manager.GetNumberOfVisibleFaces(), (3, 4, 5))
+            # a name always with its values
+            for axis in range(3):
+                self.assertEqual(bool(manager.GetTitle(axis)), bool(manager.GetTickLabels(axis)))
+        self.assertEqual(manager.GetNumberOfBuilds(), builds)
+        # a small view: fewer numbers, and the ones of the third axis always
+        # with their unit (beside a number if there is no other room)
+        size = view.size
+        minimum = view.minimumSize
+        shown = 0
+        try:
+            for width, height in ((420, 340), (330, 250), (240, 170)):
+                view.setFixedSize(width, height)
+                slicer.app.processEvents()
+                for _ in range(4):
+                    camera.Azimuth(25.)
+                    camera.OrthogonalizeViewUp()
+                    self.renderAxes3D(view)
+                    self.assertEqual(bool(manager.GetTitle(2)), bool(manager.GetTickLabels(2)), str((width, height)))
+                    shown += bool(manager.GetTitle(2))
+        finally:
+            view.setMinimumSize(minimum)
+            view.setMaximumSize(16777215, 16777215)
+            view.resize(size)
+        self.assertGreater(shown, 0)
+        # the time of a render is for the cube, not for the walls behind it (the
+        # box of 3D Slicer, shown by default there, has a share like the cube)
+        viewNode.SetBoxVisible(False)
+        self.renderAxes3D(view)
+        renderer = view.renderWindow().GetRenderers().GetFirstRenderer()
+        props = renderer.GetViewProps()
+        shares = [prop.GetRenderTimeMultiplier() for prop in
+                  (props.GetItemAsObject(index) for index in range(props.GetNumberOfItems())) if prop.GetVisibility()]
+        volume = renderer.GetVolumes().GetItemAsObject(0)
+        self.assertGreater(volume.GetRenderTimeMultiplier(), 0.9 * sum(shares))
+        # nor does the contrast of the slice views, that does not even render
+        # the 3D view
+        self.waitForRenders(view)
+        astroDisplayNode = volumeNode.GetAstroVolumeDisplayNode()
+        astroDisplayNode.SetAutoWindowLevel(False)
+        self.waitForRenders(view)
+        renders = [0]
+        tag = view.renderWindow().AddObserver(vtk.vtkCommand.EndEvent,
+                                              lambda caller, event: renders.__setitem__(0, renders[0] + 1))
+        for window in (0.01, 0.02, 0.03):
+            astroDisplayNode.SetWindowLevel(window, 0.)
+            slicer.app.processEvents()
+        view.renderWindow().RemoveObserver(tag)
+        self.assertEqual(renders[0], 0)
+        view.forceRender()
+        self.assertEqual(manager.GetNumberOfBuilds(), builds)
+        # a zoom on the data: the grid stays when the axes are out of the view
+        self.assertGreater(manager.GetNumberOfGridLines(), 0)
+        lines = manager.GetNumberOfGridLines()
+        camera.Zoom(6.)
+        view.forceRender()
+        self.assertGreaterEqual(manager.GetNumberOfGridLines(), lines)
+        camera.Zoom(1. / 6.)
+        # the letters follow a cube turned by half a turn around its third axis
+        letters = [viewNode.GetAxisLabel(index) for index in range(6)]
+        rotation = vtk.vtkTransform()
+        rotation.RotateY(180.)
+        transformNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode")
+        transformNode.SetMatrixTransformToParent(rotation.GetMatrix())
+        volumeNode.SetAndObserveTransformNodeID(transformNode.GetID())
+        self.renderAxes3D(view)
+        self.assertEqual([viewNode.GetAxisLabel(index) for index in range(6)],
+                         [letters[1], letters[0], letters[2], letters[3], letters[5], letters[4]])
+        volumeNode.SetAndObserveTransformNodeID(None)
+        self.renderAxes3D(view)
+        self.assertEqual([viewNode.GetAxisLabel(index) for index in range(6)], letters)
+        # by code: the button follows
+        viewNode.SetRulerType(none)
+        slicer.app.processEvents()
+        self.assertFalse(button.checked)
+        self.renderAxes3D(view, shown=False)
+        button.click()
+        self.renderAxes3D(view)
+        # the cube is not rendered: no axes, and why
+        displayNode = slicer.modules.volumerendering.logic().GetFirstVolumeRenderingDisplayNode(volumeNode)
+        displayNode.SetVisibility(False)
+        slicer.app.processEvents()
+        self.renderAxes3D(view, shown=False)
+        self.assertFalse(button.enabled)
+        self.assertTrue(button.checked)  # the choice kept for when a cube is rendered again
+        reason = slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode)
+        self.assertIn("WCS", reason)
+        self.assertIn(reason, button.toolTip)
+        displayNode.SetVisibility(True)
+        slicer.app.processEvents()
+        self.assertTrue(button.enabled)
+        self.renderAxes3D(view)
+        # a cube removed from the scene
+        slicer.mrmlScene.RemoveNode(volumeNode)
+        slicer.app.processEvents()
+        self.assertFalse(button.enabled)
+        self.renderAxes3D(view, shown=False)
+        viewNode.SetRulerType(none)
+        self.delayDisplay("Test passed")
+
+    def test_RotatedSkyAxes(self):
+        """A cube rotated by 90 degrees on the sky: the declination along the
+        first axis of the data, the right ascension along the second one, in
+        all the views; the axes follow the units, and the letters the user."""
+        layoutManager = slicer.app.layoutManager()
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        slicer.app.processEvents()
+        volumeNode = self.loadSkyCube("Rotated90", (50., -41.5), (-1, 1), rotation=90.)
+        displayNode = volumeNode.GetAstroVolumeDisplayNode()
+        self.assertTrue(displayNode.AreSkyAxesSwapped([49.5, 39.5, 20.]))
+        widget = layoutManager.sliceWidget("Red")
+        view = widget.sliceView()
+        sliceNode = widget.mrmlSliceNode()
+        widget.sliceLogic().GetSliceCompositeNode().SetBackgroundVolumeID(volumeNode.GetID())
+        sliceNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+        for orientation, axes in (("XY", (1, 0)), ("XZ", (1, 2)), ("ZY", (2, 0))):
+            sliceNode.SetOrientation(orientation)
+            widget.sliceLogic().FitSliceToAll()
+            self.waitForRenders(view, 0.2)
+            self.assertLabelsMatchTicks(view, volumeNode, axes, f"rotated {orientation} km/s")
+
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+        slicer.app.processEvents()
+        view3D = self.showIn3D(volumeNode).threeDView()
+        viewNode = view3D.mrmlViewNode()
+        viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeNone)
+        viewNode.SetAxisLabelsVisible(True)
+        viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+        view3D.resetFocalPoint()
+        camera = view3D.cameraNode().GetCamera()
+        camera.SetPosition(*(np.array(camera.GetFocalPoint()) + 400. * np.array([-0.55, 0.75, 0.35])))
+        camera.SetViewUp(0., 0., 1.)
+        camera.OrthogonalizeViewUp()
+        renderer = view3D.renderWindow().GetRenderers().GetFirstRenderer()
+        renderer.ResetCamera()
+        manager = self.renderAxes3D(view3D)
+        self.assertEqual([manager.GetTitle(0), manager.GetTitle(1)], ["Dec", "RA"])
+        self.assertSkyLetters(viewNode, volumeNode, "v", "rotated")
+        for dataAxis, coordinate, center in ((0, 1, -41.5), (1, 0, 50.)):
+            values = self.labelValues(coordinate, manager.GetTickLabels(dataAxis).split("|"))
+            self.assertGreaterEqual(len(values), 2)
+            self.assertLess(np.abs(values - center).max(), 0.15)
+
+        # the unit of the settings of 3D Slicer, changed: at once in the name
+        unitNode = slicer.mrmlScene.GetNodeByID("vtkMRMLSelectionNodeSingleton").GetUnitNode("velocity")
+        suffix, coefficient = unitNode.GetSuffix(), unitNode.GetDisplayCoefficient()
+        self.assertIn(suffix, manager.GetTitle(2))
+        kilometres = [float(text) for text in manager.GetTickLabels(2).split("|")]
+        try:
+            wasModifying = unitNode.StartModify()
+            unitNode.SetSuffix("m/s")
+            unitNode.SetDisplayCoefficient(1.)
+            unitNode.EndModify(wasModifying)
+            self.assertGreater(self.waitForRenders(view3D), 0)
+            self.renderAxes3D(view3D)
+            self.assertIn(manager.GetTitle(2), ("m/s", "Velocity (m/s)"))
+            metres = [float(text) for text in manager.GetTickLabels(2).split("|")]
+            self.assertGreater(min(metres), 100. * max(kilometres))
+        finally:
+            wasModifying = unitNode.StartModify()
+            unitNode.SetSuffix(suffix)
+            unitNode.SetDisplayCoefficient(coefficient)
+            unitNode.EndModify(wasModifying)
+        self.renderAxes3D(view3D)
+        self.assertIn(suffix, manager.GetTitle(2))
+
+        # the letters of the view are at the ends of the axes meanwhile; shown
+        # by the user, they stay
+        self.assertFalse(viewNode.GetAxisLabelsVisible())
+        viewNode.SetAxisLabelsVisible(True)
+        self.renderAxes3D(view3D)
+        self.renderAxes3D(view3D)
+        self.assertTrue(viewNode.GetAxisLabelsVisible())
+        viewNode.SetAxisLabelsVisible(False)
+        self.renderAxes3D(view3D)
+        viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeNone)
+        self.renderAxes3D(view3D, shown=False)
+        self.assertFalse(viewNode.GetAxisLabelsVisible())
+        viewNode.SetAxisLabelsVisible(True)
+        viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+
+        # the camera in the cube: no point of the grid without a position
+        focalPoint = np.array(camera.GetFocalPoint())
+        for direction in ((-0.55, 0.75, 0.35), (0., 1., 0.), (1., 0.2, 0.)):
+            camera.SetPosition(*(focalPoint + 5. * np.array(direction)))
+            camera.OrthogonalizeViewUp()
+            renderer.ResetCameraClippingRange()
+            self.renderAxes3D(view3D)
+            props = renderer.GetViewProps()
+            for prop in (props.GetItemAsObject(index) for index in range(props.GetNumberOfItems())):
+                if prop.IsA("vtkActor") and prop.GetVisibility() and prop.GetMapper().IsA("vtkPolyDataMapper"):
+                    self.assertTrue(np.all(np.isfinite(prop.GetBounds() or [0.])), str(direction))
+
+        # a transform that is not linear: no axes, and the reason
+        transform = vtk.vtkThinPlateSplineTransform()
+        points = vtk.vtkPoints()
+        moved = vtk.vtkPoints()
+        for point in ((0., 0., 0.), (50., 0., 0.), (0., 50., 0.), (0., 0., 50.), (50., 50., 50.)):
+            points.InsertNextPoint(point)
+            moved.InsertNextPoint(point[0] + 0.001 * point[1] ** 2, point[1], point[2])
+        transform.SetSourceLandmarks(points)
+        transform.SetTargetLandmarks(moved)
+        transform.SetBasisToR()
+        transformNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLTransformNode")
+        transformNode.SetAndObserveTransformToParent(transform)
+        volumeNode.SetAndObserveTransformNodeID(transformNode.GetID())
+        self.assertNotEqual(slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode), "")
+        volumeNode.SetAndObserveTransformNodeID(None)
+        self.assertEqual(slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode), "")
         self.delayDisplay("Test passed")
 
     def beamPolyData(self, view):
