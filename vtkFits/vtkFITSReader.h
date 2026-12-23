@@ -213,11 +213,11 @@ public:
   static double ComputeCelestialRotation(double m11, double m12, double m21, double m22);
 
   /// RAS to IJK matrix of SlicerAstro data (orientation from the signs of
-  /// CDELT1-3 and of CRVAL2; origin at the centre of the data if center, at
+  /// CDELT1-3; origin at the centre of the data if center, at
   /// the first voxel otherwise), as for files read by this reader: used also
   /// for data created by SlicerAstro (e.g. reprojections).
   static void ComputeRasToIjkMatrix(int naxes, const int dimensions[3], const double cdelt[3],
-                                    double crval2, bool center, vtkMatrix4x4* rasToIjk);
+                                    bool center, vtkMatrix4x4* rasToIjk);
 
   ///
   /// Values of header keywords as they are in the file (string values

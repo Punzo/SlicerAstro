@@ -703,7 +703,7 @@ bool SetOutputVolume(vtkMRMLAstroVolumeNode* volume, vtkImageData* image, const 
   // geometry (as vtkFITSReader, centred)
   const double cdelt[3] = {displayWCS->cdelt[0], displayWCS->cdelt[1], naxis > 2 ? displayWCS->cdelt[2] : 0.};
   vtkNew<vtkMatrix4x4> rasToIjk;
-  vtkFITSReader::ComputeRasToIjkMatrix(naxis, dims, cdelt, displayWCS->crval[1], true, rasToIjk);
+  vtkFITSReader::ComputeRasToIjkMatrix(naxis, dims, cdelt, true, rasToIjk);
   image->SetSpacing(1., 1., 1.);
   image->SetOrigin(0., 0., 0.);
   volume->SetRASToIJKMatrix(rasToIjk);

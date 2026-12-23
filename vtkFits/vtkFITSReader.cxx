@@ -1442,9 +1442,7 @@ void vtkFITSReader::ExecuteInformation()
     naxes > 2 ? StringToDouble(this->GetHeaderValue("SlicerAstro.CDELT3")) : 0.};
   const int dimensions[3] = {dataExtent[1] - dataExtent[0] + 1, dataExtent[3] - dataExtent[2] + 1,
                              dataExtent[5] - dataExtent[4] + 1};
-  vtkFITSReader::ComputeRasToIjkMatrix(naxes, dimensions, cdelt,
-                                       StringToDouble(this->GetHeaderValue("SlicerAstro.CRVAL2")),
-                                       !this->UseNativeOrigin, this->RasToIjkMatrix);
+  vtkFITSReader::ComputeRasToIjkMatrix(naxes, dimensions, cdelt, !this->UseNativeOrigin, this->RasToIjkMatrix);
 
   this->SetDataExtent(dataExtent);
   this->SetDataSpacing(spacings);
@@ -1981,6 +1979,7 @@ bool vtkFITSReader::AllocateHeader()
    if (this->HeaderKeyValue.find("SlicerAstro.CDELT1") == this->HeaderKeyValue.end())
      {
      this->HeaderKeyValue["SlicerAstro.CDELT1"] = "1.0";
+     this->HeaderKeyValue["FITSDefault.CDELT1"] = "1.0";
      }
 
    if (!strcmp(this->HeaderKeyValue["SlicerAstro.DSS"].c_str(), "1") &&
@@ -1996,6 +1995,7 @@ bool vtkFITSReader::AllocateHeader()
    if (this->HeaderKeyValue.find("SlicerAstro.CDELT2") == this->HeaderKeyValue.end() && n > 1)
      {
      this->HeaderKeyValue["SlicerAstro.CDELT2"] = "1.0";
+     this->HeaderKeyValue["FITSDefault.CDELT2"] = "1.0";
      }
 
    if (this->HeaderKeyValue.find("SlicerAstro.CDELT3") == this->HeaderKeyValue.end() && n > 2)
@@ -3479,7 +3479,7 @@ bool vtkFITSReader::AllocateWCS()
         }
       }
 
-    bool cDeltNotValid = false;
+    bool cDeltNotValid = false, isSpectralStepValid = true;
     if (fabs(this->WCS->cdelt[0]) < 1.E-9 ||
         fabs(this->WCS->cdelt[0] - 1.) < 1.E-9 ||
         fabs(this->WCS->cdelt[1]) < 1.E-9 ||
@@ -3491,9 +3491,10 @@ bool vtkFITSReader::AllocateWCS()
       {
       // the spectral step can be tiny in SI units (e.g. 1.E-10 m for 1 Angstrom);
       // 1 is the default of a missing CDELT3 (a step of 1 in the file is valid)
-      if (this->WCS->cdelt[2] == 0. ||
-          (fabs(this->WCS->cdelt[2] - 1.) < 1.E-9 &&
-           this->HeaderKeyValue.find("FITSDefault.CDELT3") != this->HeaderKeyValue.end()))
+      isSpectralStepValid = this->WCS->cdelt[2] != 0. &&
+        (fabs(this->WCS->cdelt[2] - 1.) >= 1.E-9 ||
+         this->HeaderKeyValue.find("FITSDefault.CDELT3") == this->HeaderKeyValue.end());
+      if (!isSpectralStepValid)
         {
         cDeltNotValid = true;
         }
@@ -3516,6 +3517,19 @@ bool vtkFITSReader::AllocateWCS()
         {
         cdMatrixFound = true;
         }
+      }
+
+    // 1 is also the default of missing steps: valid (degrees) if it is in the
+    // file, but for a CD matrix, that has the steps
+    const auto isStepInFile = [this](int axis)
+      {
+      return fabs(this->WCS->cdelt[axis]) >= 1.E-9 &&
+        (fabs(this->WCS->cdelt[axis] - 1.) >= 1.E-9 ||
+         this->HeaderKeyValue.find("FITSDefault.CDELT" + IntToString(axis + 1)) == this->HeaderKeyValue.end());
+      };
+    if (cDeltNotValid && !cdMatrixFound && isStepInFile(0) && isStepInFile(1) && (n < 3 || isSpectralStepValid))
+      {
+      cDeltNotValid = false;
       }
 
     if (!pcMatrixFound && !cdMatrixFound && cDeltNotValid)
@@ -4193,7 +4207,7 @@ double vtkFITSReader::ComputeCelestialRotation(double m11, double m12, double m2
 
 //----------------------------------------------------------------------------
 void vtkFITSReader::ComputeRasToIjkMatrix(int naxes, const int dimensions[3], const double cdelt[3],
-                                          double crval2, bool center, vtkMatrix4x4* rasToIjk)
+                                          bool center, vtkMatrix4x4* rasToIjk)
 {
   if (!rasToIjk)
     {
@@ -4223,12 +4237,7 @@ void vtkFITSReader::ComputeRasToIjkMatrix(int naxes, const int dimensions[3], co
 
   if (naxes > 2)
     {
-    if (crval2 < 0. && cdelt[2] > 0.)
-      {
-      theta3 += vtkMath::Pi();
-      }
-
-    if (crval2 > 0. && cdelt[2] > 0.)
+    if (cdelt[2] > 0.)
       {
       theta3 += vtkMath::Pi();
       }

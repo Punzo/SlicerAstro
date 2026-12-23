@@ -192,6 +192,7 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_DataTypes, self.test_WesterborkUnits, self.test_Projections,
+                     self.test_EquatorAndOneDegreePixels, self.test_TickLabels,
                      self.test_CelestialFrames, self.test_SpectralAxes, self.test_HeaderDialects,
                      self.test_Dimensions,
                      self.test_MissingWCS, self.test_Extension, self.test_ExtensionsAndParts,
@@ -315,6 +316,66 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
                 # plate carree with the reference point at the equator: linear
                 for i, j in ((0, 0), (5, 4), (1, 3)):
                     self.assertWorld(node, (i, j, 0), (180.0 - 0.001 * (i - 2), 0.001 * (j - 2), 1000.0))
+        self.delayDisplay("Test passed")
+
+    def test_EquatorAndOneDegreePixels(self):
+        """Headers with the values of missing keywords: the reference point
+        exactly on the equator (CRVAL2 = 0) has the orientation of the ones
+        beside it; pixels of exactly 1 degree are valid, missing pixel steps
+        are not."""
+        self.delayDisplay("Reference point on the equator, pixels of 1 degree")
+        data = cubeData()
+        for increment in (5000.0, -5000.0):
+            matrices = []
+            for number, declination in enumerate((-0.5, 0.0, 0.5)):
+                path = os.path.join(self.directory, f"equator_{number}.fits")
+                writeFITS(path, data, -32, celestialWCS(crval=(180.0, declination)) +
+                          radioVelocityWCS(cdelt=increment) + beamCards())
+                node = self.load(path)
+                self.assertIsNotNone(node)
+                matrix = vtk.vtkMatrix4x4()
+                node.GetIJKToRASDirectionMatrix(matrix)
+                matrices.append([matrix.GetElement(row, column) for row in range(3) for column in range(3)])
+                slicer.mrmlScene.RemoveNode(node)
+            self.assertEqual(matrices[0], matrices[1])
+            self.assertEqual(matrices[2], matrices[1])
+        for steps in ((-1.0, 1.0), (1.0, 1.0)):
+            path = os.path.join(self.directory, "one_degree.fits")
+            writeFITS(path, data, -32, celestialWCS("CAR", crval=(180.0, 0.0), cdelt=steps) + radioVelocityWCS() +
+                      beamCards())
+            node = self.load(path)
+            self.assertIsNotNone(node)
+            self.assertEqual(node.GetAstroVolumeDisplayNode().GetSpace(), "WCS")
+            for i, j in ((2, 2), (0, 0), (5, 4)):
+                self.assertWorld(node, (i, j, 0), (180.0 + steps[0] * (i - 2), steps[1] * (j - 2), 1000.0))
+            slicer.mrmlScene.RemoveNode(node)
+        cards = [card for card in celestialWCS("CAR", crval=(180.0, 0.0)) if card[0] not in ("CDELT1", "CDELT2")]
+        path = os.path.join(self.directory, "no_steps.fits")
+        writeFITS(path, data, -32, cards + radioVelocityWCS() + beamCards())
+        node = self.load(path)
+        self.assertIsNotNone(node)
+        self.assertNotEqual(node.GetAstroVolumeDisplayNode().GetSpace(), "WCS")
+        self.delayDisplay("Test passed")
+
+    def test_TickLabels(self):
+        """Labels of the ticks of the axes: the decimals of their step (also
+        for very small fields), the fields equal to the ones of the label
+        before left out."""
+        self.delayDisplay("Labels of the ticks")
+        path = os.path.join(self.directory, "ticks.fits")
+        writeFITS(path, cubeData(), -32, celestialWCS() + radioVelocityWCS() + beamCards())
+        displayNode = self.load(path).GetAstroVolumeDisplayNode()
+
+        def labels(axis, values, step):
+            fields = [0.0, -1.0, 0.0]
+            return [" ".join(displayNode.GetTickLabel(axis, value, step, fields).split()) for value in values]
+
+        slicer.vtkSlicerAstroVolumeLogic.SetDisplaySexagesimal(displayNode.GetDisplayableNode(), False)
+        for step, decimals in ((30.0, 0), (0.5, 1), (1.0e-3, 3), (2.0e-7, 7), (5.0e-9, 9)):
+            texts = labels(1, [30.0, 30.0 + step], step)
+            self.assertAlmostEqual(float(texts[1].strip("\u00b0")) - float(texts[0].strip("\u00b0")), step,
+                                   delta=1.0e-4 * step, msg=str(texts))
+            self.assertLessEqual(len(texts[1].strip("\u00b0").partition(".")[2]), decimals)
         self.delayDisplay("Test passed")
 
     def test_CelestialFrames(self):
