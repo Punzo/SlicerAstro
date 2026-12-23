@@ -375,7 +375,8 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
             texts = labels(1, [30.0, 30.0 + step], step)
             self.assertAlmostEqual(float(texts[1].strip("\u00b0")) - float(texts[0].strip("\u00b0")), step,
                                    delta=1.0e-4 * step, msg=str(texts))
-            self.assertLessEqual(len(texts[1].strip("\u00b0").partition(".")[2]), decimals)
+            # the same decimals for all the ticks
+            self.assertEqual([len(text.strip("\u00b0").partition(".")[2]) for text in texts], [decimals] * 2, texts)
         self.delayDisplay("Test passed")
 
     def test_CelestialFrames(self):

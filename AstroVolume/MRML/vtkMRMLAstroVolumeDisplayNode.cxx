@@ -871,13 +871,13 @@ void CelestialAxisCodes(int frame, const char*& longitude, const char*& latitude
     }
 }
 
-/// Decimal degrees: precision > 0 (readouts) precision + 3 decimals; 0 (axis
-/// labels) the shortest form up to a number of decimals
-std::string DecimalDegreesString(double value, int precision, int decimals = 6)
+/// Decimal degrees: precision > 0 (readouts) precision + 3 decimals; 0 the
+/// shortest form, up to 6 decimals
+std::string DecimalDegreesString(double value, int precision)
 {
   std::ostringstream stream;
   stream.setf(std::ios::fixed, std::ios::floatfield);
-  stream.precision(precision > 0 ? precision + 3 : decimals);
+  stream.precision(precision > 0 ? precision + 3 : 6);
   stream << value;
   std::string text = stream.str();
   if (precision <= 0 && text.find('.') != std::string::npos)
@@ -2166,8 +2166,13 @@ std::string vtkMRMLAstroVolumeDisplayNode::GetTickLabel(int axis, double value, 
       }
     if (!this->DisplaySexagesimal)
       {
-      // (sums of steps: 0 may be e.g. 1e-17)
-      return DecimalDegreesString(fabs(value) < 1.E-6 * step ? 0. : value, 0, DecimalsOfStep(step));
+      // the same decimals for all the ticks (43.20, 43.25), as the spectral
+      // axis (sums of steps: 0 may be e.g. 1e-17)
+      std::ostringstream text;
+      text.setf(std::ios::fixed, std::ios::floatfield);
+      text.precision(DecimalsOfStep(step));
+      text << (fabs(value) < 1.E-6 * step ? 0. : value) << "°";
+      return text.str();
       }
     const bool hours = axis == 0 && this->IsLongitudeRightAscension();
     // the fields and the decimals the step needs

@@ -139,6 +139,7 @@ signals:
 protected slots:
   /// The nodes of the views stay with the values of the new scene
   void onSceneReplaced();
+  void onSceneSaved();
 
 private:
   void nextFrame();

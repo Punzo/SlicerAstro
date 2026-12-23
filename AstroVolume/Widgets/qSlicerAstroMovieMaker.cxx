@@ -77,8 +77,6 @@
 namespace
 {
 const char* FFmpegKey = "SlicerAstro/FFmpeg/Path";
-/// Frames of a turn of the camera in a second; the smallest rate of a file
-/// (some players have problems with a few frames per second)
 /// The delays of a GIF are in 1/100 s, and the browsers slow down those below 2
 const double MaximumGifFrameRate = 50.;
 /// Pixels
@@ -87,11 +85,13 @@ const double MaximumVideoSide = 4096.;
 /// the event loop
 const int RefinementTime = 20000;
 const int RefinementTurn = 200;
+/// Smallest rate of a file (some players have problems with a few frames per
+/// second)
 const double MinimumFrameRate = 20.;
 /// Frames waiting for FFmpeg or for the disk
 const int MaximumPendingFrames = 3;
-/// The view as the 3D axes need it: no labels that change their place
-/// (vtkMRMLAstroThreeDAxesDisplayableManager::GetRecordingAttributeName())
+/// The texts of the 3D axes are drawn as while the camera moves (vtkMRMLAstroThreeDAxesDisplayableManager::
+/// GetRecordingAttributeName()). Not saved in a scene
 const char* RecordingAttribute = "SlicerAstro.Recording";
 
 //-----------------------------------------------------------------------------
@@ -796,6 +796,7 @@ bool qSlicerAstroMovieMaker::start(QWidget* view)
   this->qvtkDisconnectAll();
   this->qvtkConnect(d->ViewNode->GetScene(), vtkMRMLScene::StartCloseEvent, this, SLOT(onSceneReplaced()));
   this->qvtkConnect(d->ViewNode->GetScene(), vtkMRMLScene::StartImportEvent, this, SLOT(onSceneReplaced()));
+  this->qvtkConnect(d->ViewNode->GetScene(), vtkMRMLScene::StartSaveEvent, this, SLOT(onSceneSaved()));
 
   // under another name until it is complete
   d->PartPath = path + ".part";
@@ -918,6 +919,10 @@ void qSlicerAstroMovieMaker::nextFrame()
     return;
     }
 
+  if (d->Offsets.empty() && !d->ViewNode->GetAttribute(RecordingAttribute))
+    {
+    d->ViewNode->SetAttribute(RecordingAttribute, "on");
+    }
   d->setFrame(d->Frame);
   const int screenWidth = std::max(1, static_cast<int>(std::lround(d->View->width() * d->View->devicePixelRatioF())));
   const int width = this->frameSize(d->View).width();
@@ -971,6 +976,13 @@ void qSlicerAstroMovieMaker::nextFrame()
       }
     }
   d->Frame++;
+  if (d->Frame >= d->Frames)
+    {
+    // the scene is not needed any more: it may be closed while the file is
+    // completed
+    d->restore();
+    this->qvtkDisconnectAll();
+    }
   emit this->progress(static_cast<int>(100. * d->Frame / d->Frames));
   if (!d->Running)
     {
@@ -981,7 +993,6 @@ void qSlicerAstroMovieMaker::nextFrame()
     this->later(0, &qSlicerAstroMovieMaker::nextFrame);
     return;
     }
-  d->restore();
   if (d->Images)
     {
     this->finishImages();
@@ -1019,6 +1030,16 @@ void qSlicerAstroMovieMaker::onSceneReplaced()
   d->ViewNode = nullptr;
   d->CameraNode = nullptr;
   this->stop(tr("The scene was closed or replaced."));
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMovieMaker::onSceneSaved()
+{
+  // set again for the next frame
+  if (d->Running && d->ViewNode)
+    {
+    d->ViewNode->RemoveAttribute(RecordingAttribute);
+    }
 }
 
 //-----------------------------------------------------------------------------

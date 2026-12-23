@@ -72,6 +72,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 //---------------------------------------------------------------------------
@@ -168,9 +169,6 @@ public:
       }
     return this->Superclass::RenderOverlay(viewport);
     }
-
-  /// Distance from its axis in the last render
-  double Distance{0.};
 
 protected:
   vtkAxisTextActor() = default;
@@ -350,23 +348,48 @@ const int SAMPLES = 33;
 
 /// Labels of the ticks closer than this are not shown (points)
 const double LABEL_SPACING = 6.;
-/// Ticks requested for a long axis
-const int MAXIMUM_NUMBER_OF_TICKS = 8;
-/// Shorter axes on the screen have no ticks and no labels (pixels)
-const double MINIMUM_AXIS_LENGTH = 40.;
+/// Ticks with a number, at most: of the longest side of the cube, and of a short
+/// one (in proportion between them: a similar distance along the three axes)
+const int MAXIMUM_NUMBER_OF_TICKS = 6;
+const int MAXIMUM_NUMBER_OF_TICKS_SHORT = 4;
+/// Shorter axes on the screen, almost along the line of sight, are not shown
+/// (pixels)
+const double MINIMUM_AXIS_LENGTH = 24.;
+/// The numbers that have no room along the axis are inclined, away from it, but
+/// not more than this (degrees)
+const double MAXIMUM_INCLINATION = 60.;
 const double TICK_LENGTH = 10.;
 /// (clearly shorter, and drawn thinner)
 const double MINOR_TICK_LENGTH = 5.;
-/// Smallest distance between two minor ticks
-const double MINOR_TICK_SPACING = 4.;
+/// Between two ticks with a number, as in the slice views
+const int MINOR_TICKS = 3;
+/// Distances between two minor ticks: closer than the first one they are not
+/// drawn, farther than the second one they are opaque (points)
+const double MINOR_TICK_SPACING[2] = {2., 5.};
 /// Between a tick and its label (pixels)
 const double LABEL_GAP = 5.;
-/// A layout that was shown stays while it has this part of the room (and of the
-/// length of the axis) that a new one needs; a new one also needs a margin to
-/// the borders of the view (points)
+/// A text that was shown stays while it has this part of the room (and of the
+/// length of the axis) that a new one needs: it does not come and go at the
+/// limit while the cube turns
 const double HOLD_ROOM = 0.4;
 const double HOLD_LENGTH = 0.85;
-const double LAYOUT_MARGIN = 5.;
+/// The name of an axis moves away from it, gradually, where a text that would
+/// be under it is closer than this along the axis (points)
+const double TITLE_REACH = 30.;
+/// Labels of an axis, at least: with one, the values of the other ticks are
+/// not known
+const std::size_t MINIMUM_NUMBER_OF_LABELS = 2;
+/// Ticks of an axis, where its range has them
+const std::size_t MINIMUM_NUMBER_OF_TICKS = 3;
+/// The axes are placed from the shortest one on the screen, with the fewest
+/// ticks to choose from; two of them change their order beyond this ratio
+const double HOLD_ORDER = 0.85;
+/// Room between the labels, in parts of LABEL_SPACING: of the ones shown, of
+/// others, and of more labels than now. Only a little apart: with all the
+/// labels where there is room for them
+const double SPACING_SHOWN = 0.8;
+const double SPACING_NEW = 1.1;
+const double SPACING_MORE = 1.5;
 /// Distance of a line of the grid from a straight one, to the size of the cube
 const double STRAIGHT_TOLERANCE = 5.E-4;
 
@@ -472,15 +495,35 @@ public:
     bool Visible{false};
     };
 
-  /// Ticks of an axis, all with their label
+  /// Ticks of an axis: they belong to the cube, as the marks of a ruler, and do
+  /// not change with the camera
   struct TickSet
     {
     double Step{0.};
     std::vector<double> Values;
     };
 
+  /// An axis as it was in the last render of a size of the view: what is shown
+  /// needs less room to stay
+  struct AxisMemory
+    {
+    /// The edge with the labels
+    int PreferredEdge{-1};
+    /// The edge is inside the outline of the cube (ChooseInnerEdge), and the
+    /// side of its numbers
+    bool Inner{false};
+    bool InnerToRight{true};
+    int ShownEdge{-1};
+    int ShownChoice{0};
+    std::vector<double> ShownValues;
+    bool TitleVertical{false};
+    /// The numbers inclined, and to the right of their ticks
+    bool Inclined{false};
+    bool InclinedToRight{true};
+    };
+
   /// An axis of the cube and its coordinate
-  struct Axis
+  struct Axis : AxisMemory
     {
     /// The coordinate shown along the axis (0: longitude, 1: latitude, 2:
     /// spectral): the one that varies along it, e.g. the latitude along the
@@ -488,61 +531,58 @@ public:
     int Coordinate{0};
     double Minimum{0.};
     double Maximum{0.};
-    /// From many ticks to few; the ones shown (-1: none): the most whose
-    /// labels do not overlap
-    /// The edge with the labels when it is in the view (-1: none)
-    int PreferredEdge{-1};
-    std::vector<TickSet> Sets;
-    int Set{-1};
-    /// Set of the lines of the grid: the last one with labels (e.g. the edge
-    /// with them is out of the view, but not the grid)
-    int GridSet{-1};
-    /// The labels are at the inner side of the edge (the last ones shown: they
-    /// go back outside a little later)
-    bool Inside{false};
-    /// The same in this render (false without labels)
-    bool LabelsInside{false};
+    TickSet Ticks;
+    /// Which ticks have a label, from all of them (1) to two: a short axis on
+    /// the screen has no room for all (0: the axis is not shown)
+    int Choice{0};
+    /// The ticks that could have one: on the edge with the labels, in the view
+    int NumberOfTicksOnEdge{0};
     std::string Title;
-    /// Unit of the numbers, shown alone where there is no room for the title
-    std::string Unit;
-    /// Labels shown in this render
+    /// Labels of this render, their values, their centres on the screen and
+    /// their boxes (an inclined one: a row of them); the angle of all of them
     std::vector<std::string> Labels;
+    std::vector<double> Values;
+    std::vector<std::array<double, 2> > Centers;
+    std::vector<std::vector<std::array<double, 4> > > Boxes;
+    double Angle{0.};
     /// In pixels of the view, in this render: the ends of the edge and the
     /// direction of the labels, away from the cube
     bool OnScreen{false};
     /// Whether a part of the edge is in the view, and the ends out of it
     bool InView{false};
     bool Clipped[2]{false, false};
+    double Edge[2][2]{{0., 0.}, {0., 0.}};
+    /// (of its part in the view)
     double Ends[2][2]{{0., 0.}, {0., 0.}};
     double Normal[2]{0., 0.};
-    /// From the edge to the outer side of the labels
-    double LabelsDepth{0.};
-    /// The layout of the last render with labels (its edge, side, stacked
-    /// labels and ticks): kept while there is room for it, another one needs a
-    /// little more room than it takes. Without it the labels at the limit
-    /// would come and go while the cube turns
-    int LayoutEdge{-1};
-    bool LayoutStacked{false};
-    std::vector<double> LayoutValues;
-    /// Its labels in the boxes of this render: from, to
-    std::size_t PlacedLabels[2]{0, 0};
-    /// The same for the name (or the unit) and the letters: the way they were
-    /// placed (0: not shown)
-    int TitlePlace{0};
-    bool TitleVertical{false};
-    int LetterPlaces[2]{0, 0};
+    /// Of the whole edge
+    double Length{0.};
     /// Edge with the labels: end (0, 1) along the two other axes, -1: none
     int EdgeU{-1};
     int EdgeV{-1};
     std::vector<vtkSmartPointer<vtkAxisTextActor> > LabelActors;
     vtkSmartPointer<vtkAxisTextActor> TitleActor;
     std::array<double, 2> TitleSize{{0., 0.}};
-    vtkSmartPointer<vtkAxisTextActor> UnitActor;
-    std::array<double, 2> UnitSize{{0., 0.}};
     /// Directions of the sky at the first and last voxels (empty: none)
     std::string Letters[2];
     vtkSmartPointer<vtkAxisTextActor> LetterActors[2];
     std::array<double, 2> LetterSizes[2];
+    };
+
+  struct View
+    {
+    std::array<double, 2> Size;
+    double Scale;
+    int Build;
+    AxisMemory Axes[3];
+    };
+  /// A text of this render
+  struct PlacedText
+    {
+    std::array<double, 4> Box;
+    int Axis;
+    /// (of a letter: the least important texts)
+    vtkAxisTextActor* Letter;
     };
 
   void Update();
@@ -567,11 +607,11 @@ public:
   static std::string OppositeLetter(const std::string& letter);
   /// The box and the coordinates on its faces
   bool SampleFaces(vtkMRMLAstroVolumeNode* volumeNode);
-  /// The sets of ticks of an axis, with their labels
+  /// The ticks of an axis, and its name
   void BuildTicks(vtkMRMLAstroVolumeDisplayNode* displayNode, int axis);
   void BuildGrids();
-  /// Lines on a face where a coordinate has a value
-  void AddIsoLines(Face& face, int faceAxis, int faceEnd, int coordinate, double value);
+  /// Lines on a face where the coordinate of an axis has a value
+  void AddIsoLines(Face& face, int faceAxis, int faceEnd, int axis, double value);
   /// Colours and size of the texts, by the background and the ruler
   void UpdateStyle(vtkRenderer* renderer, vtkMRMLAbstractViewNode* viewNode);
   void SetText(vtkRenderer* renderer, vtkTextActor* actor, const std::string& text, bool bold,
@@ -583,38 +623,51 @@ public:
   bool PointToDisplay(const double t[3], double display[2]) const;
   /// Choice of the edge of an axis with the labels
   void ChooseEdge(int axis, const double center[2]);
-  /// Lines of the grid of an axis: at its labels, if any
-  void ChooseGrid(int axis);
-  /// Ticks of an axis with their labels: the most that fit
-  void PlaceTicks(vtkRenderer* renderer, int axis, const double center[2]);
+  /// The edge of an axis that has none on the outline of the cube, or only
+  /// almost along the line of sight: seen from about the front, the perspective
+  /// shows its edges inside the outline. The other two axes have to be chosen
+  /// before.
+  void ChooseInnerEdge(int axis, int previousEdge);
+  /// The length of an edge on the screen, 0 if it is behind the camera
+  double GetEdgeLength(int axis, int edge, double from[2], double to[2]) const;
+  /// Enough for its ticks and two numbers; an edge in use stays a bit longer
+  bool IsLongEnough(double length, bool inUse) const;
+  /// The edge of an axis on the screen
+  void PlaceEdge(int axis, const double center[2]);
+  /// The texts have fixed places, they do not look for free room: the labels in
+  /// a line at a distance from their ticks, the name along the axis beyond
+  /// them, a letter at its corner. They may be cut by the borders of the view.
+  /// Of two labels that overlap one is left out. An axis has always its name
+  /// and two labels: they are inclined where they have no room along the axis
+  void ChooseLabels(vtkRenderer* renderer, int axis);
+  /// Position of the tick of a value of an axis on the screen
+  bool FindTick(int axis, double value, double display[2]) const;
+  void PlaceLetters(int axis);
+  void PlaceLabels(vtkRenderer* renderer, int axis);
+  void PlaceTitle(int axis);
+  void DrawTicks(int axis);
   /// Labels of some values of an axis: leading fields equal to the ones of
   /// the label before are left out
   std::vector<std::string> GetLabels(int axis, const std::vector<double>& values, double step);
-  /// Title of an axis and the letters at its ends, around the labels
-  void PlaceTitle(int axis);
   const std::array<double, 2>& GetLabelSize(vtkRenderer* renderer, const std::string& label);
-  /// Whether a box is over one of the edges with labels
-  bool IsOverAxis(const std::array<double, 4>& box) const;
-  bool IsFree(const std::array<double, 4>& box, const std::vector<std::array<double, 4> >& placed,
-              double spacingX, double spacingY) const;
-  /// Places a text with its side at a distance from a point of the view along
-  /// a direction, moved further (up to maximum) until it does not overlap the
-  /// others; false, hidden, if there is no room. hold: it was there in the
-  /// last render (it needs less room to stay than to come)
-  bool PlaceText(vtkAxisTextActor* actor, const std::array<double, 2>& size, const double from[2],
-                 const double direction[2], double distance, double maximum, bool keepInView, bool hold);
-  /// The first distance that is free, from distance to maximum (-1: none): the
-  /// exact one, for a text that follows the cube without steps
-  double FirstFree(double distance, double maximum, const std::function<bool(double)>& isFree) const;
+  /// Centre of the label of a tick, at the outer side of the edge, and its boxes
+  void PlaceLabel(const Axis& axis, const std::array<double, 2>& tick, const std::array<double, 2>& size,
+                  std::array<double, 2>& center, std::vector<std::array<double, 4> >& boxes) const;
+  /// An inclined text as a row of squares, for the overlaps
+  static std::vector<std::array<double, 4> > GetSquares(const double center[2], double angle,
+                                                        const std::array<double, 2>& size);
+  /// Whether a box does not overlap the texts of the other axes
+  bool IsFreeOfOthers(const std::array<double, 4>& box, int axis, double spacingX, double spacingY,
+                      bool overLetters = false) const;
+  /// A letter is left out
+  void RemoveLetters(const std::function<bool(const PlacedText&)>& condition);
+  static bool Overlap(const std::array<double, 4>& box, const std::array<double, 4>& other,
+                      double spacingX, double spacingY);
   /// Ends of the edge of an axis cut at the borders of the view
   void ClipToView(Axis& axis) const;
-  /// Places a text parallel to an axis, outside of its labels; false if there
-  /// is no room
-  bool PlaceTextAlong(vtkAxisTextActor* actor, const std::array<double, 2>& size, const double middle[2],
-                      Axis& axis, double distance, bool hold);
   /// The walls, the grid and the edges for the camera of this render
   void UpdateWalls(vtkRenderer* renderer);
-  void AddOverlayLine(double x0, double y0, double x1, double y1, bool major = true);
+  void AddOverlayLine(double x0, double y0, double x1, double y1, bool major = true, double opacity = 1.);
 
   vtkMRMLAstroThreeDAxesDisplayableManager* External;
   vtkSmartPointer<vtkAstroThreeDAxesRendererUpdateObserver> RendererObserver;
@@ -648,6 +701,11 @@ public:
   double ViewSize[2]{0., 0.};
   /// Pixels per point (high-density screens)
   double PixelScale{1.};
+  /// The axes from the first one placed
+  std::array<int, 3> Order{{0, 1, 2}};
+  /// The view of another size before this one (e.g. of the screen, while a
+  /// picture is made)
+  View OtherView{{{0., 0.}}, 0., -1, {}};
   /// Style of the labels
   int FontSize{0};
   double TextColor[3]{1., 1., 1.};
@@ -657,8 +715,9 @@ public:
   vtkNew<vtkTextActor> MeasureActor;
   /// The camera moves (see vtkAxisTextActor)
   bool Moving{false};
-  /// Boxes of the texts placed in this render (minimum x, y, maximum x, y)
-  std::vector<std::array<double, 4> > Placed;
+  /// Boxes of the texts placed in this render (minimum x, y, maximum x, y) and
+  /// their axes
+  std::vector<PlacedText> Placed;
 
   /// The faces behind the data, for the camera of the render: walls, grid and
   /// edges
@@ -702,7 +761,7 @@ vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::vtkInternal(vtkMRMLAstroT
   this->Culler->Walls = this->WallsActor;
   for (Axis& axis : this->Axes)
     {
-    for (vtkSmartPointer<vtkAxisTextActor>* actor : {&axis.TitleActor, &axis.UnitActor, &axis.LetterActors[0],
+    for (vtkSmartPointer<vtkAxisTextActor>* actor : {&axis.TitleActor, &axis.LetterActors[0],
                                                 &axis.LetterActors[1]})
       {
       *actor = vtkSmartPointer<vtkAxisTextActor>::New();
@@ -1029,63 +1088,82 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::BuildTicks(vtkMRMLAs
 {
   Axis& axis = this->Axes[axisIndex];
   const int coordinate = axis.Coordinate;
-  axis.Sets.clear();
-  axis.Set = axis.GridSet = axis.LayoutEdge = -1;
-  axis.TitlePlace = axis.LetterPlaces[0] = axis.LetterPlaces[1] = 0;
+  axis.Ticks = TickSet();
+  axis.ShownEdge = -1;
+  axis.Choice = axis.ShownChoice = 0;
   axis.Title.clear();
-  axis.Unit.clear();
   if (coordinate < 2)
     {
     axis.Title = coordinate == 0 ? displayNode->GetLongitudeName() : displayNode->GetLatitudeName();
     }
   else
     {
-    axis.Title = displayNode->GetDisplaySpectralQuantity();
+    // the real type (VOPT, VRAD, FREQ, WAVE...): "velocity" alone does not
+    // tell which one. The quantity only if the WCS has no spectral axis
+    axis.Title = displayNode->GetDisplaySpectralType();
+    if (axis.Title.empty())
+      {
+      axis.Title = displayNode->GetDisplaySpectralQuantity();
+      }
     if (!axis.Title.empty())
       {
       axis.Title[0] = static_cast<char>(toupper(static_cast<unsigned char>(axis.Title[0])));
       }
     }
   const double length = axis.Maximum - axis.Minimum;
-  for (int requested = length > 0. ? MAXIMUM_NUMBER_OF_TICKS : 0; requested > 0; requested--)
+  // the smallest step with no more ticks than the maximum
+  double sides[3] = {0., 0., 0.};
+  for (int side = 0; side < 3; side++)
     {
-    TickSet set;
-    set.Step = TickStep(displayNode, coordinate, length, requested);
-    if (!(set.Step > 0.) || length / set.Step > 100. ||
-        (!axis.Sets.empty() && set.Step <= axis.Sets.back().Step * (1. + 1.E-9)))
+    const double column[3] = {this->PointToRASMatrix->GetElement(0, side), this->PointToRASMatrix->GetElement(1, side),
+                              this->PointToRASMatrix->GetElement(2, side)};
+    sides[side] = vtkMath::Norm(column);
+    }
+  const double longest = std::max({sides[0], sides[1], sides[2]});
+  const int maximum = std::max(MAXIMUM_NUMBER_OF_TICKS_SHORT,
+    longest > 0. ? static_cast<int>(std::round(MAXIMUM_NUMBER_OF_TICKS * sides[axisIndex] / longest)) : 0);
+  // the largest steps have the fewest ticks
+  const auto getTicks = [&](int requested)
+    {
+    TickSet ticks;
+    ticks.Step = TickStep(displayNode, coordinate, length, requested);
+    if (ticks.Step > 0. && length / ticks.Step <= 100.)
       {
-      continue;
-      }
-    const double first = FirstTick(displayNode, coordinate, axis.Minimum, axis.Maximum, set.Step);
-    for (int tick = 0; first + set.Step * tick <= axis.Maximum; tick++)
-      {
-      const double value = first + set.Step * tick;
-      if (value >= axis.Minimum)
+      const double first = FirstTick(displayNode, coordinate, axis.Minimum, axis.Maximum, ticks.Step);
+      for (int tick = 0; first + ticks.Step * tick <= axis.Maximum; tick++)
         {
-        set.Values.push_back(value);
+        const double value = first + ticks.Step * tick;
+        if (value >= axis.Minimum)
+          {
+          ticks.Values.push_back(value);
+          }
         }
       }
-    if (set.Values.empty())
+    return ticks;
+    };
+  // (the next step may have many fewer: rather a few more ticks than too few)
+  for (std::size_t minimum = MINIMUM_NUMBER_OF_TICKS;
+       length > 0. && axis.Ticks.Values.empty() && minimum >= MINIMUM_NUMBER_OF_LABELS; minimum--)
+    {
+    bool found = false;
+    for (int requested = 4 * maximum; requested > 0 && !found; requested--)
       {
-      continue;
+      const TickSet ticks = getTicks(requested);
+      if (ticks.Values.size() >= minimum)
+        {
+        found = ticks.Values.size() <= static_cast<std::size_t>(maximum);
+        axis.Ticks = ticks;
+        }
       }
-    // two steps with as many ticks (e.g. 0 and 200, 0 and 250): only the longer
-    // one, with more room for the labels; the axis would change between the two
-    if (!axis.Sets.empty() && set.Values.size() >= axis.Sets.back().Values.size())
-      {
-      axis.Sets.pop_back();
-      }
-    axis.Sets.push_back(set);
     }
-  if (coordinate == 2 && !axis.Sets.empty())
+  if (coordinate == 2 && !axis.Ticks.Values.empty())
     {
     // the unit once, in the title
     double fields[3] = {0., -1., 0.};
     std::vector<std::string> labels(
-      1, Trimmed(displayNode->GetTickLabel(coordinate, axis.Sets[0].Values[0], axis.Sets[0].Step, fields)));
+      1, Trimmed(displayNode->GetTickLabel(coordinate, axis.Ticks.Values[0], axis.Ticks.Step, fields)));
     const std::string unit = SeparateUnit(labels);
     axis.Title += unit.empty() ? "" : " (" + unit + ")";
-    axis.Unit = unit;
     }
 }
 
@@ -1212,11 +1290,7 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::BuildGrids()
         {
         // (a line of the grid for each label)
         const Axis& axis = this->Axes[side];
-        if (axis.GridSet < 0)
-          {
-          continue;
-          }
-        for (double value : axis.Sets[axis.GridSet].Values)
+        for (double value : axis.Ticks.Values)
           {
           this->AddIsoLines(face, faceAxis, end, side, value);
           }
@@ -1277,7 +1351,6 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::UpdateStyle(vtkRende
   for (Axis& axis : this->Axes)
     {
     this->SetText(renderer, axis.TitleActor, axis.Title, true, axis.TitleSize);
-    this->SetText(renderer, axis.UnitActor, axis.Unit, true, axis.UnitSize);
     for (int end = 0; end < 2; end++)
       {
       this->SetText(renderer, axis.LetterActors[end], axis.Letters[end], true, axis.LetterSizes[end]);
@@ -1351,59 +1424,117 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ChooseEdge(int axisI
   // the edges on the outline of the cube, between a face behind and one in
   // front; below for the horizontal edges, at the left for the vertical ones
   bool candidate[4] = {false, false, false, false};
-  double scores[4] = {0., 0., 0., 0.}, outside[4] = {0., 0., 0., 0.}, size = 0.;
+  double scores[4] = {0., 0., 0., 0.}, size = 0.;
   for (int edge = 0; edge < 4; edge++)
     {
-    const int endU = edge % 2, endV = edge / 2;
-    double t0[3] = {0., 0., 0.}, t1[3] = {0., 0., 0.}, a[2] = {0., 0.}, b[2] = {0., 0.};
-    t0[u] = t1[u] = endU;
-    t0[v] = t1[v] = endV;
-    t1[axisIndex] = 1.;
-    if (this->Faces[u][endU].Visible == this->Faces[v][endV].Visible || !this->PointToDisplay(t0, a) ||
-        !this->PointToDisplay(t1, b))
+    double a[2] = {0., 0.}, b[2] = {0., 0.};
+    const double length = this->GetEdgeLength(axisIndex, edge, a, b);
+    if (this->Faces[u][edge % 2].Visible == this->Faces[v][edge / 2].Visible ||
+        !this->IsLongEnough(length, edge == axis.PreferredEdge))
       {
       continue;
       }
     candidate[edge] = true;
     const double middle[2] = {(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.};
-    const double length = std::hypot(b[0] - a[0], b[1] - a[1]);
-    const double slope = length > 0. ? fabs(b[1] - a[1]) / length : 0.;
+    const double slope = fabs(b[1] - a[1]) / length;
     scores[edge] = (1. - slope) * (center[1] - middle[1]) + slope * (center[0] - middle[0]);
-    outside[edge] = std::max({0., -middle[0], middle[0] - this->ViewSize[0]}) +
-      std::max({0., -middle[1], middle[1] - this->ViewSize[1]});
     size = std::max(size, std::hypot(middle[0] - center[0], middle[1] - center[1]));
     }
   // no jumps for a small motion of the camera (in proportion to the cube on
   // the screen: a zoom changes nothing)
   const double hold = 0.3 * size;
-  const auto best = [&](const std::function<double(int)>& score) -> int
+  int chosen = -1;
+  for (int edge = 0; edge < 4; edge++)
     {
-    int chosen = -1;
-    for (int edge = 0; edge < 4; edge++)
+    scores[edge] += edge == axis.PreferredEdge ? hold : 0.;
+    if (candidate[edge] && (chosen < 0 || scores[edge] > scores[chosen]))
       {
-      if (candidate[edge] && (chosen < 0 || score(edge) > score(chosen)))
-        {
-        chosen = edge;
-        }
+      chosen = edge;
       }
-    return chosen;
-    };
-  axis.PreferredEdge = best([&](int edge) { return scores[edge] + (edge == axis.PreferredEdge ? hold : 0.); });
-  // out of the view (a zoom on the data): another one, as long as it is so
-  int chosen = axis.PreferredEdge;
-  if (chosen >= 0 && outside[chosen] > 0.)
-    {
-    const int current = axis.EdgeU < 0 ? -1 : axis.EdgeU + 2 * axis.EdgeV;
-    chosen = best([&](int edge) { return scores[edge] - 4. * outside[edge] + (edge == current ? hold : 0.); });
     }
-  const int bestU = chosen < 0 ? -1 : chosen % 2, bestV = chosen < 0 ? -1 : chosen / 2;
-  axis.EdgeU = bestU;
-  axis.EdgeV = bestV;
+  axis.Inner = false;
+  axis.PreferredEdge = chosen;
+  axis.EdgeU = chosen < 0 ? -1 : chosen % 2;
+  axis.EdgeV = chosen < 0 ? -1 : chosen / 2;
+}
+
+//---------------------------------------------------------------------------
+double vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::GetEdgeLength(
+  int axisIndex, int edge, double from[2], double to[2]) const
+{
+  int u = 0, v = 0;
+  FaceAxes(axisIndex, u, v);
+  double t[3] = {0., 0., 0.};
+  t[u] = edge % 2;
+  t[v] = edge / 2;
+  const bool startVisible = this->PointToDisplay(t, from);
+  t[axisIndex] = 1.;
+  const bool endVisible = this->PointToDisplay(t, to);
+  return startVisible && endVisible ? std::hypot(to[0] - from[0], to[1] - from[1]) : 0.;
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::IsLongEnough(double length, bool inUse) const
+{
+  return length >= (inUse ? HOLD_LENGTH : 1.) * MINIMUM_AXIS_LENGTH * this->PixelScale;
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ChooseInnerEdge(int axisIndex, int previousEdge)
+{
+  Axis& axis = this->Axes[axisIndex];
+  int sides[2] = {0, 0};
+  FaceAxes(axisIndex, sides[0], sides[1]);
+  const bool inside = std::all_of(this->Faces, this->Faces + 3, [](const Face (&faces)[2])
+    { return faces[0].Visible && faces[1].Visible; });
+  if (axis.EdgeU >= 0 || inside)
+    {
+    return;
+    }
+  // Where the other two axes are, of the two sides of the front face along each
+  // direction
+  int used[2] = {-1, -1};
+  for (int side = 0; side < 2; side++)
+    {
+    const Axis& other = this->Axes[sides[1 - side]];
+    int u = 0, v = 0;
+    FaceAxes(sides[1 - side], u, v);
+    used[side] = u == sides[side] ? other.EdgeU : other.EdgeV;
+    }
+  // From the corner without the ends, and the numbers, of these axes: its edge
+  // is on the outline too after a small turn towards it. Where it is almost a
+  // point: from a corner with one of them, then with both; the longest edge.
+  int chosen = -1, fewest = 0;
+  double longest = 0.;
+  for (int edge = 0; edge < 4; edge++)
+    {
+    double from[2] = {0., 0.}, to[2] = {0., 0.};
+    const int ends[2] = {edge % 2, edge / 2};
+    double length = this->GetEdgeLength(axisIndex, edge, from, to);
+    if (!this->Faces[sides[0]][ends[0]].Visible || !this->Faces[sides[1]][ends[1]].Visible ||
+        !this->IsLongEnough(length, edge == previousEdge))
+      {
+      continue;
+      }
+    const int others = (ends[0] == used[0]) + (ends[1] == used[1]);
+    // (no changes back and forth between two similar ones)
+    length *= edge == previousEdge ? 1.3 : 1.;
+    if (chosen < 0 || others < fewest || (others == fewest && length > longest))
+      {
+      chosen = edge;
+      fewest = others;
+      longest = length;
+      }
+    }
+  axis.PreferredEdge = chosen;
+  axis.EdgeU = chosen < 0 ? -1 : chosen % 2;
+  axis.EdgeV = chosen < 0 ? -1 : chosen / 2;
+  axis.Inner = chosen >= 0;
 }
 
 //---------------------------------------------------------------------------
 void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::AddOverlayLine(
-  double x0, double y0, double x1, double y1, bool major)
+  double x0, double y0, double x1, double y1, bool major, double lineOpacity)
 {
   const double length = std::hypot(x1 - x0, y1 - y0);
   if (!(length > 0.))
@@ -1419,131 +1550,90 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::AddOverlayLine(
     points[corner][1] = (corner < 4 ? y0 : y1) + offset * (x1 - x0) / length;
     points[corner][2] = 0.;
     }
-  this->Overlay.AddRibbon(points, this->AxisColor, (major ? 1. : 0.9) * opacity);
+  this->Overlay.AddRibbon(points, this->AxisColor, (major ? 1. : 0.9) * lineOpacity * opacity);
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::IsFree(
-  const std::array<double, 4>& box, const std::vector<std::array<double, 4> >& placed,
-  double spacingX, double spacingY) const
+bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Overlap(
+  const std::array<double, 4>& box, const std::array<double, 4>& other, double spacingX, double spacingY)
 {
-  for (const std::array<double, 4>& other : placed)
+  return box[0] < other[2] + spacingX && box[2] > other[0] - spacingX &&
+    box[1] < other[3] + spacingY && box[3] > other[1] - spacingY;
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::IsFreeOfOthers(
+  const std::array<double, 4>& box, int axis, double spacingX, double spacingY, bool overLetters) const
+{
+  return std::none_of(this->Placed.begin(), this->Placed.end(), [&](const PlacedText& other)
     {
-    if (box[0] < other[2] + spacingX && box[2] > other[0] - spacingX &&
-        box[1] < other[3] + spacingY && box[3] > other[1] - spacingY)
+    return other.Axis != axis && !(overLetters && other.Letter) &&
+      vtkInternal::Overlap(box, other.Box, spacingX, spacingY);
+    });
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::RemoveLetters(
+  const std::function<bool(const PlacedText&)>& condition)
+{
+  this->Placed.erase(std::remove_if(this->Placed.begin(), this->Placed.end(), [&](const PlacedText& text)
+    {
+    const bool removed = text.Letter && condition(text);
+    if (removed)
       {
-      return false;
+      text.Letter->VisibilityOff();
       }
+    return removed;
+    }), this->Placed.end());
+}
+
+//---------------------------------------------------------------------------
+std::vector<std::array<double, 4> > vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::GetSquares(
+  const double center[2], double angle, const std::array<double, 2>& size)
+{
+  std::vector<std::array<double, 4> > squares;
+  const double half = size[1] / 2.;
+  const int numberOfSquares = std::max(1, static_cast<int>(std::ceil(size[0] / std::max(size[1], 1.))));
+  for (int square = 0; square < numberOfSquares; square++)
+    {
+    const double along = numberOfSquares > 1 ?
+      (static_cast<double>(square) / (numberOfSquares - 1) - 0.5) * (size[0] - size[1]) : 0.;
+    const double x = center[0] + along * cos(angle), y = center[1] + along * sin(angle);
+    squares.push_back({{x - half, y - half, x + half, y + half}});
     }
-  return true;
+  return squares;
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::IsOverAxis(const std::array<double, 4>& box) const
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceLabel(
+  const Axis& axis, const std::array<double, 2>& tick, const std::array<double, 2>& size,
+  std::array<double, 2>& center, std::vector<std::array<double, 4> >& boxes) const
 {
-  for (const Axis& axis : this->Axes)
+  const double beyondTick = (TICK_LENGTH + LABEL_GAP) * this->PixelScale;
+  if (axis.Inclined)
     {
-    // the part of the edge with the labels in the box
-    double start = 0., end = 1.;
-    bool over = axis.OnScreen && axis.InView;
-    for (int side = 0; side < 2 && over; side++)
-      {
-      const double from = axis.Ends[0][side], direction = axis.Ends[1][side] - from;
-      if (direction == 0.)
-        {
-        over = from >= box[side] && from <= box[2 + side];
-        continue;
-        }
-      const double first = (box[side] - from) / direction, second = (box[2 + side] - from) / direction;
-      start = std::max(start, std::min(first, second));
-      end = std::min(end, std::max(first, second));
-      over = start <= end;
-      }
-    if (over)
-      {
-      return true;
-      }
-    }
-  return false;
-}
-
-//---------------------------------------------------------------------------
-double vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::FirstFree(
-  double distance, double maximum, const std::function<bool(double)>& isFree) const
-{
-  const double step = 3. * this->PixelScale;
-  for (double current = distance; current <= maximum; current += step)
-    {
-    if (!isFree(current))
-      {
-      continue;
-      }
-    double overlaps = current - step;
-    for (int iteration = 0; iteration < 6 && current > distance; iteration++)
-      {
-      const double middle = (overlaps + current) / 2.;
-      (isFree(middle) ? current : overlaps) = middle;
-      }
-    return current;
-    }
-  return -1.;
-}
-
-//---------------------------------------------------------------------------
-bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceText(
-  vtkAxisTextActor* actor, const std::array<double, 2>& size, const double from[2], const double direction[2],
-  double distance, double maximum, bool keepInView, bool hold)
-{
-  const double spacing = LABEL_SPACING * this->PixelScale;
-  // (where it was it needs less room than anywhere else: no jumps to and from
-  // the gaps that open and close while the cube turns)
-  const double last = actor->Distance;
-  const auto stays = [&](double current) { return hold && fabs(current - last) <= 4. * this->PixelScale; };
-  const double half = fabs(direction[0]) * size[0] / 2. + fabs(direction[1]) * size[1] / 2.;
-  double center[2] = {0., 0.};
-  std::array<double, 4> box = {{0., 0., 0., 0.}};
-  const auto moveTo = [&](double current)
-    {
+    // its beginning, or its end, at the tick
+    const double direction[2] = {cos(axis.Angle), sin(axis.Angle)};
+    const double sign = axis.InclinedToRight ? 1. : -1.;
+    const double away = beyondTick + fabs(direction[0] * axis.Normal[1] - direction[1] * axis.Normal[0]) * size[1] / 2.;
     for (int side = 0; side < 2; side++)
       {
-      center[side] = from[side] + direction[side] * (current + half);
-      const double margin = size[side] / 2. + spacing;
-      if (keepInView && this->ViewSize[side] > 2. * margin)
-        {
-        center[side] = std::min(std::max(center[side], margin), this->ViewSize[side] - margin);
-        }
-      box[side] = center[side] - size[side] / 2.;
-      box[2 + side] = center[side] + size[side] / 2.;
+      center[side] = tick[side] + axis.Normal[side] * away + sign * direction[side] * size[0] / 2.;
       }
-    };
-  const double free = this->FirstFree(distance, maximum, [&](double current) -> bool
-    {
-    moveTo(current);
-    const double room = stays(current) ? HOLD_ROOM : 1.;
-    const double border = stays(current) || keepInView ? 0. : LAYOUT_MARGIN * this->PixelScale;
-    return box[0] >= border && box[1] >= border && box[2] <= this->ViewSize[0] - border &&
-      box[3] <= this->ViewSize[1] - border && this->IsFree(box, this->Placed, room * spacing, room * spacing / 2.) &&
-      (!keepInView || !this->IsOverAxis(box));
-    });
-  if (free < 0.)
-    {
-    return false;
+    boxes = vtkInternal::GetSquares(center.data(), axis.Angle, size);
+    return;
     }
-  // (the last distance tried is not always the one found)
-  moveTo(free);
-  this->Placed.push_back(box);
-  actor->Distance = free;
-  actor->PlaceAt(center, 0., this->Moving);
-  actor->VisibilityOn();
-  return true;
+  const double away = beyondTick + fabs(axis.Normal[0]) * size[0] / 2. + fabs(axis.Normal[1]) * size[1] / 2.;
+  center = {{tick[0] + axis.Normal[0] * away, tick[1] + axis.Normal[1] * away}};
+  boxes = {{{center[0] - size[0] / 2., center[1] - size[1] / 2., center[0] + size[0] / 2., center[1] + size[1] / 2.}}};
 }
 
 //---------------------------------------------------------------------------
 void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ClipToView(Axis& axis) const
 {
   double start = 0., end = 1.;
-  const double from[2] = {axis.Ends[0][0], axis.Ends[0][1]};
-  const double direction[2] = {axis.Ends[1][0] - from[0], axis.Ends[1][1] - from[1]};
+  const double from[2] = {axis.Edge[0][0], axis.Edge[0][1]};
+  const double direction[2] = {axis.Edge[1][0] - from[0], axis.Edge[1][1] - from[1]};
   axis.InView = true;
   for (int side = 0; side < 2; side++)
     {
@@ -1571,406 +1661,359 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ClipToView(Axis& axi
 }
 
 //---------------------------------------------------------------------------
-void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceTicks(vtkRenderer* renderer, int axisIndex,
-                                                                       const double center[2])
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceEdge(int axisIndex, const double center[2])
 {
   Axis& axis = this->Axes[axisIndex];
   for (vtkTextActor* actor : axis.LabelActors)
     {
     actor->VisibilityOff();
     }
-  const int previousSet = axis.Set;
-  axis.Set = -1;
+  axis.TitleActor->VisibilityOff();
+  axis.LetterActors[0]->VisibilityOff();
+  axis.LetterActors[1]->VisibilityOff();
+  axis.Choice = 0;
   axis.OnScreen = false;
-  axis.LabelsInside = false;
-  axis.PlacedLabels[0] = axis.PlacedLabels[1] = 0;
   axis.Labels.clear();
+  axis.Values.clear();
+  axis.Centers.clear();
+  axis.Boxes.clear();
+  axis.Length = 0.;
   if (axis.EdgeU < 0)
     {
     return;
     }
-  int u = 0, v = 0;
-  FaceAxes(axisIndex, u, v);
-  double t[3] = {0., 0., 0.};
-  double *a = axis.Ends[0], *b = axis.Ends[1], *normal = axis.Normal;
-  t[u] = axis.EdgeU;
-  t[v] = axis.EdgeV;
-  const bool startVisible = this->PointToDisplay(t, a);
-  t[axisIndex] = 1.;
-  const bool endVisible = this->PointToDisplay(t, b);
-  const double length = std::hypot(b[0] - a[0], b[1] - a[1]);
-  // (behind the camera, or an axis almost along the line of sight)
-  if (!startVisible || !endVisible ||
-      length < (previousSet >= 0 ? HOLD_LENGTH : 1.) * MINIMUM_AXIS_LENGTH * this->PixelScale)
-    {
-    return;
-    }
+  double *a = axis.Edge[0], *b = axis.Edge[1], *normal = axis.Normal;
+  axis.Length = this->GetEdgeLength(axisIndex, axis.EdgeU + 2 * axis.EdgeV, a, b);
   axis.OnScreen = true;
-  axis.LabelsDepth = TICK_LENGTH * this->PixelScale;
   // away from the cube, perpendicular to the edge
-  normal[0] = (a[1] - b[1]) / length;
-  normal[1] = (b[0] - a[0]) / length;
-  if (normal[0] * (a[0] - center[0]) + normal[1] * (a[1] - center[1]) < 0.)
+  normal[0] = (a[1] - b[1]) / axis.Length;
+  normal[1] = (b[0] - a[0]) / axis.Length;
+  // (an edge inside the outline points at about the centre: it keeps its side
+  // near it, at first the right one, where the numbers have more room)
+  const double away = normal[0] * (a[0] - center[0]) + normal[1] * (a[1] - center[1]);
+  bool opposite = away < 0.;
+  if (axis.Inner)
+    {
+    const double sign = normal[0] < 0. ? -1. : 1.;
+    const double limit = 0.5 * axis.Length;
+    axis.InnerToRight = fabs(away) > limit ? sign * away > 0. : axis.InnerToRight;
+    opposite = (sign > 0.) != axis.InnerToRight;
+    }
+  if (opposite)
     {
     normal[0] = -normal[0];
     normal[1] = -normal[1];
     }
-  this->AddOverlayLine(a[0], a[1], b[0], b[1]);
   this->ClipToView(axis);
-
-  // the coordinate along the edge: a side of one of its two faces
-  const Face& face = this->Faces[u][axis.EdgeU];
-  int faceU = 0, faceV = 0;
-  FaceAxes(u, faceU, faceV);
-  const int stride = axisIndex == faceU ? 1 : SAMPLES;
-  const int offset = axis.EdgeV * (SAMPLES - 1) * (axisIndex == faceU ? SAMPLES : 1);
-  // where the tick of a value is on the screen
-  const auto findTick = [&](double value, double display[2]) -> bool
-    {
-    for (int sample = 0; sample < SAMPLES - 1; sample++)
-      {
-      const double from = face.World[3 * (offset + stride * sample) + axis.Coordinate];
-      const double to = face.World[3 * (offset + stride * (sample + 1)) + axis.Coordinate];
-      // (a jump of the longitude, e.g. beyond the pole, has no ticks)
-      if (fabs(to - from) > 0.5 * (axis.Maximum - axis.Minimum))
-        {
-        continue;
-        }
-      if ((from <= value && value < to) || (to < value && value <= from) || (sample == SAMPLES - 2 && value == to))
-        {
-        t[axisIndex] = (sample + (from == to ? 0. : (value - from) / (to - from))) / (SAMPLES - 1);
-        return this->PointToDisplay(t, display);
-        }
-      }
-    return false;
-    };
-
-  // The most ticks whose labels do not overlap: a tick has always its label.
-  // If there is none (the labels of another axis near a corner), without the
-  // ticks that overlap the other axes.
-  const double tickLength = TICK_LENGTH * this->PixelScale;
-  const double distance = tickLength + LABEL_GAP * this->PixelScale;
-  const auto isInView = [&](const std::array<double, 4>& box, double border = 0.) -> bool
-    {
-    return box[0] >= border && box[1] >= border && box[2] <= this->ViewSize[0] - border &&
-      box[3] <= this->ViewSize[1] - border;
-    };
-  const auto getBox = [&](const std::array<double, 2>& onEdge, const std::array<double, 2>& size)
-    {
-    const double away = distance + fabs(normal[0]) * size[0] / 2. + fabs(normal[1]) * size[1] / 2.;
-    const double x = onEdge[0] + normal[0] * away, y = onEdge[1] + normal[1] * away;
-    return std::array<double, 4>{{x - size[0] / 2., y - size[1] / 2., x + size[0] / 2., y + size[1] / 2.}};
-    };
-  // Labels of the ticks of a set at the side of the normal; none if they
-  // overlap. Left out: the ticks whose label is out of the view, and the ones
-  // at the ends that overlap another axis (all of them with dropOverlapping).
-  // Stacked: the first field of a label with more fields above the others
-  struct Placement
-    {
-    /// Ticks of the set in the view, with a label or not
-    std::size_t NumberOfTicks{0};
-    std::vector<double> Values;
-    std::vector<std::array<double, 2> > Positions;
-    std::vector<std::string> Labels;
-    std::vector<std::array<double, 4> > Boxes;
-    };
-  // The labels of the last render need less room to stay than the others to
-  // come (no labels that come and go while the cube turns)
-  const int edge = axis.EdgeU + 2 * axis.EdgeV;
-  const bool wasInside = axis.Inside;
-  const bool wasStacked = axis.LayoutStacked;
-  const std::vector<double> shownValues = axis.LayoutEdge == edge && previousSet >= 0 ? axis.LayoutValues :
-    std::vector<double>();
-  const auto stack = [](std::string label)
-    {
-    const std::size_t space = label.find(' ', label.find_first_not_of(' '));
-    const std::size_t next = space != std::string::npos ? label.find_first_not_of(' ', space) : std::string::npos;
-    if (next != std::string::npos)
-      {
-      label.replace(space, next - space, "\n");
-      }
-    return label;
-    };
-  const auto placeLabels = [&](std::size_t setIndex, double spacing, bool dropOverlapping, bool stacked, bool inner)
-    {
-    const TickSet& set = axis.Sets[setIndex];
-    const bool sameLayout = !shownValues.empty() && static_cast<int>(setIndex) == previousSet &&
-      stacked == wasStacked && inner == wasInside;
-    const auto wasShown = [&](double value) -> bool
-      {
-      return sameLayout && std::any_of(shownValues.begin(), shownValues.end(), [&](double shown)
-        { return fabs(shown - value) < 0.25 * set.Step; });
-      };
-    Placement placement;
-    for (double value : set.Values)
-      {
-      std::array<double, 2> onEdge = {{0., 0.}};
-      if (findTick(value, onEdge.data()) && isInView({{onEdge[0], onEdge[1], onEdge[0], onEdge[1]}}))
-        {
-        placement.Values.push_back(value);
-        placement.Positions.push_back(onEdge);
-        }
-      }
-    placement.NumberOfTicks = placement.Values.size();
-    // (again after a tick is left out: the label of the next one may be longer)
-    while (!placement.Values.empty())
-      {
-      placement.Labels = this->GetLabels(axisIndex, placement.Values, set.Step);
-      for (std::string& label : placement.Labels)
-        {
-        label = stacked ? stack(label) : label;
-        }
-      placement.Boxes.clear();
-      std::size_t leftOut = placement.Values.size();
-      for (std::size_t tick = 0; tick < placement.Values.size(); tick++)
-        {
-        const std::array<double, 4> box =
-          getBox(placement.Positions[tick], this->GetLabelSize(renderer, placement.Labels[tick]));
-        // (without labels before: the room they need)
-        const bool stays = wasShown(placement.Values[tick]);
-        if (!isInView(box, stays || shownValues.empty() ? 0. : LAYOUT_MARGIN * this->PixelScale))
-          {
-          leftOut = tick;
-          break;
-          }
-        const double room = (stays ? HOLD_ROOM : 1.) * LABEL_SPACING * this->PixelScale;
-        const bool freeOfOthers = this->IsFree(box, this->Placed, room, room / 3.);
-        if (!freeOfOthers && (dropOverlapping || tick == 0 || tick + 1 == placement.Values.size()))
-          {
-          leftOut = tick;
-          break;
-          }
-        if (!freeOfOthers || !this->IsFree(box, placement.Boxes, spacing, 0.8 * spacing))
-          {
-          return Placement();
-          }
-        placement.Boxes.push_back(box);
-        }
-      if (leftOut == placement.Values.size())
-        {
-        return placement;
-        }
-      // (the first label has all the fields: the next one gets them, and may
-      // be out of the view too)
-      placement.Values.erase(placement.Values.begin() + leftOut);
-      placement.Positions.erase(placement.Positions.begin() + leftOut);
-      }
-    return Placement();
-    };
-  // First at the outer side only, with fewer ticks if needed (passes 0 and 1):
-  // at the inner one the labels are over the data
-  for (int pass = 0; pass < 4 && axis.Set < 0; pass++)
-    {
-    const bool outerOnly = pass < 2;
-    const bool dropOverlapping = pass % 2 > 0;
-    for (std::size_t setIndex = 0; setIndex < axis.Sets.size() && axis.Set < 0; setIndex++)
-      {
-      const TickSet& set = axis.Sets[setIndex];
-      // more ticks than now need more room: no changes back and forth for a
-      // small motion of the camera
-      const bool more = previousSet >= 0 && static_cast<int>(setIndex) < previousSet;
-      const double spacing = (more ? 3. : 1.8) * LABEL_SPACING * this->PixelScale;
-
-      // At the outer side of the edge, stacked if they are too wide for it; at
-      // the inner one, over the data, only if most of the labels would be out
-      // of the view (a zoom on the data)
-      Placement placement = placeLabels(setIndex, spacing, dropOverlapping, false, false);
-      bool stacked = false;
-      if (placement.Values.size() < set.Values.size())
-        {
-        Placement inTwoLines = placeLabels(setIndex, spacing, dropOverlapping, true, false);
-        if (inTwoLines.Values.size() > placement.Values.size())
-          {
-          placement = inTwoLines;
-          stacked = true;
-          }
-        }
-      // (back outside a little later than inside: no changes back and forth)
-      bool inside = false;
-      if (outerOnly)
-        {
-        if ((axis.Inside ? 3 : 4) * placement.Values.size() < 2 * placement.NumberOfTicks)
-          {
-          continue;
-          }
-        }
-      else
-        {
-        normal[0] = -normal[0];
-        normal[1] = -normal[1];
-        Placement inner = placeLabels(setIndex, spacing, dropOverlapping, false, true);
-        inside = 2 * inner.Values.size() > (axis.Inside ? 3 : 4) * placement.Values.size();
-        if (inside)
-          {
-          placement = inner;
-          stacked = false;
-          }
-        else
-          {
-          normal[0] = -normal[0];
-          normal[1] = -normal[1];
-          }
-        }
-      if (placement.Values.empty())
-        {
-        continue;
-        }
-      axis.Inside = axis.LabelsInside = inside;
-      axis.LayoutEdge = edge;
-      axis.LayoutStacked = stacked;
-      axis.LayoutValues = placement.Values;
-      const std::vector<double>& values = placement.Values;
-      const std::vector<std::array<double, 2> >& positions = placement.Positions;
-      const std::vector<std::string>& labels = placement.Labels;
-      const std::vector<std::array<double, 4> >& boxes = placement.Boxes;
-
-      axis.Set = static_cast<int>(setIndex);
-      axis.Labels = labels;
-      for (std::string& label : axis.Labels)
-        {
-        std::replace(label.begin(), label.end(), '\n', ' ');
-        }
-      while (axis.LabelActors.size() < labels.size())
-        {
-        vtkNew<vtkAxisTextActor> actor;
-        actor->PickableOff();
-        actor->DragableOff();
-        renderer->AddViewProp(actor);
-        axis.LabelActors.push_back(actor);
-        }
-      // minor ticks, as in the slice views: three between two labels (one or
-      // none if there is no room)
-      const double pixelsPerStep = set.Step / (axis.Maximum - axis.Minimum) * length;
-      int divisions = 4;
-      while (divisions > 1 && pixelsPerStep / divisions < MINOR_TICK_SPACING * this->PixelScale)
-        {
-        divisions /= 2;
-        }
-      const double minorStep = set.Step / divisions;
-      const int before = static_cast<int>(std::ceil((set.Values.front() - axis.Minimum) / minorStep));
-      const int after = static_cast<int>(std::ceil((axis.Maximum - set.Values.front()) / minorStep));
-      for (int minor = -before; divisions > 1 && minor <= after; minor++)
-        {
-        const double value = set.Values.front() + minor * minorStep;
-        std::array<double, 2> onEdge = {{0., 0.}};
-        const bool major = std::any_of(values.begin(), values.end(), [&](double labelled)
-          { return fabs(labelled - value) < 0.25 * minorStep; });
-        if (!major && findTick(value, onEdge.data()) && isInView({{onEdge[0], onEdge[1], onEdge[0], onEdge[1]}}))
-          {
-          const double minorLength = MINOR_TICK_LENGTH * this->PixelScale;
-          this->AddOverlayLine(onEdge[0], onEdge[1], onEdge[0] + normal[0] * minorLength,
-                               onEdge[1] + normal[1] * minorLength, false);
-          }
-        }
-      axis.PlacedLabels[0] = this->Placed.size();
-      axis.PlacedLabels[1] = this->Placed.size() + labels.size();
-      for (std::size_t tick = 0; tick < labels.size(); tick++)
-        {
-        const std::array<double, 4>& box = boxes[tick];
-        const std::array<double, 2>& onEdge = positions[tick];
-        this->AddOverlayLine(onEdge[0], onEdge[1], onEdge[0] + normal[0] * tickLength,
-                             onEdge[1] + normal[1] * tickLength);
-        vtkAxisTextActor* actor = axis.LabelActors[tick];
-        std::array<double, 2> size;
-        this->SetText(nullptr, actor, labels[tick], false, size);
-        const double middle[2] = {(box[0] + box[2]) / 2., (box[1] + box[3]) / 2.};
-        actor->PlaceAt(middle, 0., this->Moving);
-        actor->VisibilityOn();
-        this->Placed.push_back(box);
-        }
-      // the room for all the labels of the set, not only for the ones shown now:
-      // the name beside them does not move when one of them comes or goes
-      for (const std::string& label : this->GetLabels(axisIndex, set.Values, set.Step))
-        {
-        const std::array<double, 2>& size = this->GetLabelSize(renderer, stacked ? stack(label) : label);
-        axis.LabelsDepth = std::max(axis.LabelsDepth,
-                                    distance + fabs(normal[0]) * size[0] + fabs(normal[1]) * size[1]);
-        }
-      }
-    }
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceTextAlong(
-  vtkAxisTextActor* actor, const std::array<double, 2>& size, const double middle[2], Axis& axis, double distance,
-  bool hold)
-{
-  double direction[2] = {axis.Ends[1][0] - axis.Ends[0][0], axis.Ends[1][1] - axis.Ends[0][1]};
-  const double length = std::hypot(direction[0], direction[1]);
-  if (size[0] > (hold ? 1.3 : 1.15) * length)
-    {
-    return false;
-    }
-  // read from left to right; almost vertical: from the bottom to the top
-  const bool vertical = fabs(direction[0]) < (axis.TitleVertical ? 0.35 : 0.25) * length;
-  const double sign = (vertical ? direction[1] : direction[0]) < 0. ? -1. : 1.;
-  direction[0] *= sign / length;
-  direction[1] *= sign / length;
-  const double half = size[1] / 2.;
-  // the text as a row of squares, for the overlaps
-  const int numberOfSquares = std::max(1, static_cast<int>(std::ceil(size[0] / size[1])));
-  // (the text begins beyond the labels of its own axis)
-  std::vector<std::array<double, 4> > others(this->Placed.begin(), this->Placed.begin() + axis.PlacedLabels[0]);
-  others.insert(others.end(), this->Placed.begin() + axis.PlacedLabels[1], this->Placed.end());
-  const double last = actor->Distance;
-  distance += LABEL_GAP * this->PixelScale + half;
-  double center[2] = {0., 0.};
-  std::vector<std::array<double, 4> > boxes(numberOfSquares);
-  const auto moveTo = [&](double current)
-    {
-    center[0] = middle[0] + axis.Normal[0] * current;
-    center[1] = middle[1] + axis.Normal[1] * current;
-    for (int square = 0; square < numberOfSquares; square++)
-      {
-      const double along = numberOfSquares > 1 ?
-        (static_cast<double>(square) / (numberOfSquares - 1) - 0.5) * (size[0] - size[1]) : 0.;
-      const double x = center[0] + along * direction[0], y = center[1] + along * direction[1];
-      boxes[square] = {{x - half, y - half, x + half, y + half}};
-      }
-    };
-  const double free = this->FirstFree(distance, distance + 21. * this->PixelScale, [&](double current) -> bool
-    {
-    moveTo(current);
-    const bool stays = hold && fabs(current - last) <= 4. * this->PixelScale;
-    const double room = (stays ? HOLD_ROOM : 1.) * this->PixelScale;
-    const double border = stays ? 0. : LAYOUT_MARGIN * this->PixelScale;
-    return std::all_of(boxes.begin(), boxes.end(), [&](const std::array<double, 4>& box)
-      {
-      return box[0] >= border && box[1] >= border && box[2] <= this->ViewSize[0] - border &&
-        box[3] <= this->ViewSize[1] - border && this->IsFree(box, others, LABEL_SPACING * room, 2. * room) &&
-        !this->IsOverAxis(box);
-      });
-    });
-  if (free < 0.)
-    {
-    return false;
-    }
-  // (the last distance tried is not always the one found)
-  moveTo(free);
-  this->Placed.insert(this->Placed.end(), boxes.begin(), boxes.end());
-  axis.TitleVertical = vertical;
-  actor->Distance = free;
-  actor->PlaceAt(center, vtkMath::DegreesFromRadians(atan2(direction[1], direction[0])), this->Moving);
-  actor->VisibilityOn();
-  return true;
-}
-
-//---------------------------------------------------------------------------
-void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ChooseGrid(int axisIndex)
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ChooseLabels(vtkRenderer* renderer, int axisIndex)
 {
   Axis& axis = this->Axes[axisIndex];
-  if (axis.Set >= 0)
+  const int edge = axis.EdgeU + 2 * axis.EdgeV;
+  if (axis.ShownEdge != edge)
     {
-    axis.GridSet = axis.Set;
+    axis.ShownChoice = 0;
+    axis.ShownValues.clear();
+    }
+  std::vector<double> ticks;
+  std::vector<std::array<double, 2> > positions;
+  for (double value : axis.Ticks.Values)
+    {
+    std::array<double, 2> onEdge = {{0., 0.}};
+    if (axis.OnScreen && axis.InView && this->FindTick(axisIndex, value, onEdge.data()))
+      {
+      ticks.push_back(value);
+      positions.push_back(onEdge);
+      }
+    }
+  const double step = axis.Ticks.Step;
+  const bool wasInclined = axis.Inclined;
+  const auto wasShown = [&](double value)
+    {
+    return axis.Inclined == wasInclined && std::any_of(axis.ShownValues.begin(), axis.ShownValues.end(), [&](double shown)
+      { return fabs(shown - value) < 0.25 * step; });
+    };
+  // The labels of some ticks, without the ones over a text of the other axes
+  // (near a corner): false if they overlap, or if they are not enough
+  bool overLetters = false, overAll = false;
+  const auto choose = [&](std::vector<std::size_t> chosen, double spacing, bool withoutSecond)
+    {
+    spacing *= LABEL_SPACING * this->PixelScale;
+    for (bool changed = true; changed;)
+      {
+      changed = false;
+      if (chosen.size() < MINIMUM_NUMBER_OF_LABELS)
+        {
+        return false;
+        }
+      axis.Values.clear();
+      axis.Centers.resize(chosen.size());
+      axis.Boxes.resize(chosen.size());
+      for (std::size_t tick : chosen)
+        {
+        axis.Values.push_back(ticks[tick]);
+        }
+      axis.Labels = this->GetLabels(axisIndex, axis.Values, step);
+      for (std::size_t label = 0; label < chosen.size() && !changed; label++)
+        {
+        const double room = (wasShown(axis.Values[label]) ? HOLD_ROOM : 1.) * LABEL_SPACING * this->PixelScale;
+        this->PlaceLabel(axis, positions[chosen[label]], this->GetLabelSize(renderer, axis.Labels[label]),
+                         axis.Centers[label], axis.Boxes[label]);
+        if (!overAll && !std::all_of(axis.Boxes[label].begin(), axis.Boxes[label].end(),
+              [&](const std::array<double, 4>& box)
+              { return this->IsFreeOfOthers(box, axisIndex, room, room / 3., overLetters); }))
+          {
+          // again without it: the next one may be longer
+          chosen.erase(chosen.begin() + label);
+          changed = true;
+          }
+        }
+      if (!changed && withoutSecond)
+        {
+        chosen.erase(chosen.begin() + 1);
+        withoutSecond = false;
+        changed = true;
+        }
+      }
+    for (std::size_t label = 1; label < chosen.size() && !overAll; label++)
+      {
+      if (axis.Inclined)
+        {
+        // the distance of two parallel lines of text
+        const std::array<double, 2>&from = positions[chosen[label - 1]], &to = positions[chosen[label]];
+        if (fabs((to[0] - from[0]) * sin(axis.Angle) - (to[1] - from[1]) * cos(axis.Angle)) <
+            0.9 * this->GetLabelSize(renderer, axis.Labels[label])[1] + 0.2 * spacing)
+          {
+          return false;
+          }
+        }
+      else if (vtkInternal::Overlap(axis.Boxes[label][0], axis.Boxes[label - 1][0], spacing, 0.8 * spacing))
+        {
+        return false;
+        }
+      }
+    return true;
+    };
+  // Labels at all the ticks; at all but the one beside the first label, the
+  // longest one; at one in two, in four...: the first ones that do not overlap. Always
+  // the same ones, at the rounder values. More labels than now need more room,
+  // the ones shown less: no changes back and forth for a small motion of the
+  // camera
+  const int numberOfTicks = static_cast<int>(ticks.size());
+  axis.NumberOfTicksOnEdge = numberOfTicks;
+  std::vector<std::vector<std::size_t> > choices;
+  const auto addChoice = [&](const std::function<bool(std::size_t)>& condition)
+    {
+    choices.emplace_back();
+    for (std::size_t tick = 0; tick < ticks.size(); tick++)
+      {
+      if (condition(tick))
+        {
+        choices.back().push_back(tick);
+        }
+      }
+    };
+  addChoice([](std::size_t) { return true; });
+  const int withoutSecondLabel = numberOfTicks > 3 ? 2 : -1;
+  if (withoutSecondLabel > 0)
+    {
+    // (without the second label shown)
+    addChoice([](std::size_t) { return true; });
+    }
+  for (int stride = 2; stride < numberOfTicks; stride *= 2)
+    {
+    addChoice([&, stride](std::size_t tick) { return std::llround(ticks[tick] / step) % stride == 0; });
+    }
+  const int pairOfTicks = 1 << 8;
+  // inclined, away from the axis, they need along it only their height
+  axis.InclinedToRight = axis.Normal[0] > (axis.InclinedToRight ? -0.15 : 0.15);
+  const double sign = axis.InclinedToRight ? 1. : -1.;
+  const double maximum = vtkMath::RadiansFromDegrees(MAXIMUM_INCLINATION);
+  const double inclination =
+    std::max(-maximum, std::min(maximum, atan2(sign * axis.Normal[1], sign * axis.Normal[0])));
+  // First level, then inclined, then without a letter at a corner that takes
+  // their room; at last two of them in any case
+  for (int attempt = 0; attempt < 4 && !axis.Choice && numberOfTicks > 1; attempt++)
+    {
+    axis.Inclined = attempt > 0;
+    axis.Angle = axis.Inclined ? inclination : 0.;
+    overLetters = attempt > 1;
+    overAll = attempt > 2;
+    if (overAll)
+      {
+      choose({0, ticks.size() - 1}, 0., false);
+      axis.Choice = pairOfTicks;
+      break;
+      }
+    const int shown = axis.Inclined || !wasInclined ? axis.ShownChoice : pairOfTicks;
+    for (int choice = 1; choice <= static_cast<int>(choices.size()) && !axis.Choice; choice++)
+      {
+      if (choose(choices[choice - 1],
+                 choice == shown ? SPACING_SHOWN : (choice < shown ? SPACING_MORE : SPACING_NEW),
+                 choice == withoutSecondLabel))
+        {
+        axis.Choice = choice;
+        }
+      }
+    // else two ticks: the ones shown, or the farthest from each other
+    for (int hold = 1; hold >= 0 && !axis.Choice; hold--)
+      {
+      for (int distance = numberOfTicks - 1; distance > 0 && !axis.Choice; distance--)
+        {
+        for (int first = 0; first + distance < numberOfTicks && !axis.Choice; first++)
+          {
+          const std::size_t second = first + distance;
+          if ((!hold || (axis.ShownChoice && wasShown(ticks[first]) && wasShown(ticks[second]))) &&
+              choose({static_cast<std::size_t>(first), second}, hold ? SPACING_SHOWN : (wasInclined && !axis.Inclined ? SPACING_MORE : SPACING_NEW), false))
+            {
+            axis.Choice = pairOfTicks;
+            }
+          }
+        }
+      }
+    }
+  if (axis.Choice && overLetters)
+    {
+    this->RemoveLetters([&](const PlacedText& letter)
+      {
+      return letter.Axis != axisIndex && std::any_of(axis.Boxes.begin(), axis.Boxes.end(),
+        [&](const std::vector<std::array<double, 4> >& boxes)
+        {
+        return std::any_of(boxes.begin(), boxes.end(), [&](const std::array<double, 4>& box)
+          { return vtkInternal::Overlap(box, letter.Box, LABEL_SPACING * this->PixelScale / 2., 0.); });
+        });
+      });
+    }
+  if (!axis.Choice)
+    {
+    axis.Labels.clear();
+    axis.Values.clear();
+    axis.Centers.clear();
+    axis.Boxes.clear();
+    }
+  axis.ShownEdge = edge;
+  axis.ShownChoice = axis.Choice;
+  axis.ShownValues = axis.Values;
+}
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::FindTick(int axisIndex, double value,
+                                                                     double display[2]) const
+{
+  // the coordinate along the edge: a side of one of its two faces
+  const Axis& axis = this->Axes[axisIndex];
+  int u = 0, v = 0, faceU = 0, faceV = 0;
+  FaceAxes(axisIndex, u, v);
+  FaceAxes(u, faceU, faceV);
+  const Face& face = this->Faces[u][axis.EdgeU];
+  const int stride = axisIndex == faceU ? 1 : SAMPLES;
+  const int offset = axis.EdgeV * (SAMPLES - 1) * (axisIndex == faceU ? SAMPLES : 1);
+  for (int sample = 0; sample < SAMPLES - 1; sample++)
+    {
+    const double from = face.World[3 * (offset + stride * sample) + axis.Coordinate];
+    const double to = face.World[3 * (offset + stride * (sample + 1)) + axis.Coordinate];
+    // (a jump of the longitude, e.g. beyond the pole, has no ticks)
+    if (fabs(to - from) > 0.5 * (axis.Maximum - axis.Minimum))
+      {
+      continue;
+      }
+    if ((from <= value && value < to) || (to < value && value <= from) || (sample == SAMPLES - 2 && value == to))
+      {
+      double t[3] = {0., 0., 0.};
+      t[u] = axis.EdgeU;
+      t[v] = axis.EdgeV;
+      t[axisIndex] = (sample + (from == to ? 0. : (value - from) / (to - from))) / (SAMPLES - 1);
+      return this->PointToDisplay(t, display);
+      }
+    }
+  return false;
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceLetters(int axisIndex)
+{
+  Axis& axis = this->Axes[axisIndex];
+  if (!axis.OnScreen || !axis.InView)
+    {
     return;
     }
-  // no labels in this render: the lines stay; the first time a few of them
-  const std::size_t few = 5;
-  for (std::size_t set = 0; set < axis.Sets.size() && axis.GridSet < 0; set++)
+  const double visible = std::hypot(axis.Ends[1][0] - axis.Ends[0][0], axis.Ends[1][1] - axis.Ends[0][1]);
+  for (int end = 0; end < 2 && visible > 0.; end++)
     {
-    if (axis.Sets[set].Values.size() <= few || set + 1 == axis.Sets.size())
+    // (north and east, as the compass of the slice views)
+    if (axis.Clipped[end] || (axis.Letters[end] != "N" && axis.Letters[end] != "E"))
       {
-      axis.GridSet = static_cast<int>(set);
+      continue;
+      }
+    // at the corner of the cube, away from it: between the labels of the axis
+    // and the ones of the axis that begins there
+    const double *from = axis.Ends[end], *other = axis.Ends[1 - end];
+    const std::array<double, 2>& size = axis.LetterSizes[end];
+    // (two letters at one corner: each beyond the end of its own axis)
+    const bool shared = std::any_of(this->Axes, this->Axes + 3, [&](const Axis& second)
+      {
+      const auto isHere = [&](int secondEnd)
+        {
+        return (second.Letters[secondEnd] == "N" || second.Letters[secondEnd] == "E") &&
+          std::hypot(second.Ends[secondEnd][0] - from[0], second.Ends[secondEnd][1] - from[1]) < 0.01;
+        };
+      return &second != &axis && second.OnScreen && second.InView && (isHere(0) || isHere(1));
+      });
+    double direction[2] = {0., 0.}, middle[2] = {0., 0.};
+    for (int side = 0; side < 2; side++)
+      {
+      const double along = (from[side] - other[side]) / visible;
+      direction[side] = shared ? along : (along + axis.Normal[side]) / sqrt(2.);
+      }
+    const double away = LABEL_GAP * this->PixelScale +
+      fabs(direction[0]) * size[0] / 2. + fabs(direction[1]) * size[1] / 2.;
+    for (int side = 0; side < 2; side++)
+      {
+      middle[side] = from[side] + direction[side] * away;
+      }
+    const std::array<double, 4> box = {{middle[0] - size[0] / 2., middle[1] - size[1] / 2.,
+                                        middle[0] + size[0] / 2., middle[1] + size[1] / 2.}};
+    if (!this->IsFreeOfOthers(box, axisIndex, 0., 0.))
+      {
+      continue;
+      }
+    this->Placed.push_back({box, axisIndex, axis.LetterActors[end]});
+    axis.LetterActors[end]->PlaceAt(middle, 0., this->Moving);
+    axis.LetterActors[end]->VisibilityOn();
+    }
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceLabels(vtkRenderer* renderer, int axisIndex)
+{
+  Axis& axis = this->Axes[axisIndex];
+  this->ChooseLabels(renderer, axisIndex);
+  if (axis.Labels.empty())
+    {
+    this->RemoveLetters([axisIndex](const PlacedText& letter) { return letter.Axis == axisIndex; });
+    return;
+    }
+  this->DrawTicks(axisIndex);
+  while (axis.LabelActors.size() < axis.Labels.size())
+    {
+    vtkNew<vtkAxisTextActor> actor;
+    actor->PickableOff();
+    actor->DragableOff();
+    renderer->AddViewProp(actor);
+    axis.LabelActors.push_back(actor);
+    }
+  for (std::size_t label = 0; label < axis.Labels.size(); label++)
+    {
+    vtkAxisTextActor* actor = axis.LabelActors[label];
+    std::array<double, 2> size;
+    this->SetText(nullptr, actor, axis.Labels[label], false, size);
+    actor->PlaceAt(axis.Centers[label].data(), vtkMath::DegreesFromRadians(axis.Angle), this->Moving);
+    actor->VisibilityOn();
+    for (const std::array<double, 4>& box : axis.Boxes[label])
+      {
+      this->Placed.push_back({box, axisIndex, nullptr});
       }
     }
 }
@@ -1979,99 +2022,105 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::ChooseGrid(int axisI
 void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::PlaceTitle(int axisIndex)
 {
   Axis& axis = this->Axes[axisIndex];
-  axis.TitleActor->VisibilityOff();
-  axis.UnitActor->VisibilityOff();
-  axis.LetterActors[0]->VisibilityOff();
-  axis.LetterActors[1]->VisibilityOff();
-  if (!axis.OnScreen)
+  double direction[2] = {(axis.Ends[1][0] - axis.Ends[0][0]), (axis.Ends[1][1] - axis.Ends[0][1])};
+  const double visible = std::hypot(direction[0], direction[1]);
+  if (axis.Labels.empty() || !(visible > 0.))
     {
     return;
     }
-  // (the part of the edge in the view)
-  const double *a = axis.Ends[0], *b = axis.Ends[1];
-  const double length = std::hypot(b[0] - a[0], b[1] - a[1]);
-  if (!axis.InView || !(length > 0.))
+  // read from left to right; almost vertical: from the bottom to the top
+  const bool vertical = fabs(direction[0]) < (axis.TitleVertical ? 0.35 : 0.25) * visible;
+  const double sign = (vertical ? direction[1] : direction[0]) < 0. ? -1. : 1.;
+  direction[0] *= sign / visible;
+  direction[1] *= sign / visible;
+
+  // At the middle of the part of the axis in the view, beyond its labels and
+  // the texts of the other axes that would be under it. The first label, with
+  // all the fields, is much longer than the others: as the texts of the other
+  // axes, it counts the less the farther it is along the axis (gradually: no
+  // jumps)
+  const std::array<double, 2>& size = axis.TitleSize;
+  const double gap = LABEL_GAP * this->PixelScale;
+  const double middle[2] = {(axis.Ends[0][0] + axis.Ends[1][0]) / 2., (axis.Ends[0][1] + axis.Ends[1][1]) / 2.};
+  const double ticksEnd = TICK_LENGTH * this->PixelScale;
+  double depth = ticksEnd;
+  const auto moveBeyond = [&](const std::array<double, 4>& box, bool always)
     {
-    return;
-    }
-  // (labels at the inner side: the letters and the name rather at the outer
-  // one, not over the data)
-  const double inner[2] = {axis.Normal[0], axis.Normal[1]};
-  const auto setSide = [&axis, &inner](bool outer)
-    {
-    axis.Normal[0] = outer ? -inner[0] : inner[0];
-    axis.Normal[1] = outer ? -inner[1] : inner[1];
+    const double half[2] = {(box[2] - box[0]) / 2., (box[3] - box[1]) / 2.};
+    const double from[2] = {(box[0] + box[2]) / 2. - middle[0], (box[1] + box[3]) / 2. - middle[1]};
+    const double away = from[0] * axis.Normal[0] + from[1] * axis.Normal[1];
+    const double extent = fabs(axis.Normal[0]) * half[0] + fabs(axis.Normal[1]) * half[1];
+    const double room = fabs(from[0] * direction[0] + from[1] * direction[1]) - size[0] / 2. -
+      fabs(direction[0]) * half[0] - fabs(direction[1]) * half[1];
+    const double weight = always ? 1. :
+      std::min(1., std::max(0., 1. - room / (TITLE_REACH * this->PixelScale)));
+    if (away + extent > depth && away - extent < depth + 2. * gap + size[1])
+      {
+      depth = std::max(depth, ticksEnd + weight * (away + extent - ticksEnd));
+      }
     };
-  for (int end = 0; end < 2; end++)
+  for (std::size_t label = axis.Boxes.size(); label > 0; label--)
     {
-    const int before = axis.LetterPlaces[end];
-    axis.LetterPlaces[end] = 0;
-    // (north and east, as the compass of the slice views)
-    if (axis.Clipped[end] || (axis.Letters[end] != "N" && axis.Letters[end] != "E"))
+    for (const std::array<double, 4>& box : axis.Boxes[label - 1])
       {
-      continue;
-      }
-    // beside the end, in line with the labels (1: at the other side of them, 2:
-    // at their side), or beyond it (3)
-    const double *from = end ? b : a, *other = end ? a : b;
-    const double along[2] = {(from[0] - other[0]) / length, (from[1] - other[1]) / length};
-    const double distance = (TICK_LENGTH + LABEL_GAP) * this->PixelScale;
-    for (int place = axis.LabelsInside ? 1 : 2; place < 4 && !axis.LetterPlaces[end]; place++)
-      {
-      setSide(place == 1);
-      if (this->PlaceText(axis.LetterActors[end], axis.LetterSizes[end], from, place == 3 ? along : axis.Normal,
-                          distance, place == 3 ? 40. * this->PixelScale : distance, false, place == before))
-        {
-        axis.LetterPlaces[end] = place;
-        }
-      }
-    setSide(false);
-    }
-  const double middle[2] = {(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.};
-  // along the axis (1: at the side without labels, 2: beyond them); no room
-  // (e.g. a narrow view, a short axis): horizontal, beyond them too, not in a
-  // gap between two labels that closes when the cube turns (3). The unit alone
-  // (4 to 6) if there is no room for the name either
-  const int before = axis.TitlePlace;
-  axis.TitlePlace = 0;
-  // (a name without values means nothing)
-  for (int place = 1; place < (axis.Unit.empty() ? 4 : 7) && !axis.Labels.empty() && !axis.TitlePlace; place++)
-    {
-    const bool unit = place > 3;
-    const int way = unit ? place - 3 : place;
-    if (way == 1 && !axis.LabelsInside)
-      {
-      continue;
-      }
-    vtkAxisTextActor* actor = unit ? axis.UnitActor : axis.TitleActor;
-    const std::array<double, 2>& size = unit ? axis.UnitSize : axis.TitleSize;
-    setSide(way == 1);
-    const bool placed = way < 3 ?
-      this->PlaceTextAlong(actor, size, middle, axis, way == 1 ? 0. : axis.LabelsDepth, place == before) :
-      this->PlaceText(actor, size, middle, axis.Normal, axis.LabelsDepth + 1.2 * LABEL_SPACING * this->PixelScale,
-                      200. * this->PixelScale, true, place == before);
-    axis.TitlePlace = placed ? place : 0;
-    }
-  // the unit after a number, on its line, as in the slice views (7 and more:
-  // the same number as before if possible)
-  const int numberOfLabels = static_cast<int>(axis.Labels.size());
-  for (int turn = 0; turn <= numberOfLabels && !axis.Unit.empty() && !axis.TitlePlace; turn++)
-    {
-    const int label = turn == 0 ? before - 7 : turn - 1;
-    if (label < 0 || label >= numberOfLabels)
-      {
-      continue;
-      }
-    const std::array<double, 4> box = this->Placed[axis.PlacedLabels[0] + label];
-    const double from[2] = {box[2], (box[1] + box[3]) / 2.}, right[2] = {1., 0.};
-    const double distance = LABEL_SPACING * this->PixelScale;
-    if (this->PlaceText(axis.UnitActor, axis.UnitSize, from, right, distance, distance + 2. * this->PixelScale, true,
-                        turn == 0))
-      {
-      axis.TitlePlace = 7 + label;
+      moveBeyond(box, label > 1);
       }
     }
-  setSide(false);
+  for (const PlacedText& other : this->Placed)
+    {
+    if (other.Axis != axisIndex)
+      {
+      moveBeyond(other.Box, false);
+      }
+    }
+  const double half = size[1] / 2.;
+  const double center[2] = {middle[0] + axis.Normal[0] * (depth + gap + half),
+                            middle[1] + axis.Normal[1] * (depth + gap + half)};
+  const double angle = atan2(direction[1], direction[0]);
+  for (const std::array<double, 4>& box : vtkInternal::GetSquares(center, angle, size))
+    {
+    this->Placed.push_back({box, axisIndex, nullptr});
+    }
+  axis.TitleVertical = vertical;
+  axis.TitleActor->PlaceAt(center, vtkMath::DegreesFromRadians(angle), this->Moving);
+  axis.TitleActor->VisibilityOn();
+}
+
+//---------------------------------------------------------------------------
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::DrawTicks(int axisIndex)
+{
+  const Axis& axis = this->Axes[axisIndex];
+  const std::vector<double>& ticks = axis.Ticks.Values;
+  this->AddOverlayLine(axis.Edge[0][0], axis.Edge[0][1], axis.Edge[1][0], axis.Edge[1][1]);
+  const auto draw = [&](double value, bool major, double opacity)
+    {
+    const double length = (major ? TICK_LENGTH : MINOR_TICK_LENGTH) * this->PixelScale;
+    double onEdge[2] = {0., 0.};
+    if (this->FindTick(axisIndex, value, onEdge))
+      {
+      this->AddOverlayLine(onEdge[0], onEdge[1], onEdge[0] + axis.Normal[0] * length,
+                           onEdge[1] + axis.Normal[1] * length, major, opacity);
+      }
+    };
+  for (double value : ticks)
+    {
+    draw(value, true, 1.);
+    }
+  // the minor ones fade where the axis is short on the screen
+  const int divisions = MINOR_TICKS + 1;
+  const double minorStep = axis.Ticks.Step / divisions;
+  const double spacing = minorStep / (axis.Maximum - axis.Minimum) * axis.Length / this->PixelScale;
+  const double opacity =
+    std::min(1., (spacing - MINOR_TICK_SPACING[0]) / (MINOR_TICK_SPACING[1] - MINOR_TICK_SPACING[0]));
+  const int before = static_cast<int>(std::ceil((ticks.front() - axis.Minimum) / minorStep));
+  const int after = static_cast<int>(std::ceil((axis.Maximum - ticks.front()) / minorStep));
+  for (int minor = -before; opacity > 0. && minor <= after; minor++)
+    {
+    if (minor % divisions)
+      {
+      draw(ticks.front() + minor * minorStep, false, opacity);
+      }
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -2194,7 +2243,7 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::UpdateWalls(vtkRende
       {
       const int endU = edge % 2, endV = edge / 2;
       if ((!this->Faces[u][endU].Visible && !this->Faces[v][endV].Visible) ||
-          (this->Axes[axis].OnScreen && this->Axes[axis].EdgeU == endU && this->Axes[axis].EdgeV == endV))
+          (!this->Axes[axis].Labels.empty() && this->Axes[axis].EdgeU == endU && this->Axes[axis].EdgeV == endV))
         {
         continue;
         }
@@ -2229,7 +2278,6 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Hide(bool lettersToo
     axis.Labels.clear();
     axis.EdgeU = axis.EdgeV = -1;
     axis.TitleActor->VisibilityOff();
-    axis.UnitActor->VisibilityOff();
     axis.LetterActors[0]->VisibilityOff();
     axis.LetterActors[1]->VisibilityOff();
     for (vtkTextActor* actor : axis.LabelActors)
@@ -2294,10 +2342,26 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Update()
   // the camera of this render
   const int* size = renderer->GetSize();
   const bool sameSize = this->ViewSize[0] == size[0] && this->ViewSize[1] == size[1];
+  const View lastView = {{{this->ViewSize[0], this->ViewSize[1]}}, this->PixelScale, this->NumberOfBuilds,
+                         {this->Axes[0], this->Axes[1], this->Axes[2]}};
   this->ViewSize[0] = size[0];
   this->ViewSize[1] = size[1];
   vtkRenderWindow* renderWindow = renderer->GetRenderWindow();
-  this->PixelScale = renderWindow && renderWindow->GetDPI() > 0 ? std::max(1., renderWindow->GetDPI() / 72.) : 1.;
+  this->PixelScale = renderWindow && renderWindow->GetDPI() > 0 ? std::max(0.25, renderWindow->GetDPI() / 72.) : 1.;
+  // a picture of the view, with another size, does not change the labels on
+  // the screen
+  if (!sameSize || this->PixelScale != lastView.Scale)
+    {
+    if (this->OtherView.Size[0] == size[0] && this->OtherView.Size[1] == size[1] &&
+        this->OtherView.Scale == this->PixelScale && this->OtherView.Build == this->NumberOfBuilds)
+      {
+      for (int axis = 0; axis < 3; axis++)
+        {
+        static_cast<AxisMemory&>(this->Axes[axis]) = this->OtherView.Axes[axis];
+        }
+      }
+    this->OtherView = lastView;
+    }
   vtkCamera* camera = renderer->GetActiveCamera();
   vtkNew<vtkMatrix4x4> projection;
   vtkMatrix4x4::Multiply4x4(camera->GetCompositeProjectionTransformMatrix(renderer->GetTiledAspectRatio(), 0., 1.),
@@ -2358,20 +2422,40 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Update()
 
   this->Overlay.Reset();
   this->Placed.clear();
-  bool gridChanged = false;
+  int previousEdges[3] = {-1, -1, -1};
   for (int axis = 0; axis < 3; axis++)
     {
-    const int previousSet = this->Axes[axis].GridSet;
+    previousEdges[axis] = this->Axes[axis].PreferredEdge;
     this->ChooseEdge(axis, center);
-    this->PlaceTicks(renderer, axis, center);
-    this->ChooseGrid(axis);
-    gridChanged = gridChanged || this->Axes[axis].GridSet != previousSet;
+    }
+  for (int axis = 0; axis < 3; axis++)
+    {
+    this->ChooseInnerEdge(axis, previousEdges[axis]);
+    this->PlaceEdge(axis, center);
+    }
+  for (int axis = 0; axis < 3; axis++)
+    {
+    this->PlaceLetters(axis);
+    }
+  for (int pass = 0; pass < 2; pass++)
+    {
+    for (int first = 0; first < 2; first++)
+      {
+      if (this->Axes[this->Order[first + 1]].Length < HOLD_ORDER * this->Axes[this->Order[first]].Length)
+        {
+        std::swap(this->Order[first], this->Order[first + 1]);
+        }
+      }
+    }
+  for (int axis : this->Order)
+    {
+    this->PlaceLabels(renderer, axis);
     }
   for (int axis = 0; axis < 3; axis++)
     {
     this->PlaceTitle(axis);
     }
-  if (gridChanged || this->GridBuild != this->NumberOfBuilds)
+  if (this->GridBuild != this->NumberOfBuilds)
     {
     this->GridBuild = this->NumberOfBuilds;
     this->BuildGrids();
@@ -2398,7 +2482,6 @@ vtkMRMLAstroThreeDAxesDisplayableManager::~vtkMRMLAstroThreeDAxesDisplayableMana
     for (vtkInternal::Axis& axis : this->Internal->Axes)
       {
       renderer->RemoveViewProp(axis.TitleActor);
-      renderer->RemoveViewProp(axis.UnitActor);
       renderer->RemoveViewProp(axis.LetterActors[0]);
       renderer->RemoveViewProp(axis.LetterActors[1]);
       for (vtkTextActor* actor : axis.LabelActors)
@@ -2605,6 +2688,18 @@ std::string vtkMRMLAstroThreeDAxesDisplayableManager::GetTickLabels(int axisInde
 }
 
 //---------------------------------------------------------------------------
+int vtkMRMLAstroThreeDAxesDisplayableManager::GetNumberOfTicks(int axisIndex)
+{
+  return axisIndex < 0 || axisIndex > 2 ? 0 : static_cast<int>(this->Internal->Axes[axisIndex].Ticks.Values.size());
+}
+
+//---------------------------------------------------------------------------
+int vtkMRMLAstroThreeDAxesDisplayableManager::GetNumberOfTicksOnEdge(int axisIndex)
+{
+  return axisIndex < 0 || axisIndex > 2 ? 0 : this->Internal->Axes[axisIndex].NumberOfTicksOnEdge;
+}
+
+//---------------------------------------------------------------------------
 std::string vtkMRMLAstroThreeDAxesDisplayableManager::GetTitle(int axisIndex)
 {
   if (axisIndex < 0 || axisIndex > 2)
@@ -2612,8 +2707,7 @@ std::string vtkMRMLAstroThreeDAxesDisplayableManager::GetTitle(int axisIndex)
     return std::string();
     }
   const auto& axis = this->Internal->Axes[axisIndex];
-  return axis.TitleActor->GetVisibility() ? axis.Title :
-    (axis.UnitActor->GetVisibility() ? axis.Unit : std::string());
+  return axis.Labels.empty() ? std::string() : axis.Title;
 }
 
 //---------------------------------------------------------------------------
@@ -2656,7 +2750,6 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::Create()
     for (vtkInternal::Axis& axis : this->Internal->Axes)
       {
       renderer->AddViewProp(axis.TitleActor);
-      renderer->AddViewProp(axis.UnitActor);
       renderer->AddViewProp(axis.LetterActors[0]);
       renderer->AddViewProp(axis.LetterActors[1]);
       }

@@ -147,7 +147,9 @@ void ApplyWCSAxes(const char* viewClass, bool visible)
     {
     vtkMRMLAbstractViewNode* viewNode = vtkMRMLAbstractViewNode::SafeDownCast(node);
     // (not the view of the headset, a class derived from the 3D views)
-    if (viewNode && !strcmp(viewNode->GetClassName(), viewClass))
+    // (axes already shown keep their style, chosen in the view)
+    if (viewNode && !strcmp(viewNode->GetClassName(), viewClass) &&
+        visible != (viewNode->GetRulerType() != vtkMRMLAbstractViewNode::RulerTypeNone))
       {
       MRMLNodeModifyBlocker blocker(viewNode);
       if (visible)

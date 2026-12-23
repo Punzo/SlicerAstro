@@ -220,6 +220,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.test_Figures()
         self.setUp()
         self.test_WCSAxesSettings()
+        self.setUp()
         self.test_ExportViews()
         self.setUp()
         self.test_ExportMovies()
@@ -423,10 +424,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         camera.Elevation(20.0)
         camera.OrthogonalizeViewUp()
 
-        def assertThirdAxis(unit, letter):
+        def assertThirdAxis(unit, letter, spectralType):
             axes3D = self.axes3DManager(view3D)
-            self.waitUntil(lambda: view3D.forceRender() or unit in axes3D.GetTitle(2))
-            self.assertIn(unit, axes3D.GetTitle(2))
+            title = f"{spectralType} ({unit})"
+            self.waitUntil(lambda: view3D.forceRender() or axes3D.GetTitle(2) == title)
+            self.assertEqual(axes3D.GetTitle(2), title)
             self.assertEqual({viewNode.GetAxisLabel(index) for index in range(6)},
                              {"N", "S", "E", "W", "-" + letter, "+" + letter})
             for name in layoutManager.sliceViewNames():
@@ -441,7 +443,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                          and actors.GetItemAsObject(index).GetVisibility()]
                 self.assertTrue(any(text.endswith(unit) for text in texts), f"{name}: {texts}")
 
-        assertThirdAxis("MHz", "f")
+        assertThirdAxis("MHz", "f", "FREQ")
 
         def select(option):
             spectralAxis.setCurrentIndex(spectralAxis.findData(option))
@@ -452,13 +454,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         radio = scrubber.currentValue()
         self.assertEqual(Astro.spectralUnit(volume), "km/s")
         self.assertEqual(scrubber.currentIndex, 5)
-        assertThirdAxis("km/s", "v")
+        assertThirdAxis("km/s", "v", "VRAD")
         select(D.SpectralAxisOpticalVelocity)
         self.waitUntil(lambda: abs(scrubber.currentValue() - radio) > 1e-3)
         # positive velocities: optical (c z) above radio (c z / (1 + z))
         self.assertGreater(scrubber.currentValue(), radio + 1.0)
         self.assertIn("VOPT", Astro.spectralLabel(volume))
         self.assertEqual(scrubber.currentIndex, 5)
+        assertThirdAxis("km/s", "v", "VOPT")
         optical = scrubber.currentValue()
         logic = slicer.modules.astrovolume.logic()
         self.assertTrue(logic.IsOpticalVelocityDefinition(volume))
@@ -502,6 +505,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.waitUntil(lambda: abs(scrubber.currentValue() - frequency) < 1e-6)
         self.assertEqual(volume.GetAstroVolumeDisplayNode().GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
         self.assertFalse(logic.IsOpticalVelocityDefinition(volume))
+        # the sky frame of the panel, in the 3D view too: l and b, and back
+        axes3D = self.axes3DManager(view3D)
+        skyFrame = slicer.util.findChild(workbench().inspector, "InfoSkyFrame")
+        frame = skyFrame.currentIndex
+        for index, names in ((skyFrame.findText("Galactic"), {"l", "b"}), (frame, {"RA", "Dec"})):
+            skyFrame.setCurrentIndex(index)
+            self.waitUntil(lambda: view3D.forceRender() or {axes3D.GetTitle(0), axes3D.GetTitle(1)} == names)
+            self.assertEqual({axes3D.GetTitle(0), axes3D.GetTitle(1)}, names)
         slicer.mrmlScene.RemoveNode(other)
         self.wait(1.0)
 
@@ -3511,9 +3522,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             # (the view of the headset has a class of its own)
             return {node.GetRulerType() != none for node in slicer.util.getNodesByClass(viewClass)
                     if node.GetClassName() == viewClass}
+        boxes = {viewClass: slicer.util.findChild(page, f"Settings{key.split('/')[1]}CheckBox")
+                 for viewClass, key in keys.items()}
         try:
-            boxes = {viewClass: slicer.util.findChild(page, f"Settings{key.split('/')[1]}CheckBox")
-                     for viewClass, key in keys.items()}
             for viewClass, other in (tuple(keys), tuple(keys)[::-1]):
                 before = shown(other)
                 for visible in (False, True, False):
@@ -3542,6 +3553,15 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertTrue(bars[key].wcsAxesButton.checked)
             bars["Red"].axesButton.click()
             self.assertEqual(shown("vtkMRMLSliceNode"), {True, False})
+            # (a style chosen in a view is not changed)
+            green = slicer.app.layoutManager().sliceWidget("Green").mrmlSliceNode()
+            green.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThick)
+            boxes["vtkMRMLSliceNode"].checked = False
+            self.assertEqual(shown("vtkMRMLSliceNode"), {False})
+            green.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThick)
+            boxes["vtkMRMLSliceNode"].checked = True
+            self.assertEqual(shown("vtkMRMLSliceNode"), {True})
+            self.assertEqual(green.GetRulerType(), slicer.vtkMRMLAbstractViewNode.RulerTypeThick)
             self.assertTrue(boxes["vtkMRMLSliceNode"].checked)
             # a new scene: as in the settings
             slicer.mrmlScene.Clear(0)
@@ -3765,6 +3785,28 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(panel.message.isVisibleTo(panel))
         self.assertIn("scene", panel.message.text)
         self.assertEqual(self.files(folder), [])
+        wb.enter()
+        self.process()
+
+        # the scene closed after the last frame, while the file is completed: the
+        # movie is not lost
+        self.cube()
+        self.process()
+        wb.setActiveView("Red")
+        panel.refresh()
+        panel.firstSlice.value = 11
+        panel.lastSlice.value = 13
+
+        def close(progress):
+            if progress == 100:
+                slicer.mrmlScene.Clear(0)
+        maker.connect("progress(int)", close)
+        try:
+            self.movie(panel)
+        finally:
+            maker.disconnect("progress(int)", close)
+        self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLAstroVolumeNode"), 0)
+        self.assertEqual([len(self.files(os.path.join(folder, name))) for name in self.files(folder)], [3])
         wb.enter()
         self.process()
 

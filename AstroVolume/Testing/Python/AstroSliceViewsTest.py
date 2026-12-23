@@ -922,6 +922,8 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
             sliceNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
             options = ((DisplayNode.SpectralAxisRadioVelocity, "v", "km/s"),
                        (DisplayNode.SpectralAxisFrequency, "f", "MHz"))
+            # the name of the axis in the 3D view: its real type
+            names = {"km/s": "VRAD (km/s)", "MHz": "FREQ (MHz)"}
             for option, letter, title in options:
                 slicer.modules.astrovolume.logic().SetDisplaySpectralAxis(volumeNode, option)
                 for orientation, axes in (("XY", (0, 1)), ("XZ", (0, 2)), ("ZY", (2, 1))):
@@ -947,30 +949,43 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
                 slicer.modules.astrovolume.logic().SetDisplaySpectralAxis(volumeNode, option)
                 manager = self.renderAxes3D(view3D)
                 self.assertSkyLetters(viewNode, volumeNode, letter, f"{name} {title}")
-                self.assertIn(title, manager.GetTitle(2))
+                self.assertEqual(manager.GetTitle(2), names[title])
                 spectral = manager.GetTickLabels(2).split("|")
                 values = [float(text) for text in spectral]
                 ends = [[0., 0., 0.], [0., 0., 0.]]
                 for end, channel in zip(ends, (-0.5, 39.5)):
                     volumeNode.GetAstroVolumeDisplayNode().GetReferenceSpace([49.5, 39.5, channel], end)
                 low, high = sorted(self.spectralValue(end[2], title) for end in ends)
-                self.assertGreaterEqual(len(values), 1)
+                self.assertGreaterEqual(len(values), 2)
                 self.assertTrue(all(low <= value <= high for value in values), f"{name}: {spectral} {low} {high}")
                 for axis, size in ((0, 100 * 6. / 3600. / np.cos(np.radians(crval[1]))), (1, 80 * 6. / 3600.)):
                     texts = manager.GetTickLabels(axis).split("|")
                     values = (self.labelValues(axis, texts) - crval[axis] + 180.) % 360. - 180.
                     # in the cube (with the curvature of the sky near the
-                    # pole), at regular distances; one label where a second
-                    # one has no room
-                    self.assertGreaterEqual(len(values), 1 if name == "SouthWestUp" else 2, f"{name}: {texts}")
+                    # pole), at regular distances
+                    self.assertGreaterEqual(len(values), 2, f"{name}: {texts}")
                     self.assertLess(np.abs(values).max(), 0.53 * size, f"{name}: {texts}")
-                    if len(values) > 1:
-                        np.testing.assert_allclose(np.diff(values), np.diff(values)[0], atol=1e-6, err_msg=str(texts))
-                        self.assertNotAlmostEqual(values[1], values[0], msg=str(texts))
+                    np.testing.assert_allclose(np.diff(values), np.diff(values)[0], atol=1e-6, err_msg=str(texts))
+                    self.assertNotAlmostEqual(values[1], values[0], msg=str(texts))
             slicer.mrmlScene.RemoveNode(volumeNode)
             layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
             slicer.app.processEvents()
         self.delayDisplay("Test passed")
+
+    def assertAxesComplete(self, manager):
+        """An axis is shown with its name (with the unit) and two numbers or
+        more: with one, the values of the other ticks are not known."""
+        shown = 0
+        for axis in range(3):
+            title, labels = manager.GetTitle(axis), manager.GetTickLabels(axis)
+            self.assertEqual(bool(title), bool(labels), f"{axis}: {title}, {labels}")
+            if labels:
+                shown += 1
+                self.assertGreaterEqual(len(labels.split("|")), 2, f"{title}: {labels}")
+                self.assertEqual(len(set(labels.split("|"))), len(labels.split("|")), f"{title}: {labels}")
+        if manager.GetTitle(2):
+            self.assertIn("(", manager.GetTitle(2))
+        self.assertGreaterEqual(shown, 2)
 
     def test_Axes3DButton(self):
         """The button of the 3D view controller shows and hides the axes of
@@ -996,23 +1011,76 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         # the faces behind the data (all but the front one, seen from the front)
         self.assertIn(manager.GetNumberOfVisibleFaces(), (3, 4, 5))
         builds = manager.GetNumberOfBuilds()
+        # the ticks belong to the cube: as many of them (each one has its lines
+        # of the grid) from all the sides, near and far
+        lines = manager.GetNumberOfGridLines()
+        self.assertGreater(lines, 0)
         camera = view.cameraNode().GetCamera()
-        for _ in range(12):
+        for step in range(12):
             camera.Azimuth(30.)
+            camera.Dolly((1.3, 1.3, 1. / 1.69)[step % 3])
             camera.Elevation(3.)
             camera.OrthogonalizeViewUp()
             view.forceRender()
             self.assertIn(manager.GetNumberOfVisibleFaces(), (3, 4, 5))
-            # a name always with its values
-            for axis in range(3):
-                self.assertEqual(bool(manager.GetTitle(axis)), bool(manager.GetTickLabels(axis)))
+            self.assertEqual(manager.GetNumberOfGridLines(), lines)
+            self.assertAxesComplete(manager)
         self.assertEqual(manager.GetNumberOfBuilds(), builds)
-        # a small view: fewer numbers, and the ones of the third axis always
-        # with their unit (beside a number if there is no other room)
+        # the texts are attached to the cube: in a small motion of the camera
+        # each one moves a little, or is not shown any more
+        renderer = view.renderWindow().GetRenderers().GetFirstRenderer()
+
+        def numbers():
+            props = renderer.GetViewProps()
+            actors = [props.GetItemAsObject(index) for index in range(props.GetNumberOfItems())]
+            return {(index, actor.GetInput()): np.array(actor.GetPosition()) for index, actor in enumerate(actors)
+                    if actor.IsA("vtkTextActor") and actor.GetVisibility() and actor.GetInput()}
+        before = numbers()
+        self.assertGreater(len(before), 4)
+        moved = 0
+        for _ in range(8):
+            camera.Azimuth(0.1)
+            view.forceRender()
+            after = numbers()
+            moved += any(np.abs(after[text] - before[text]).max() > 5. for text in before.keys() & after.keys())
+            self.assertFalse(any("\n" in text for _, text in after))
+            before = after
+        # (once: an axis may go to another edge of the cube)
+        self.assertLess(moved, 2)
+        # a small view: fewer numbers, two at least
         size = view.size
         minimum = view.minimumSize
         shown = 0
+        ticks = [manager.GetNumberOfTicks(axis) for axis in range(3)]
+        self.assertGreaterEqual(min(ticks), 3)
         try:
+            # a number at all the ticks where there is room, also after a view
+            # without it
+            view.resetFocalPoint()
+            view.lookFromAxis(ctk.ctkAxesWidget.Anterior)
+            for width, height, everywhere in ((1100, 850, True), (330, 250, False), (1100, 850, True)):
+                view.setFixedSize(width, height)
+                slicer.app.processEvents()
+                renderer.ResetCamera()
+                self.renderAxes3D(view)
+                self.assertAxesComplete(manager)
+                for axis in range(2):
+                    if everywhere:
+                        # (the declination at the ends of the cube, 41 34' S, is
+                        # reached in its middle and not on its sides)
+                        onEdge = manager.GetNumberOfTicksOnEdge(axis)
+                        self.assertIn(onEdge, (ticks[axis] - 1, ticks[axis]))
+                        self.assertEqual(len(manager.GetTickLabels(axis).split("|")), onEdge, (width, axis))
+                # the third axis too, seen from the front (the perspective
+                # shows its edges inside the outline of the cube) or almost
+                for turn, tilt in ((0., 0.), (6., 0.), (4., 3.), (-5., -9.)) if everywhere else ():
+                    camera.Azimuth(turn)
+                    camera.Elevation(tilt)
+                    camera.OrthogonalizeViewUp()
+                    self.renderAxes3D(view)
+                    self.assertAxesComplete(manager)
+                    self.assertTrue(manager.GetTitle(2), (turn, tilt))
+                    self.assertTrue(manager.GetTitle(0) and manager.GetTitle(1), (turn, tilt))
             for width, height in ((420, 340), (330, 250), (240, 170)):
                 view.setFixedSize(width, height)
                 slicer.app.processEvents()
@@ -1020,7 +1088,7 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
                     camera.Azimuth(25.)
                     camera.OrthogonalizeViewUp()
                     self.renderAxes3D(view)
-                    self.assertEqual(bool(manager.GetTitle(2)), bool(manager.GetTickLabels(2)), str((width, height)))
+                    self.assertAxesComplete(manager)
                     shown += bool(manager.GetTitle(2))
         finally:
             view.setMinimumSize(minimum)
@@ -1031,7 +1099,6 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         # box of 3D Slicer, shown by default there, has a share like the cube)
         viewNode.SetBoxVisible(False)
         self.renderAxes3D(view)
-        renderer = view.renderWindow().GetRenderers().GetFirstRenderer()
         props = renderer.GetViewProps()
         shares = [prop.GetRenderTimeMultiplier() for prop in
                   (props.GetItemAsObject(index) for index in range(props.GetNumberOfItems())) if prop.GetVisibility()]
@@ -1054,11 +1121,10 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         view.forceRender()
         self.assertEqual(manager.GetNumberOfBuilds(), builds)
         # a zoom on the data: the grid stays when the axes are out of the view
-        self.assertGreater(manager.GetNumberOfGridLines(), 0)
-        lines = manager.GetNumberOfGridLines()
         camera.Zoom(6.)
         view.forceRender()
-        self.assertGreaterEqual(manager.GetNumberOfGridLines(), lines)
+        self.assertEqual(manager.GetNumberOfGridLines(), lines)
+        self.assertGreater(manager.GetNumberOfVisibleFaces(), 0)
         camera.Zoom(1. / 6.)
         # the letters follow a cube turned by half a turn around its third axis
         letters = [viewNode.GetAxisLabel(index) for index in range(6)]
@@ -1157,7 +1223,8 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
             unitNode.EndModify(wasModifying)
             self.assertGreater(self.waitForRenders(view3D), 0)
             self.renderAxes3D(view3D)
-            self.assertIn(manager.GetTitle(2), ("m/s", "Velocity (m/s)"))
+            spectralType = volumeNode.GetAstroVolumeDisplayNode().GetDisplaySpectralType()
+            self.assertEqual(manager.GetTitle(2), f"{spectralType} (m/s)")
             metres = [float(text) for text in manager.GetTickLabels(2).split("|")]
             self.assertGreater(min(metres), 100. * max(kilometres))
         finally:

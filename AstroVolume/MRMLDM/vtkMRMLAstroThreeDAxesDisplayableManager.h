@@ -36,7 +36,8 @@ class vtkMRMLAstroVolumeNode;
 /// (right ascension, declination and velocity, in the display options of the
 /// coordinates, also curved), and three edges of the outline have the ticks,
 /// their values and the name of the coordinate. The edges are chosen for each
-/// orientation of the camera, so that the labels are outside the data.
+/// orientation of the camera, so that the labels are outside the data. The
+/// texts are attached to their edge: they do not move to fit in the view.
 ///
 /// Shown when the ruler of the view node is on (as the axes of the slice
 /// views; Slicer has no ruler in the 3D views of SlicerAstro). The size of the
@@ -79,8 +80,14 @@ public:
   /// Labels of an axis of the cube (0, 1, 2) as shown, from its first tick to
   /// the last one, separated by "|" (empty: the axis has no labels)
   std::string GetTickLabels(int axis);
-  /// Name of the coordinate of an axis as shown, e.g. "Velocity (km/s)", or
-  /// "km/s" where there is no room for it (empty: not shown)
+  /// Number of the major ticks of an axis in the whole cube, the same for all
+  /// the cameras
+  int GetNumberOfTicks(int axis);
+  /// Number of them on the edge of the cube with the labels, in the view (the
+  /// sky is curved: an edge may not reach the first or the last one)
+  int GetNumberOfTicksOnEdge(int axis);
+  /// Name of the coordinate of an axis, e.g. "Velocity (km/s)" (empty: the axis
+  /// is not shown). An axis shown has always its name and two labels or more
   std::string GetTitle(int axis);
   /// Number of the faces shown with their grid (0: axes not shown)
   int GetNumberOfVisibleFaces();
