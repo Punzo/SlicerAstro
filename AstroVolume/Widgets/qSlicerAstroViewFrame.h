@@ -25,6 +25,8 @@
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
+class QPainter;
+
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// Frame of a view of the Workbench, drawn over the view (a transparent
 /// overlay, mouse events go through to the view):
@@ -62,6 +64,11 @@ public:
   /// Angular scale bar: length in pixels of the view and its label (e.g.
   /// "5′"); hidden for a length of 0
   Q_INVOKABLE void setScaleBar(double pixels, const QString& label);
+  /// Draws the compass and the scale bar of a view (also on its figures)
+  /// \param view area of the view
+  /// \param scale size of the texts and of the lines
+  /// \param lengthScale pixels of the drawing for each one of the view
+  void paintOverlays(QPainter& painter, const QRectF& view, double scale = 1., double lengthScale = 1.) const;
   double cornerRadius() const;
   void setCornerRadius(double radius);
   /// Theme token of the colour around the views (default "bg")

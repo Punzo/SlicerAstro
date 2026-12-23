@@ -61,6 +61,7 @@
 // SlicerQt includes
 #include <qMRMLLayoutManager.h>
 #include <qMRMLThreeDViewControllerWidget.h>
+#include <qMRMLThreeDView.h>
 #include <qMRMLThreeDWidget.h>
 #include <qMRMLLayoutManager_p.h>
 #include <qMRMLVolumePropertyNodeWidget.h>
@@ -108,6 +109,7 @@
 #include <vtkMRMLAstroBeamDisplayableManager.h>
 #include "qSlicerAstroAxes3DButton.h"
 #include "qSlicerAstroBeam3DButton.h"
+#include "qSlicerAstroFigureButton.h"
 
 // Segment editor effects includes
 #include "qMRMLSegmentEditorWidget.h"
@@ -226,8 +228,8 @@ namespace
 /// Hide the Scissors effect in the Segment Editor widgets (the Cloud Lasso
 /// effect is a Scissors effect for astronomical data). The other effects are
 /// shown in their order, including the ones registered later.
-// The toggles of the coordinate axes and of the 3D resolution element in the
-// bar of the 3D view controllers of Slicer (also of the 3D views created later
+// The toggles of the coordinate axes and of the 3D resolution element and the
+// camera button in the bar of the 3D view controllers of Slicer (also of the 3D views created later
 // by a change of layout); the AstroWorkbench adds the same widgets to its 3D
 // view bars
 void AddThreeDViewButtons(qMRMLLayoutManager* layoutManager)
@@ -248,8 +250,11 @@ void AddThreeDViewButtons(qMRMLLayoutManager* layoutManager)
     button->setMRMLViewNode(widget->mrmlViewNode());
     qSlicerAstroAxes3DButton* axesButton = new qSlicerAstroAxes3DButton(controller->barWidget());
     axesButton->setMRMLViewNode(widget->mrmlViewNode());
+    qSlicerAstroFigureButton* figureButton = new qSlicerAstroFigureButton(controller->barWidget());
+    figureButton->setView(widget->threeDView());
     controller->barLayout()->addWidget(axesButton);
     controller->barLayout()->addWidget(button);
+    controller->barLayout()->addWidget(figureButton);
     }
 }
 

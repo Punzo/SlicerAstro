@@ -215,6 +215,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_ViewsInteraction()
         self.setUp()
+        self.test_Figures()
+        self.setUp()
         self.test_About()
         self.setUp()
         self.test_Tooltips()
@@ -3290,6 +3292,121 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertAlmostEqual(component, reference, places=6)
         slicer.mrmlScene.RemoveNode(line)
         theme.setMode(mode)
+
+    def test_Figures(self):
+        """The camera button of the 2D and 3D views: the size and the format of
+        the files, the views as they were, no file replaced, and the reason of
+        a failure."""
+        volume = self.cube()
+        wb = workbench()
+        wb.enter()
+        wb.header.layoutButton.setCurrentIndex(2)
+        self.wait(0.6)
+        maker = slicer.qSlicerAstroFigureMaker()
+        options = ("directory", "format", "widthMillimeters", "resolution", "quality", "whiteBackground")
+        saved = {name: getattr(maker, name) for name in options}
+        root = os.path.join(slicer.app.temporaryPath, "AstroFiguresTest")
+        shutil.rmtree(root, ignore_errors=True)
+        folder = os.path.join(root, "new", "Figures")
+        sliceView = slicer.app.layoutManager().sliceWidget("Red").sliceView()
+        view3D = slicer.app.layoutManager().threeDWidget(0).threeDView()
+        try:
+            maker.directory = folder
+            maker.widthMillimeters = 88.0
+            maker.resolution = 300
+            maker.whiteBackground = False
+            maker.format = "png"
+
+            # one column at 300 pixels per inch; the shape of the view; the view
+            # on the screen, the slice and the camera as they were
+            width = round(88.0 / 25.4 * 300)
+            sliceNode = sliceView.mrmlSliceNode()
+            camera = view3D.cameraNode().GetCamera()
+            state = lambda view: (tuple(view.renderWindow().GetSize()), view.renderWindow().GetDPI(),
+                                  tuple(sliceNode.GetDimensions()), tuple(sliceNode.GetFieldOfView()),
+                                  camera.GetPosition(), camera.GetFocalPoint(), camera.GetViewAngle())
+            for view in (sliceView, view3D):
+                before = state(view)
+                size = maker.figureSize(view)
+                self.assertLessEqual(abs(size.width() - width), 1)
+                self.assertAlmostEqual(size.height() / size.width(), view.height / view.width, delta=0.01)
+                image = maker.renderView(view)
+                self.assertEqual((image.width(), image.height()), (size.width(), size.height()))
+                self.assertTrue(maker.isComplete())
+                self.assertEqual(state(view), before)
+                # (not of one colour)
+                colors = {image.pixel(x, y) for x in range(0, image.width(), 23) for y in range(0, image.height(), 23)}
+                self.assertGreater(len(colors), 5)
+
+            # white background: only in the 3D views, only in the figure
+            maker.whiteBackground = True
+            renderer = view3D.renderWindow().GetRenderers().GetFirstRenderer()
+            background = renderer.GetBackground()
+            corner = qt.QColor(maker.renderView(view3D).pixel(2, 2))
+            self.assertEqual((corner.red(), corner.green(), corner.blue()), (255, 255, 255))
+            self.assertEqual(renderer.GetBackground(), background)
+            maker.whiteBackground = False
+
+            # the files of all the formats, written in the background; two
+            # clicks in the same second: two files
+            starts = {"png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "tif": (b"II*\0", b"MM\0*"), "pdf": b"%PDF",
+                      "eps": b"%!PS-Adobe-3.0 EPSF"}
+            for extension, start in starts.items():
+                maker.format = extension
+                paths = [maker.saveView(sliceView), maker.saveView(sliceView)]
+                self.assertEqual(len(set(paths)), 2)
+                self.assertTrue(maker.waitForFiles(60000))
+                for path in paths:
+                    self.assertEqual(os.path.dirname(os.path.abspath(path)), os.path.abspath(folder))
+                    self.assertTrue(os.path.basename(path).startswith(volume.GetName()), path)
+                    with open(path, "rb") as figure:
+                        content = figure.read()
+                    self.assertTrue(content.startswith(start), extension)
+                if extension in ("png", "jpg"):
+                    image = qt.QImage(paths[0])
+                    self.assertLessEqual(abs(image.width() - width), 1)
+                    self.assertLessEqual(abs(image.dotsPerMeterX() - 300 / 0.0254), 60)
+                elif extension == "eps":
+                    # the size in points: 88 mm
+                    box = next(line for line in content.split(b"\n") if line.startswith(b"%%BoundingBox:"))
+                    self.assertLessEqual(abs(int(box.split()[3]) - 88.0 / 25.4 * 72), 1.5)
+            self.assertEqual(len(os.listdir(folder)), 2 * len(starts))
+
+            # a name of the data that cannot be the name of a file
+            maker.format = "png"
+            name = volume.GetName()
+            volume.SetName("a/b:c" + 60 * "\u6052\u661f")
+            path = maker.saveView(sliceView)
+            volume.SetName(name)
+            self.assertTrue(maker.waitForFiles(60000))
+            self.assertTrue(os.path.isfile(path), path)
+            self.assertEqual(os.path.dirname(os.path.abspath(path)), os.path.abspath(folder))
+
+            # the buttons of the bars: the same options, a click is a file
+            count = len(os.listdir(folder))
+            for objectName in ("ViewFigure_Red", "View3DFigure"):
+                button = slicer.util.findChild(slicer.util.mainWindow(), objectName)
+                button.click()
+                self.assertTrue(button.figureMaker().waitForFiles(60000))
+                self.process()
+                count += 1
+                self.assertEqual(len(os.listdir(folder)), count)
+                self.assertIn(folder.replace("\\", "/"), button.toolTip.replace("\\", "/"))
+
+            # a folder that cannot be made: the reason, no file
+            blocked = os.path.join(root, "file")
+            with open(blocked, "w") as target:
+                target.write("not a folder")
+            maker.directory = os.path.join(blocked, "Figures")
+            reasons = []
+            maker.connect("failed(QString,QString)", lambda path, reason: reasons.append(reason))
+            self.assertEqual(maker.saveView(sliceView), "")
+            self.assertEqual(len(reasons), 1)
+            self.assertIn("folder", reasons[0])
+        finally:
+            for name, value in saved.items():
+                setattr(maker, name, value)
+            shutil.rmtree(root, ignore_errors=True)
 
     def test_ViewsInteraction(self):
         """Active view (frame), data dropped on views, masks shown only in

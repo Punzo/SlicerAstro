@@ -9,6 +9,7 @@
         <file>Fonts/AtkinsonHyperlegibleNext-SemiBold.ttf</file>
         <file alias="Icons/angle.svg">Icons/Astro/angle.svg</file>
         <file alias="Icons/beam.svg">Icons/Astro/beam.svg</file>
+        <file alias="Icons/camera.svg">Icons/Astro/camera.svg</file>
         <file alias="Icons/channel.svg">Icons/Astro/channel.svg</file>
         <file alias="Icons/check.svg">Icons/Astro/check.svg</file>
         <file alias="Icons/chevronDown.svg">Icons/Astro/chevronDown.svg</file>

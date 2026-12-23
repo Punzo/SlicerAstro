@@ -65,6 +65,7 @@
 #include <vtksys/SystemTools.hxx>
 
 // SlicerAstro includes
+#include "qSlicerAstroFigureButton.h"
 #include "qSlicerAstroTheme.h"
 
 // SlicerQt includes
@@ -150,6 +151,12 @@ void qMRMLSliceAstroControllerWidgetPrivate::init()
                    this, SLOT(updateBeamIcon()));
   QObject::connect(this->BeamButton, SIGNAL(toggled(bool)),
                    this, SLOT(onBeamToggled(bool)));
+
+  // the view saved as a figure (the view of the slice widget of this
+  // controller)
+  qSlicerAstroFigureButton* figureButton = new qSlicerAstroFigureButton(q);
+  figureButton->setFixedSize(this->MaximizeViewButton->sizeHint());
+  this->BarLayout->addWidget(figureButton);
 
   RulerButton->setToolTip("Show/hide 2D axis in the 2D view.");
 }

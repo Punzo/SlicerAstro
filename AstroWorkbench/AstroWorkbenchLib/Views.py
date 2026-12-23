@@ -340,6 +340,18 @@ class ViewBar(qt.QFrame):
         self.barLayout.addWidget(button)
         return button
 
+    def figureButton(self, view, objectName):
+        """The camera button (C++ control of SlicerAstro, also in the view
+        controllers of Slicer): the view saved as a figure."""
+        button = slicer.qSlicerAstroFigureButton()
+        button.setObjectName(objectName)
+        button.iconColorToken = "view-subtle"
+        button.setIconSize(qt.QSize(15, 15))
+        button.setView(view)
+        button.connect("message(QString)", lambda text: self.workbench.statusBar.showMessage(text, 15000))
+        self.barLayout.addWidget(button)
+        return button
+
     def menuButton(self, iconName, toolTip, objectName):
         button = self.button(iconName, toolTip, objectName=objectName)
         menu = qt.QMenu(button)
@@ -395,6 +407,7 @@ class SliceViewBar(ViewBar):
         self.slice3DButton.connect("toggled(bool)", self.setSliceVisibleIn3D)
         self.fitButton = self.button("viewFit", "Fit the data to the view", objectName=f"ViewFit_{self.viewName}")
         self.fitButton.connect("clicked()", self.fit)
+        self.cameraButton = self.figureButton(sliceWidget.sliceView(), f"ViewFigure_{self.viewName}")
         self.maximizeButton = self.button("viewMaximize", "Maximize this view / back to the previous layout",
                                           objectName=f"ViewMaximize_{self.viewName}")
         self.maximizeButton.connect("clicked()", self.toggleMaximized)
@@ -619,6 +632,7 @@ class ThreeDViewBar(ViewBar):
         self.resetButton = self.button("viewFit", "Fit the data to the view (camera reset to the data)",
                                        objectName="View3DReset")
         self.resetButton.connect("clicked()", self.resetCamera)
+        self.cameraButton = self.figureButton(threeDWidget.threeDView(), "View3DFigure")
         # virtual reality: this view in the headset (SlicerVirtualReality;
         # on macOS, without it, a click tells that it is not available)
         self.vrButton = self.button("headset", VR_TOOLTIP, True, "View3DVirtualReality")

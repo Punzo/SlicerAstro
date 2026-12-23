@@ -88,6 +88,12 @@ set(${KIT}_SRCS
   qSlicerAstroDatasetCard.h
   qSlicerAstroDatasetSelector.cxx
   qSlicerAstroDatasetSelector.h
+  qSlicerAstroFigureButton.cxx
+  qSlicerAstroFigureButton.h
+  qSlicerAstroFigureMaker.cxx
+  qSlicerAstroFigureMaker.h
+  qSlicerAstroFigureOptions.cxx
+  qSlicerAstroFigureOptions.h
   qSlicerAstroExpander.cxx
   qSlicerAstroExpander.h
   qSlicerAstroFileLoader.cxx
@@ -162,6 +168,9 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroPage.h
   qSlicerAstroRowMenuButton.h
   qSlicerAstroSettingsPage.h
+  qSlicerAstroFigureButton.h
+  qSlicerAstroFigureMaker.h
+  qSlicerAstroFigureOptions.h
   qSlicerAstroExpander.h
   qSlicerAstroFileLoader.h
   qSlicerAstroFileLoaderBar.h

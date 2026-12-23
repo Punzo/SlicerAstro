@@ -53,6 +53,7 @@
 #include <cmath>
 
 // AstroVolume includes
+#include "qSlicerAstroFigureOptions.h"
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroSegmentedButton.h"
 #include "qSlicerAstroSettingsPage.h"
@@ -309,6 +310,17 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   this->addRow(files, Tr("Offer a part of large files"), Tr("Above this size the loading offers a part of the "
                                                             "file: a box on the sky and a range of channels."),
                d->LargeDataField);
+
+  // figures: the options of the camera buttons of the views and of the
+  // Export panel
+  QWidget* figures = this->addCard(Tr("Figures"), "camera", Tr("The camera button of a view saves it as a figure; "
+                                                               "the Export panel uses the same options."));
+  qSlicerAstroFigureOptions* figureOptions = new qSlicerAstroFigureOptions(this);
+  figureOptions->control("Folder")->setMinimumWidth(380);
+  for (const char* name : {"Folder", "Format", "Width", "Resolution", "Quality", "Background"})
+    {
+    this->addRow(figures, figureOptions->title(name), figureOptions->description(name), figureOptions->control(name));
+    }
 
   // sky search
   QWidget* sky = this->addCard(Tr("Sky search"), "globe");
