@@ -5541,6 +5541,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         controls = session.controls
 
         # the panel: one image, the rows under the ray
+        # the icons: the size of the layout, whatever the scaling of the screen
+        icon = VRControls.iconPixmap("eye", VRControls.COLORS["accent"], 24)
+        self.assertEqual((icon.width(), icon.devicePixelRatio()), (24 * VRControls.PANEL_SCALE, VRControls.PANEL_SCALE))
         image = controls.paint()
         self.assertEqual((image.width(), image.height()), tuple(n * VRControls.PANEL_SCALE for n in VRControls.PANEL_PIXELS))
         controls.redraw(force=True)

@@ -93,10 +93,7 @@ void qSlicerAstroMessageWidget::updateIcon()
     icon = "check";
     token = "ok";
     }
-  const qreal ratio = this->devicePixelRatioF();
-  QPixmap pixmap = qSlicerAstroTheme::instance()->icon(icon, token).pixmap(QSize(18 * ratio, 18 * ratio));
-  pixmap.setDevicePixelRatio(ratio);
-  this->IconLabel->setPixmap(pixmap);
+  this->IconLabel->setPixmap(qSlicerAstroTheme::instance()->iconPixmap(icon, token, 18, this->devicePixelRatioF()));
 }
 
 //-----------------------------------------------------------------------------

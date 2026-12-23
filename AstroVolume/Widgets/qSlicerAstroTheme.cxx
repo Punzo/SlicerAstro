@@ -712,6 +712,16 @@ QIcon qSlicerAstroTheme::icon(const QString& name, const QString& colorToken) co
 }
 
 //-----------------------------------------------------------------------------
+QPixmap qSlicerAstroTheme::iconPixmap(const QString& name, const QString& colorToken, int size, double ratio) const
+{
+  const int pixels = qRound(size * ratio);
+  qSlicerAstroIconEngine engine(name, colorToken);
+  QPixmap pixmap = engine.pixmap(QSize(pixels, pixels), QIcon::Normal, QIcon::Off);
+  pixmap.setDevicePixelRatio(ratio);
+  return pixmap;
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroTheme::applyTo(QWidget* widget)
 {
   Q_D(qSlicerAstroTheme);

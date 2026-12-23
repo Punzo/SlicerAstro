@@ -83,8 +83,6 @@ void qSlicerAstroPanelHeader::updateIcon()
     this->IconLabel->clear();
     return;
     }
-  const qreal ratio = this->devicePixelRatioF();
-  QPixmap pixmap = qSlicerAstroTheme::instance()->icon(this->IconName, "text").pixmap(QSize(22 * ratio, 22 * ratio));
-  pixmap.setDevicePixelRatio(ratio);
-  this->IconLabel->setPixmap(pixmap);
+  this->IconLabel->setPixmap(
+    qSlicerAstroTheme::instance()->iconPixmap(this->IconName, "text", 22, this->devicePixelRatioF()));
 }

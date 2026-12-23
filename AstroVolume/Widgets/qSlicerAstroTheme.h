@@ -108,6 +108,11 @@ public:
   /// Icon of the SlicerAstro set (name of the SVG file without extension,
   /// e.g. "run", "module-moment-maps") drawn in the colour of a token
   Q_INVOKABLE QIcon icon(const QString& name, const QString& colorToken = QString("muted")) const;
+  /// The icon as an image of size x size, drawn ratio times finer (the pixel
+  /// ratio of the widget or image it is for). QIcon::pixmap() multiplies the
+  /// size by the pixel ratio of the screen on its own: not to be asked for a
+  /// size that is already multiplied.
+  Q_INVOKABLE QPixmap iconPixmap(const QString& name, const QString& colorToken, int size, double ratio) const;
   /// Icons of the files and folders (lists of files, file dialogs): the
   /// icons of the theme
   QFileIconProvider* fileIconProvider() const;

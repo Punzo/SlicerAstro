@@ -114,14 +114,13 @@ def iconPixmap(name, color, size=ICON_PIXELS, scale=PANEL_SCALE):
     theme = slicer.app.property("SlicerAstroTheme")
     if theme is None or not name:
         return None
-    pixmap = theme.icon(name, "text").pixmap(size * scale, size * scale)
+    pixmap = theme.iconPixmap(name, "text", size, scale)
     if pixmap.isNull():
         return None
     painter = qt.QPainter(pixmap)
     painter.setCompositionMode(qt.QPainter.CompositionMode_SourceIn)
     painter.fillRect(pixmap.rect(), color)
     painter.end()
-    pixmap.setDevicePixelRatio(scale)
     return pixmap
 
 
