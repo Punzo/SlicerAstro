@@ -53,6 +53,12 @@ public:
   /// Values (Python: slicer.qSlicerAstroSettingsPage.name(), by the
   /// decorators of qSlicerAstroVolumeModuleWidgetsPythonQtDecorators.h)
   static bool saveCompressed();
+  /// Whether the 2D (3D) views show the WCS axes at the start (2D: yes, 3D: no)
+  static bool wcsAxes2D();
+  static bool wcsAxes3D();
+  /// The WCS axes of the settings in the views of the scene and in the new ones
+  static void applyWCSAxes2D();
+  static void applyWCSAxes3D();
   static int volumeRenderingQuality();
   /// "GPU" or "CPU": the one chosen, else "CPU" where the OpenGL interprets
   /// the shaders (interpretsShaders), "GPU" otherwise
@@ -117,6 +123,8 @@ public slots:
   /// The result of testVirtualReality (called by AstroWorkbenchLib.VRSetup)
   void showVirtualRealityTestResult(bool ok, const QString& message, const QString& hint);
   void setSaveCompressed(bool compressed);
+  void setWCSAxes2D(bool visible);
+  void setWCSAxes3D(bool visible);
   /// vtkMRMLViewNode::VolumeRenderingQuality (0 adaptive, 1 normal, 2 maximum)
   void setVolumeRenderingQuality(int quality);
   /// "GPU" or "CPU": the renderings of the scene and the new ones

@@ -810,7 +810,7 @@ void qSlicerAstroVolumeModule::setup()
   if (astroVolumeLogic)
     {
     // WCS axes (drawn by vtkMRMLAstroTwoDAxesDisplayableManager when the ruler
-    // of the slice view is enabled) are visible by default, in yellow.
+    // of the slice view is enabled), in yellow, as in the settings.
     // The Slicer core modules may add the anatomical presets again and read
     // the ruler settings during startup: apply again when startup is completed.
     vtkMRMLScene* scene = this->mrmlScene();
@@ -821,7 +821,6 @@ void qSlicerAstroVolumeModule::setup()
         scene->GetDefaultNodeByClass("vtkMRMLSliceNode"));
       if (defaultSliceNode)
         {
-        defaultSliceNode->SetRulerType(vtkMRMLAbstractViewNode::RulerTypeThin);
         defaultSliceNode->SetRulerColor(vtkMRMLAbstractViewNode::RulerColorYellow);
         }
       vtkSmartPointer<vtkCollection> sliceNodes = vtkSmartPointer<vtkCollection>::Take(
@@ -829,8 +828,13 @@ void qSlicerAstroVolumeModule::setup()
       for (int i = 0; i < sliceNodes->GetNumberOfItems(); i++)
         {
         vtkMRMLSliceNode* sliceNode = vtkMRMLSliceNode::SafeDownCast(sliceNodes->GetItemAsObject(i));
-        sliceNode->SetRulerType(vtkMRMLAbstractViewNode::RulerTypeThin);
         sliceNode->SetRulerColor(vtkMRMLAbstractViewNode::RulerColorYellow);
+        }
+      qSlicerAstroSettingsPage::applyWCSAxes2D();
+      // (off: as the settings of 3D Slicer for the 3D views)
+      if (qSlicerAstroSettingsPage::wcsAxes3D())
+        {
+        qSlicerAstroSettingsPage::applyWCSAxes3D();
         }
       };
     applySliceViewDefaults();

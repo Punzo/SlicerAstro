@@ -219,6 +219,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_Figures()
         self.setUp()
+        self.test_WCSAxesSettings()
         self.test_ExportViews()
         self.setUp()
         self.test_ExportMovies()
@@ -3490,6 +3491,72 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     @staticmethod
     def files(folder):
         return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_WCSAxesSettings(self):
+        """Astro settings: the WCS axes of the 2D and of the 3D views, each
+        with its setting, in the present views, in the new ones and after the
+        scene is closed; the button of a view changes that view only."""
+        self.cube()
+        wb = workbench()
+        wb.enter()
+        self.process(30)
+        settings = slicer.app.userSettings()
+        keys = {"vtkMRMLSliceNode": "SlicerAstro/WCSAxes2D", "vtkMRMLViewNode": "SlicerAstro/WCSAxes3D"}
+        saved = {key: settings.value(key) for key in keys.values()}
+        headset = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLVirtualRealityViewNode")
+        page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+        none = slicer.vtkMRMLAbstractViewNode.RulerTypeNone
+
+        def shown(viewClass):
+            # (the view of the headset has a class of its own)
+            return {node.GetRulerType() != none for node in slicer.util.getNodesByClass(viewClass)
+                    if node.GetClassName() == viewClass}
+        try:
+            boxes = {viewClass: slicer.util.findChild(page, f"Settings{key.split('/')[1]}CheckBox")
+                     for viewClass, key in keys.items()}
+            for viewClass, other in (tuple(keys), tuple(keys)[::-1]):
+                before = shown(other)
+                for visible in (False, True, False):
+                    boxes[viewClass].checked = not visible
+                    boxes[viewClass].checked = visible
+                    self.assertEqual(settings.value(keys[viewClass]) in (True, "true"), visible)
+                    self.assertEqual(shown(viewClass), {visible})
+                    self.assertEqual(shown(other), before)
+                    # (a new view of a layout)
+                    node = slicer.mrmlScene.CreateNodeByClass(viewClass)
+                    node.UnRegister(None)
+                    self.assertEqual(node.GetRulerType() != none, visible)
+                    # (in one colour in all the views)
+                    if visible:
+                        self.assertEqual(node.GetRulerColor(), slicer.vtkMRMLAbstractViewNode.RulerColorYellow)
+            if headset is not None:
+                boxes["vtkMRMLViewNode"].checked = True
+                self.assertEqual(headset.GetRulerType(), none)
+            # the buttons of the views follow, and change their view only
+            boxes["vtkMRMLSliceNode"].checked = True
+            boxes["vtkMRMLViewNode"].checked = True
+            self.process()
+            bars = wb.views.bars
+            key = wb.threeDKey()
+            self.assertTrue(bars["Red"].axesButton.checked)
+            self.assertTrue(bars[key].wcsAxesButton.checked)
+            bars["Red"].axesButton.click()
+            self.assertEqual(shown("vtkMRMLSliceNode"), {True, False})
+            self.assertTrue(boxes["vtkMRMLSliceNode"].checked)
+            # a new scene: as in the settings
+            slicer.mrmlScene.Clear(0)
+            self.process()
+            self.assertEqual(shown("vtkMRMLSliceNode"), {True})
+            self.assertEqual(shown("vtkMRMLViewNode"), {True})
+        finally:
+            boxes["vtkMRMLSliceNode"].checked = True
+            boxes["vtkMRMLViewNode"].checked = False
+            for name, value in saved.items():
+                if value is None:
+                    settings.remove(name)
+                else:
+                    settings.setValue(name, value)
+            page.close()
 
     def test_ExportViews(self):
         """Export tab: always one view chosen, the active one, in all the

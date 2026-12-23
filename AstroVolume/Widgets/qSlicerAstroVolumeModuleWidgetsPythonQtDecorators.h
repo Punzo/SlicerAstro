@@ -56,6 +56,14 @@ public slots:
     return qSlicerAstroSettingsPage::showSettings(parent);
   }
 
+  bool static_qSlicerAstroSettingsPage_wcsAxes2D()
+    {
+    return qSlicerAstroSettingsPage::wcsAxes2D();
+    }
+  bool static_qSlicerAstroSettingsPage_wcsAxes3D()
+    {
+    return qSlicerAstroSettingsPage::wcsAxes3D();
+    }
   bool static_qSlicerAstroSettingsPage_saveCompressed()
   {
     return qSlicerAstroSettingsPage::saveCompressed();

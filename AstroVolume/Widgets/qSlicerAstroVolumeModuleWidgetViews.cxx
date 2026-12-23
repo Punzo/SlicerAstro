@@ -618,7 +618,6 @@ void qSlicerAstroVolumeModuleWidget::setThreeComparativeView(const char *volumeN
     redSliceNode->SetOrientation("XZ");
     redSliceNode->SetOrientation("XY");
     redSliceNode->SetSliceOffset(0.);
-    redSliceNode->SetRulerType(redSliceNode->RulerTypeThin);
     }
 
   vtkMRMLSliceLogic* redSliceLogic = appLogic->GetSliceLogic(redSliceNode);
@@ -647,7 +646,6 @@ void qSlicerAstroVolumeModuleWidget::setThreeComparativeView(const char *volumeN
     yellowSliceNode->SetOrientation("XZ");
     yellowSliceNode->SetOrientation("XY");
     yellowSliceNode->SetSliceOffset(0.);
-    yellowSliceNode->SetRulerType(yellowSliceNode->RulerTypeThin);
     }
 
   vtkMRMLSliceLogic* yellowSliceLogic = appLogic->GetSliceLogic(yellowSliceNode);
@@ -676,7 +674,6 @@ void qSlicerAstroVolumeModuleWidget::setThreeComparativeView(const char *volumeN
     greenSliceNode->SetOrientation("XZ");
     greenSliceNode->SetOrientation("XY");
     greenSliceNode->SetSliceOffset(0.);
-    greenSliceNode->SetRulerType(greenSliceNode->RulerTypeThin);
     }
 
   vtkMRMLSliceLogic* greenSliceLogic = appLogic->GetSliceLogic(greenSliceNode);

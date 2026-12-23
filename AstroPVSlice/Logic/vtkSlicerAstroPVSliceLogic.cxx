@@ -873,7 +873,6 @@ bool vtkSlicerAstroPVSliceLogic::InitializePV(vtkMRMLAstroPVSliceParametersNode 
   yellowSliceNode->GetSliceToRAS()->SetElement(2, 3, RAS[2]);
   yellowSliceNode->UpdateMatrices();
   yellowSliceNode->SetSliceVisible(1);
-  yellowSliceNode->SetRulerType(vtkMRMLSliceNode::RulerTypeThin);
 
   // Create PV minor
   vtkMRMLSliceNode *greenSliceNode = vtkMRMLSliceNode::SafeDownCast
@@ -915,7 +914,6 @@ bool vtkSlicerAstroPVSliceLogic::InitializePV(vtkMRMLAstroPVSliceParametersNode 
   greenSliceNode->GetSliceToRAS()->SetElement(1, 3, RAS[1]);
   greenSliceNode->GetSliceToRAS()->SetElement(2, 3, RAS[2]);
   greenSliceNode->UpdateMatrices();
-  greenSliceNode->SetRulerType(vtkMRMLSliceNode::RulerTypeThin);
 
   return true;
 }

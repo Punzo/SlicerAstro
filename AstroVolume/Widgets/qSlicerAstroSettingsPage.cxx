@@ -41,16 +41,20 @@
 #endif
 
 // MRML includes
+#include <vtkMRMLAbstractViewNode.h>
+#include <vtkMRMLScene.h>
 #include <vtkMRMLViewNode.h>
 
 // VTK includes
 #include <vtkOpenGLRenderWindow.h>
 #include <vtkRenderWindow.h>
+#include <vtkSmartPointer.h>
 #include <vtkNew.h>
 
 // STD includes
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 // AstroVolume includes
 #include "qSlicerAstroFigureOptions.h"
@@ -78,6 +82,8 @@ double ReportedGPUMemory(TWindow*, long)
 }
 
 const char* SaveCompressedKey = "SlicerAstro/SaveCompressed";
+const char* WCSAxes2DKey = "SlicerAstro/WCSAxes2D";
+const char* WCSAxes3DKey = "SlicerAstro/WCSAxes3D";
 const char* QualityKey = "SlicerAstro/VolumeRenderingQuality";
 const char* MethodKey = "SlicerAstro/VolumeRenderingMethod";
 const char* AutoShow3DKey = "SlicerAstro/AutoShow3DMaximumMegabytes";
@@ -118,6 +124,44 @@ vtkSlicerAstroVolumeLogic* AstroVolumeLogic()
 }
 
 //-----------------------------------------------------------------------------
+/// The WCS axes are drawn if the ruler of the view is enabled: in the views of
+/// a class, and in the default node, from which the new views are made
+void ApplyWCSAxes(const char* viewClass, bool visible)
+{
+  qSlicerApplication* app = qSlicerApplication::application();
+  vtkMRMLScene* scene = app ? app->mrmlScene() : nullptr;
+  if (!scene)
+    {
+    return;
+    }
+  std::vector<vtkMRMLNode*> nodes;
+  scene->GetNodesByClass(viewClass, nodes);
+  if (!scene->GetDefaultNodeByClass(viewClass))
+    {
+    vtkSmartPointer<vtkMRMLNode> defaultNode =
+      vtkSmartPointer<vtkMRMLNode>::Take(scene->CreateNodeByClass(viewClass));
+    scene->AddDefaultNode(defaultNode);
+    }
+  nodes.push_back(scene->GetDefaultNodeByClass(viewClass));
+  for (vtkMRMLNode* node : nodes)
+    {
+    vtkMRMLAbstractViewNode* viewNode = vtkMRMLAbstractViewNode::SafeDownCast(node);
+    // (not the view of the headset, a class derived from the 3D views)
+    if (viewNode && !strcmp(viewNode->GetClassName(), viewClass))
+      {
+      MRMLNodeModifyBlocker blocker(viewNode);
+      if (visible)
+        {
+        // one colour in the 2D and 3D views, as with the button of a view
+        viewNode->SetRulerColor(vtkMRMLAbstractViewNode::RulerColorYellow);
+        }
+      viewNode->SetRulerType(visible ? vtkMRMLAbstractViewNode::RulerTypeThin :
+                                       vtkMRMLAbstractViewNode::RulerTypeNone);
+      }
+    }
+}
+
+//-----------------------------------------------------------------------------
 /// A field of a folder: the path and a button to choose it
 QWidget* FolderField(QLineEdit*& edit, QPushButton*& choose, const QString& name, QWidget* parent)
 {
@@ -147,6 +191,8 @@ public:
   qSlicerAstroSegmentedButton* GPUMemoryButton{nullptr};
   qSlicerAstroValueField* GPUMemoryField{nullptr};
   QCheckBox* CompressedCheckBox{nullptr};
+  QCheckBox* WCSAxes2DCheckBox{nullptr};
+  QCheckBox* WCSAxes3DCheckBox{nullptr};
   QLineEdit* ScenesEdit{nullptr};
   qSlicerAstroValueField* LargeDataField{nullptr};
   QLineEdit* VOEdit{nullptr};
@@ -186,6 +232,17 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
                                                : Tr("Dark or light as 3D Slicer (its style: Edit > Application "
                                                     "Settings > Appearance) (default)."));
   this->addRow(appearance, Tr("Theme"), Tr("Colours of the panels and of the AstroWorkbench."), d->ThemeButton);
+
+  // WCS axes
+  QWidget* axes = this->addCard(Tr("WCS axes"), "wcsAxes", Tr("The button of the axes in the bar of a view changes "
+                                                             "that view only."));
+  d->WCSAxes2DCheckBox = new QCheckBox(Tr("Show the axes"), this);
+  d->WCSAxes2DCheckBox->setObjectName("SettingsWCSAxes2DCheckBox");
+  this->addRow(axes, Tr("2D views"), Tr("Coordinates along the borders of the slices, and the compass."),
+               d->WCSAxes2DCheckBox);
+  d->WCSAxes3DCheckBox = new QCheckBox(Tr("Show the axes"), this);
+  d->WCSAxes3DCheckBox->setObjectName("SettingsWCSAxes3DCheckBox");
+  this->addRow(axes, Tr("3D views"), Tr("Coordinates and a grid on the box of the cube."), d->WCSAxes3DCheckBox);
 
   // 3D views
   QWidget* views = this->addCard(Tr("3D views"), "cube3d");
@@ -360,6 +417,8 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     {
     this->setVolumeRenderingMethod(index == 1 ? "CPU" : "GPU");
     });
+  QObject::connect(d->WCSAxes2DCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setWCSAxes2D);
+  QObject::connect(d->WCSAxes3DCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setWCSAxes3D);
   QObject::connect(d->CompressedCheckBox, &QCheckBox::toggled, this, &qSlicerAstroSettingsPage::setSaveCompressed);
   QObject::connect(d->VRBackendButton, &qSlicerAstroSegmentedButton::currentIndexChanged, this, [this](int index)
     {
@@ -430,6 +489,30 @@ qSlicerAstroSettingsPage::~qSlicerAstroSettingsPage() = default;
 bool qSlicerAstroSettingsPage::saveCompressed()
 {
   return QSettings().value(SaveCompressedKey, false).toBool();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::wcsAxes2D()
+{
+  return QSettings().value(WCSAxes2DKey, true).toBool();
+}
+
+//-----------------------------------------------------------------------------
+bool qSlicerAstroSettingsPage::wcsAxes3D()
+{
+  return QSettings().value(WCSAxes3DKey, false).toBool();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::applyWCSAxes2D()
+{
+  ApplyWCSAxes("vtkMRMLSliceNode", wcsAxes2D());
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::applyWCSAxes3D()
+{
+  ApplyWCSAxes("vtkMRMLViewNode", wcsAxes3D());
 }
 
 //-----------------------------------------------------------------------------
@@ -643,6 +726,10 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->MethodButton->setCurrentIndex(volumeRenderingMethod() == "CPU" ? 1 : 0);
   const QSignalBlocker compressedBlocker(d->CompressedCheckBox);
   d->CompressedCheckBox->setChecked(saveCompressed());
+  const QSignalBlocker axes2DBlocker(d->WCSAxes2DCheckBox);
+  d->WCSAxes2DCheckBox->setChecked(wcsAxes2D());
+  const QSignalBlocker axes3DBlocker(d->WCSAxes3DCheckBox);
+  d->WCSAxes3DCheckBox->setChecked(wcsAxes3D());
   const QSignalBlocker qualityBlocker(d->QualityButton);
   d->QualityButton->setCurrentIndex(std::max(0, std::min(2, volumeRenderingQuality())));
   const QSignalBlocker autoShowBlocker(d->AutoShowField);
@@ -781,6 +868,22 @@ void qSlicerAstroSettingsPage::setSaveCompressed(bool compressed)
 {
   QSettings().setValue(SaveCompressedKey, compressed);
   applySettings();
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setWCSAxes2D(bool visible)
+{
+  QSettings().setValue(WCSAxes2DKey, visible);
+  applyWCSAxes2D();
+  this->updateFromSettings();
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroSettingsPage::setWCSAxes3D(bool visible)
+{
+  QSettings().setValue(WCSAxes3DKey, visible);
+  applyWCSAxes3D();
   this->updateFromSettings();
 }
 
