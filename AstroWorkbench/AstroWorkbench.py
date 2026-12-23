@@ -2,8 +2,10 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
+import zlib
 
 import qt
 
@@ -4125,6 +4127,17 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                     image = qt.QImage(paths[0])
                     self.assertLessEqual(abs(image.width() - width), 1)
                     self.assertLessEqual(abs(image.dotsPerMeterX() - 300 / 0.0254), 60)
+                elif extension == "pdf":
+                    # the picture fills the page: no white line at its sides
+                    page = re.search(rb"/MediaBox *\[ *0 +0 +([0-9.]+) +([0-9.]+)", content)
+                    page = [float(value) for value in page.groups()]
+                    self.assertLessEqual(abs(page[0] - 88.0 / 25.4 * 72), 1.5)
+                    drawing = next(text for text in self.pdfStreams(content) if re.search(rb"/Im\d+ +Do", text))
+                    for side, column in ((0, 0), (1, 3)):
+                        size = 1.0
+                        for matrix in re.findall(rb"((?:[-0-9.]+ +){6})cm", drawing):
+                            size *= abs(float(matrix.split()[column]))
+                        self.assertAlmostEqual(size, page[side], delta=0.02)
                 elif extension == "eps":
                     # the size in points: 88 mm
                     box = next(line for line in content.split(b"\n") if line.startswith(b"%%BoundingBox:"))
@@ -4526,6 +4539,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         workbench().exit()
         self.process()
         self.assertIsNone(mainWindow.findChild("QShortcut", "WorkbenchShortcut_F1"))
+
+    def pdfStreams(self, content):
+        """The compressed parts of a PDF file, as text."""
+        for match in re.finditer(rb"stream\r?\n", content):
+            try:
+                yield zlib.decompressobj().decompress(content[match.end():], 100000)
+            except zlib.error:
+                continue
 
     def missingTooltips(self, top):
         """The controls shown in top without a tooltip, also none on a near

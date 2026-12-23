@@ -103,6 +103,7 @@ const char* QualityKey = "SlicerAstro/Figures/Quality";
 const char* WhiteKey = "SlicerAstro/Figures/WhiteBackground";
 
 const double MillimetersPerInch = 25.4;
+const double PointsPerInch = 72.;
 /// The labels are 12 points on the screen (72 pixels per inch) and 8 in print
 const double LabelPointsOnScreen = 12.;
 const double LabelPointsInPrint = 8.;
@@ -437,7 +438,7 @@ bool WriteEPS(QIODevice* file, const QImage& input, int resolution)
 {
   const QImage image = input.convertToFormat(QImage::Format_RGB888);
   const int width = image.width(), height = image.height();
-  const double points[2] = {width * 72. / resolution, height * 72. / resolution};
+  const double points[2] = {width * PointsPerInch / resolution, height * PointsPerInch / resolution};
   // the rows, each as the difference from the pixel at the left (a filter of
   // PNG, that the PostScript interpreters know): half the size or less
   const std::size_t rowSize = 3 * static_cast<std::size_t>(width);
@@ -697,8 +698,8 @@ QImage qSlicerAstroFigureMaker::renderView(QWidget* widget, int widthPixels, dou
     {
     // 8 points at the width of the figure; as on the screen without a width
     labelScale = this->widthMillimeters() > 0. ?
-      size.width() / (this->widthMillimeters() / MillimetersPerInch * 72.) * LabelPointsInPrint / LabelPointsOnScreen *
-        72. / screenDPI : scale;
+      size.width() / (this->widthMillimeters() / MillimetersPerInch * PointsPerInch) * LabelPointsInPrint / LabelPointsOnScreen *
+        PointsPerInch / screenDPI : scale;
     }
 
   // The view at the size of the figure, then again as it is on the screen:
@@ -1043,7 +1044,10 @@ QString qSlicerAstroFigureMaker::writeImage(const QImage& input, const QString& 
       }
     // (otherwise the image is compressed as JPEG)
     painter.setRenderHint(QPainter::LosslessImageRendering);
-    painter.drawImage(QRectF(0., 0., writer.width(), writer.height()), input);
+    // to the edges of the page (width() and height() are rounded down to whole
+    // pixels: a white line would stay at two sides)
+    const QSizeF points(writer.pageLayout().fullRectPoints().size());
+    painter.drawImage(QRectF(QPointF(0., 0.), points * (resolution / PointsPerInch)), input);
     if (!painter.end())
       {
       return tr("The figure could not be written: %1").arg(name);
