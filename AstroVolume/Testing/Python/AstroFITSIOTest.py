@@ -887,6 +887,31 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         self.assertVoxels(node, data)
         self.delayDisplay("Test passed")
 
+    def test_CopyBeforeReading(self):
+        """The views copy the display nodes while a scene is loaded, also those
+        of the volumes whose file is not read yet: no world coordinates, no
+        error, and the coordinates once the file is read."""
+        self.delayDisplay("Copy of a display node without its file")
+        path = os.path.join(self.directory, "copied.fits")
+        writeFITS(path, cubeData(), -32, celestialWCS() + radioVelocityWCS() + beamCards())
+        display = self.load(path).GetDisplayNode()
+        notRead = slicer.vtkMRMLAstroVolumeDisplayNode()
+        notRead.SetAttribute("SlicerAstro.NAXIS", "3")
+        self.assertEqual(notRead.GetSpace(), "WCS")
+
+        copy = slicer.vtkMRMLAstroVolumeDisplayNode()
+        slicer.mrmlScene.AddNode(copy)
+        for source in (notRead, display, notRead, display):
+            copy.Copy(source)
+            self.assertEqual(copy.GetSpace(), "WCS")
+            self.assertEqual(copy.HasSpectralAxis(), source is display)
+            self.assertEqual(copy.GetFileSpectralType(), display.GetFileSpectralType() if source is display else "")
+            self.assertEqual(copy.GetVelocityDefinition(), source.GetVelocityDefinition())
+            world = [0.0, 0.0, 0.0]
+            self.assertEqual(copy.GetDisplaySpace([1.0, 1.0, 1.0], world), source is display)
+        slicer.mrmlScene.RemoveNode(copy)
+        self.delayDisplay("Test passed")
+
     def test_Extension(self):
         """Data in an image extension after an empty primary HDU."""
         self.delayDisplay("Image extension")

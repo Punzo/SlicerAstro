@@ -434,6 +434,33 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(measurement.IsA("vtkMRMLAstroMeasurement"))
         self.assertAlmostEqual(measurement.GetValue(), separation(world(start), world((130., 95., 1.))), delta=1.e-9)
 
+    def test_CubeNotRead(self):
+        """The views are updated also while a scene is loaded, with cubes whose
+        file is not read yet: no image and no world coordinates."""
+        layoutManager = slicer.app.layoutManager()
+        layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+        slicer.app.processEvents()
+        volumeNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", "NotRead")
+        volumeNode.SetAttribute("SlicerAstro.NAXIS", "3")
+        displayNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeDisplayNode")
+        displayNode.SetAttribute("SlicerAstro.NAXIS", "3")
+        volumeNode.SetAndObserveDisplayNodeID(displayNode.GetID())
+        self.assertIsNone(volumeNode.GetImageData())
+        self.assertEqual(displayNode.GetSpace(), "WCS")
+        for name in ("Red", "Yellow", "Green"):
+            sliceLogic = layoutManager.sliceWidget(name).sliceLogic()
+            sliceNode = sliceLogic.GetSliceNode()
+            sliceNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeThin)
+            sliceLogic.GetSliceCompositeNode().SetBackgroundVolumeID(volumeNode.GetID())
+            width, height = sliceNode.GetDimensions()[:2]
+            sliceLogic.ResizeSliceNode(width + 20, height + 10)
+            slicer.app.processEvents()
+            sliceLogic.ResizeSliceNode(width, height)
+            layoutManager.sliceWidget(name).sliceView().forceRender()
+        self.assertEqual(displayNode.GetSpace(), "WCS")
+        self.assertIsNone(volumeNode.GetImageData())
+        self.delayDisplay("Test passed")
+
     def test_MouseMoveCompression(self):
         """Mouse moves of the slice views: hover moves dropped (duplicates of the
         mouse moves), moves compressed (by default on Wayland): a drag of queued

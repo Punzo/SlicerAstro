@@ -377,6 +377,9 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeDisplayNode : public vtkMRMLScalar
 protected:
   char* Space;
   vtkStringArray* SpaceQuantities;
+  /// No world coordinates: an empty struct, as in a new node
+  void ClearWCSStruct();
+
   struct wcsprm* WCS;
   int WCSStatus;
   vtkDoubleArray* ContoursColor;

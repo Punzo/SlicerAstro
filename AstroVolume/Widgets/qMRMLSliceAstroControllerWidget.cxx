@@ -376,7 +376,9 @@ void qMRMLSliceAstroControllerWidget::setWCSDisplay()
       vtkMRMLAstroVolumeDisplayNode::SafeDownCast
         (astroVolume ? astroVolume->GetDisplayNode() : nullptr);
 
-    if (astroVolume && displayNode)
+    // (the views are also updated while a scene is loaded: no image, as long as
+    // the file of the cube is not read)
+    if (astroVolume && astroVolume->GetImageData() && displayNode)
       {
 
       if (StringToInt(astroVolume->GetAttribute("SlicerAstro.NAXIS")) < 3)

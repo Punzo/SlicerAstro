@@ -246,6 +246,20 @@ void vtkMRMLAstroVolumeDisplayNode::WriteXML(ostream& of, int nIndent)
 }
 
 //----------------------------------------------------------------------------
+void vtkMRMLAstroVolumeDisplayNode::ClearWCSStruct()
+{
+  if (!this->WCS)
+    {
+    return;
+    }
+  // (wcsfree() releases the arrays but keeps the indices of the axes: the
+  // struct has to be initialized again, not to read the released arrays)
+  wcsfree(this->WCS);
+  this->WCS->flag = -1;
+  wcsini(1, 0, this->WCS);
+}
+
+//----------------------------------------------------------------------------
 void vtkMRMLAstroVolumeDisplayNode::SetWCSStruct(struct wcsprm* wcstemp)
 {
   if (!strcmp(this->Space, "IJK"))
@@ -276,9 +290,9 @@ void vtkMRMLAstroVolumeDisplayNode::SetWCSStruct(struct wcsprm* wcstemp)
     {
     vtkErrorMacro("vtkMRMLAstroVolumeDisplayNode::SetWCSStruct: "
                   << vtkAstroWCSErrorMessage("wcscopy", this->WCSStatus, this->WCS));
+    this->ClearWCSStruct();
     }
-
-  if ((this->WCSStatus = wcsset(this->WCS)))
+  else if ((this->WCSStatus = wcsset(this->WCS)))
     {
     vtkErrorMacro("vtkMRMLAstroVolumeDisplayNode::SetWCSStruct :"
                   << vtkAstroWCSErrorMessage("wcsset", this->WCSStatus, this->WCS));
@@ -1948,6 +1962,19 @@ void vtkMRMLAstroVolumeDisplayNode::CopyWCS(vtkMRMLNode *node)
     return;
     }
 
+  if (WCSNew->naxis < 1)
+    {
+    // The file of the volume is not read yet, e.g. the views copy the display
+    // nodes while a scene is loaded: no coordinates here either, until the
+    // node is copied again (reading the file modifies it)
+    if (this->WCS->naxis > 0)
+      {
+      this->ClearWCSStruct();
+      this->Modified();
+      }
+    return;
+    }
+
   int thisAxis = StringToInt(this->GetAttribute("SlicerAstro.NAXIS"));
   int nodeAxis = StringToInt(node->GetAttribute("SlicerAstro.NAXIS"));
 
@@ -1994,7 +2021,7 @@ void vtkMRMLAstroVolumeDisplayNode::CopyWCS(vtkMRMLNode *node)
     {
     vtkErrorMacro("vtkMRMLAstroVolumeDisplayNode::CopyWCS: "
                   << vtkAstroWCSErrorMessage("wcssub", this->WCSStatus, this->WCS));
-
+    this->ClearWCSStruct();
     this->SetSpace("IJK");
     return;
     }
@@ -2003,6 +2030,7 @@ void vtkMRMLAstroVolumeDisplayNode::CopyWCS(vtkMRMLNode *node)
     {
     vtkErrorMacro("vtkMRMLAstroVolumeDisplayNode::CopyWCS : "
                   << vtkAstroWCSErrorMessage("wcsset", this->WCSStatus, this->WCS));
+    this->ClearWCSStruct();
     this->SetSpace("IJK");
     return;
     }
