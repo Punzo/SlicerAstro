@@ -117,11 +117,16 @@ protected slots:
   void onMoveClicked();
   void onSaveClicked();
   void onEditorNodeModified();
+  void onEffectParameterModified();
   void restyleEditor();
   void adjustEffectOptions();
   void syncPixelSpinBoxes();
-  /// Paint and Erase: absolute sphere brush 2 px across, in the 3D views too,
-  /// colour smudge (once, when the editor is made)
+  /// Paint: "Color smudge" (off by default) in a row of its own, explained,
+  /// with a hint under it while it is on
+  void adjustColorSmudge();
+  void syncColorSmudgeHint();
+  /// Paint and Erase: absolute sphere brush 2 px across, in the 3D views too
+  /// (once, when the editor is made)
   void applyBrushDefaults();
   /// Paint and Erase: the diameter of the brush in pixels
   void addBrushPixelSliders();

@@ -19,6 +19,8 @@
 // Qt includes
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QCheckBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFrame>
@@ -970,6 +972,7 @@ void qSlicerAstroMasksSection::adjustEffectOptions()
     slicerSpinBox->hide();
     }
   this->addBrushPixelSliders();
+  this->adjustColorSmudge();
   this->syncPixelSpinBoxes();
 }
 
@@ -987,7 +990,68 @@ void qSlicerAstroMasksSection::applyBrushDefaults()
   paint->setCommonParameter("BrushAbsoluteDiameter", BrushDefaultDiameter);
   paint->setCommonParameter("BrushSphere", 1);
   paint->setCommonParameter("EditIn3DViews", 1);
-  paint->setParameter("ColorSmudge", 1);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMasksSection::syncColorSmudgeHint()
+{
+  Q_D(qSlicerAstroMasksSection);
+  qSlicerSegmentEditorAbstractEffect* paint = d->Editor ? d->Editor->effectByName("Paint") : nullptr;
+  QLabel* hint = paint && paint->optionsFrame() ?
+    paint->optionsFrame()->findChild<QLabel*>("AstroColorSmudgeHint") : nullptr;
+  if (hint)
+    {
+    hint->setVisible(d->Editor->mrmlSegmentEditorNode() && paint->integerParameter("ColorSmudge") != 0);
+    }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMasksSection::adjustColorSmudge()
+{
+  Q_D(qSlicerAstroMasksSection);
+  qSlicerSegmentEditorAbstractEffect* paint = d->Editor ? d->Editor->effectByName("Paint") : nullptr;
+  QFrame* options = paint ? paint->optionsFrame() : nullptr;
+  if (!options || options->findChild<QCheckBox*>("AstroColorSmudge"))
+    {
+    return;
+    }
+  // (Slicer's check box has no name: found by its text, in the language of
+  // the application)
+  const QString text = QCoreApplication::translate("qSlicerSegmentEditorPaintEffect", "Color smudge");
+  for (QCheckBox* checkBox : options->findChildren<QCheckBox*>())
+    {
+    if (checkBox->text() != text)
+      {
+      continue;
+      }
+    checkBox->setObjectName("AstroColorSmudge");
+    checkBox->setToolTip(tr("On: the start of a stroke in a slice view chooses what the brush does. On a source: "
+                            "that source is selected and painted. On empty sky: the brush erases the selected "
+                            "segment. Useful to correct a mask with many sources.\n"
+                            "Off: Paint always paints the segment selected in the list, e.g. a new source.\n"
+                            "In the 3D views the selected segment is always painted."));
+    // a row of its own under the other two (three in a row are cramped in
+    // the panel), with a hint while it is on
+    QWidget* frame = checkBox->parentWidget();
+    QBoxLayout* column = frame ? qobject_cast<QBoxLayout*>(frame->layout()) : nullptr;
+    QLayout* row = column ? LayoutContaining(column, checkBox) : nullptr;
+    if (row && row != column)
+      {
+      row->removeWidget(checkBox);
+      QWidget* block = new QWidget(frame);
+      QVBoxLayout* blockLayout = new QVBoxLayout(block);
+      blockLayout->setContentsMargins(0, 0, 0, 0);
+      blockLayout->setSpacing(2);
+      blockLayout->addWidget(checkBox);
+      QLabel* hint = new QLabel(tr("Start on a source to paint it, on empty sky to erase."), block);
+      hint->setObjectName("AstroColorSmudgeHint");
+      hint->setProperty("astroRole", "label");
+      hint->setWordWrap(true);
+      blockLayout->addWidget(hint);
+      column->addWidget(block);
+      }
+    }
+  this->syncColorSmudgeHint();
 }
 
 //-----------------------------------------------------------------------------
@@ -1276,6 +1340,9 @@ void qSlicerAstroMasksSection::setEditing(bool editing)
     this->applyBrushDefaults();
     // the active effect (its options need more width, see editorWidthHint)
     this->qvtkReconnect(d->EditorNode, editorNode, vtkCommand::ModifiedEvent, this, SLOT(onEditorNodeModified()));
+    // (the options of an effect do not modify the node: an event of their own)
+    this->qvtkReconnect(d->EditorNode, editorNode, vtkMRMLSegmentEditorNode::EffectParameterModified, this,
+                        SLOT(onEffectParameterModified()));
     d->EditorNode = editorNode;
     d->Editor->setSegmentationNodeSelectorVisible(false);
     d->Editor->setSourceVolumeNodeSelectorVisible(false);
@@ -1362,6 +1429,15 @@ int qSlicerAstroMasksSection::editorWidthHint() const
 }
 
 //-----------------------------------------------------------------------------
+void qSlicerAstroMasksSection::onEffectParameterModified()
+{
+  // the pixel sizes of Margin and Hollow, and the hint of Color smudge, follow
+  // their parameters
+  this->syncPixelSpinBoxes();
+  this->syncColorSmudgeHint();
+}
+
+//-----------------------------------------------------------------------------
 void qSlicerAstroMasksSection::onEditorNodeModified()
 {
   Q_D(qSlicerAstroMasksSection);
@@ -1370,8 +1446,7 @@ void qSlicerAstroMasksSection::onEditorNodeModified()
     {
     effect = QString::fromUtf8(d->EditorNode->GetActiveEffectName());
     }
-  // the pixel sizes of Margin and Hollow follow their parameters
-  this->syncPixelSpinBoxes();
+  this->onEffectParameterModified();
   // the segment of the editor set by code (setCurrentSegmentID: the
   // headset), not only by its table: selected in the table of the mask
   if (d->Editor && d->EditButton->isChecked() && d->EditorNode && d->EditorNode->GetSelectedSegmentID())

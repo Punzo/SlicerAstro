@@ -1849,13 +1849,26 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             spinBox.value = 4
             self.assertAlmostEqual(editor.effectByName(name).doubleParameter(parameter), 4.0)
         # Paint and Erase: a sphere brush 2 px across (absolute), in the 3D
-        # views too, colour smudge; its diameter in pixels
+        # views too; its diameter in pixels
         paint = editor.effectByName("Paint")
         self.assertEqual(paint.integerParameter("BrushDiameterIsRelative"), 0)
         self.assertAlmostEqual(paint.doubleParameter("BrushAbsoluteDiameter"), 2.0)
         self.assertEqual(paint.integerParameter("BrushSphere"), 1)
         self.assertEqual(paint.integerParameter("EditIn3DViews"), 1)
-        self.assertEqual(paint.integerParameter("ColorSmudge"), 1)
+        # "Color smudge": off until it is turned on, in a row of its own of
+        # the options of Paint, with a hint while it is on
+        self.assertEqual(paint.integerParameter("ColorSmudge"), 0)
+        smudge = slicer.util.findChild(paint.optionsFrame(), "AstroColorSmudge")
+        hint = slicer.util.findChild(paint.optionsFrame(), "AstroColorSmudgeHint")
+        self.assertFalse(smudge.checked)
+        self.assertTrue(hint.isHidden())
+        self.assertIn("On empty sky", smudge.toolTip)
+        for on in (True, False):
+            smudge.click()
+            self.process()
+            self.assertEqual(paint.integerParameter("ColorSmudge"), int(on))
+            self.assertEqual(smudge.checked, on)
+            self.assertEqual(hint.isHidden(), not on)
         for name in ("Paint", "Erase"):
             options = editor.effectByName(name).optionsFrame()
             slider = slicer.util.findChild(options, "AstroPixels_BrushAbsoluteDiameter")

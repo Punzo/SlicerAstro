@@ -617,7 +617,6 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         Slicer, scenes) gets the result when the file is written, and the
         window is alive meanwhile: it shows the progress, and Cancel leaves
         the existing file as it was."""
-        # (96 MB: the dialog is shown for what takes more than half a second)
         cube = self.direct("AstroVolumeFile", self.writeSlowCube(shape=(96, 512, 512), blocks=12))
         original = cube.GetStorageNode().GetFileName()
         dialogs, beats = [], []
@@ -625,8 +624,10 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
 
         def beat():
             beats.append(time.monotonic())
+            # (the dialog is there from the start of the writing, and shown after
+            # half a second: a fast computer may have written the file by then)
             for dialog in slicer.util.mainWindow().findChildren("QProgressDialog"):
-                if dialog.visible:
+                if dialog.labelText.startswith("Saving"):
                     dialogs.append(dialog.labelText)
                     if cancel[0]:
                         cancel[0] = False
