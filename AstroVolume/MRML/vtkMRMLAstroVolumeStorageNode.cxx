@@ -267,11 +267,21 @@ bool vtkMRMLAstroVolumeStorageNode::CanReadInReferenceNode(vtkMRMLNode *refNode)
 int vtkMRMLAstroVolumeStorageNode::ReadDataInternal(vtkMRMLNode *refNode)
 {
   vtkMRMLAstroVolumeNode *volNode = vtkMRMLAstroVolumeNode::SafeDownCast(refNode);
-  vtkMRMLAstroVolumeDisplayNode *disNode = volNode ? volNode->GetAstroVolumeDisplayNode() : nullptr;
   if (!volNode)
     {
     vtkErrorMacro(<< "vtkMRMLAstroVolumeStorageNode::ReadDataInternal : "
                      "do not recognize node type " << refNode->GetClassName());
+    return 0;
+    }
+
+  // The world coordinates of the header are in the display node: a volume made
+  // by a script may not have one yet
+  volNode->CreateDefaultDisplayNodes();
+  vtkMRMLAstroVolumeDisplayNode* disNode = volNode->GetAstroVolumeDisplayNode();
+  if (!disNode)
+    {
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroVolumeStorageNode::ReadDataInternal",
+                                     "the volume has to be in a scene to read a file.");
     return 0;
     }
 
@@ -492,10 +502,18 @@ int vtkMRMLAstroVolumeStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     {
     return 0;
     }
-  if (!write->Execute())
+  if (!write->ExecuteAndWait())
     {
-    vtkErrorMacro("vtkMRMLAstroVolumeStorageNode::WriteDataInternal : "
-                  "ERROR writing FITS file " << write->GetFileName() << ": " << write->GetErrorMessage());
+    // (shown by the Save data dialog, and in the error log)
+    if (write->IsCancelled())
+      {
+      vtkWarningToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroVolumeStorageNode::WriteDataInternal",
+                                         "the saving of " << write->GetFileName() << " was cancelled.");
+      return 0;
+      }
+    vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroVolumeStorageNode::WriteDataInternal",
+                                     write->GetFileName() << " could not be saved: " << write->GetErrorSummary()
+                                     << ". " << write->GetErrorMessage());
     return 0;
     }
   // the written file has one HDU with all the data

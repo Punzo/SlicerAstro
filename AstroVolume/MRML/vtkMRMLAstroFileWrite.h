@@ -34,6 +34,7 @@
 #include <vtkSlicerAstroVolumeModuleMRMLExport.h>
 
 // STD includes
+#include <functional>
 #include <string>
 
 /// \brief The writing of a FITS data cube or mask, without the MRML scene.
@@ -68,6 +69,22 @@ public:
   /// Write the file (any thread, once). False: an error or cancelled, the
   /// file is as it was before.
   bool Execute();
+
+  /// Write the file and return when it is written, for a storage node that
+  /// must know the result (e.g. the Save data dialog of 3D Slicer, which then
+  /// saves the scene with the names of the files). In the application, a large
+  /// file is written by the runner, in a worker thread: the window is not
+  /// frozen, it shows the progress and Cancel, and no other input is accepted.
+  /// Otherwise (small file, no runner) as Execute().
+  bool ExecuteAndWait();
+
+  /// Runs work in a worker thread and returns true when it is done, or false
+  /// at once if it cannot (the work was not run). label describes the work,
+  /// progress returns 0 to 100, cancel requests to stop it. Set by the module.
+  typedef std::function<bool(const std::string& label, const std::function<void()>& work,
+                             const std::function<int()>& progress,
+                             const std::function<void()>& cancel)> RunnerType;
+  static void SetRunner(const RunnerType& runner);
 
   /// \name From any thread, also during Execute()
   //@{

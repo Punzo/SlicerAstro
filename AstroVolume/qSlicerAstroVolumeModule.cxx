@@ -31,6 +31,7 @@
 #include <QLayout>
 #include <QtPlugin>
 #include <QSettings>
+#include <QThread>
 #include <QStringList>
 #include <QMainWindow>
 #include <QMenu>
@@ -83,6 +84,7 @@
 
 // AstroVolume Logic includes
 #include <vtkSlicerAstroVolumeLogic.h>
+#include <vtkMRMLAstroFileWrite.h>
 #include <vtkMRMLAstroTerminology.h>
 
 // AstroVolume QtModule includes
@@ -581,6 +583,7 @@ void qSlicerAstroVolumeModule::setup()
       {
       qSlicerAstroBackgroundRunner::cancelAndWaitAll();
       qSlicerAstroFileLoader::instance()->cancelAll(true);
+      vtkMRMLAstroFileWrite::SetRunner(nullptr);
       qSlicerAstroSubCubePage::stopFindingExtensions();
       });
     }
@@ -599,6 +602,25 @@ void qSlicerAstroVolumeModule::setup()
     qSlicerAstroBackgroundRunner::run(
       application ? application->mainWindow() : nullptr,
       QObject::tr(label.c_str()), work, progress, cancel);
+    });
+
+  // Large cubes and masks saved by the storage nodes (the Save data dialog of
+  // 3D Slicer, scenes, bundles): written in a worker thread. The dialog waits
+  // for the file, but the window is not frozen.
+  vtkMRMLAstroFileWrite::SetRunner([](const std::string& label, const std::function<void()>& work,
+                                      const std::function<int()>& progress, const std::function<void()>& cancel)
+    {
+    qSlicerApplication* application = qSlicerApplication::application();
+    if (!application || QThread::currentThread() != application->thread() ||
+        !qSlicerAstroFileLoader::instance()->isEnabled() || qSlicerAstroBackgroundRunner::isBlocking())
+      {
+      return false;
+      }
+    // over the dialog that saves, if any
+    QWidget* modal = QApplication::activeModalWidget();
+    qSlicerAstroBackgroundRunner::run(modal ? modal : application->mainWindow(), QString::fromStdString(label), work,
+                                      progress, cancel);
+    return true;
     });
 
   // Astronomical terminology of the segments (instead of the medical ones as
@@ -640,10 +662,15 @@ void qSlicerAstroVolumeModule::setup()
   ioManager->registerIO(new qSlicerNodeWriter(
     "FITS mask", QString("SegmentationFile"),
     QStringList() << "vtkMRMLSegmentationNode", false, this));
-  // No compression option: .fits.gz files are compressed (by CFITSIO)
-  ioManager->registerIO(new qSlicerNodeWriter(
+  // No compression option: .fits.gz files are compressed (by CFITSIO).
+  // Preferred to the writers of the Volumes module, that accept any volume: 3D
+  // Slicer tries all the writers of a type of file until one succeeds, and a
+  // save that the user cancels would start again with the next one.
+  qSlicerNodeWriter* cubeWriter = new qSlicerNodeWriter(
     "AstroVolume", QString("AstroVolumeFile"),
-    QStringList() << "vtkMRMLVolumeNode", false, this));
+    QStringList() << "vtkMRMLAstroVolumeNode", false, this);
+  cubeWriter->nodeWriter()->SetConfidenceForMatchingClass(0.7);
+  ioManager->registerIO(cubeWriter);
 
   // Set Module GUI (dockWidgetContents) size policy
   if (d->app->mainWindow())

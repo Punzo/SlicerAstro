@@ -745,8 +745,15 @@ int vtkMRMLAstroSegmentationStorageNode::WriteDataInternal(vtkMRMLNode* refNode)
     {
     return 0;
     }
-  if (!write->Execute())
+  if (!write->ExecuteAndWait())
     {
+    if (write->IsCancelled())
+      {
+      vtkWarningToMessageCollectionMacro(this->GetUserMessages(),
+                                         "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
+                                         "the saving of " << write->GetFileName() << " was cancelled.");
+      return 0;
+      }
     vtkErrorToMessageCollectionMacro(this->GetUserMessages(), "vtkMRMLAstroSegmentationStorageNode::WriteDataInternal",
                                      "the FITS mask " << write->GetFileName() << " could not be written: "
                                      << write->GetErrorMessage());

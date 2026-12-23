@@ -248,6 +248,25 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(errors, [])
         self.delayDisplay("Test passed")
 
+    def test_ReadIntoNewNode(self):
+        """A node made by a script, with a storage node only: the reading makes
+        the display node, that has the world coordinates."""
+        path = self.writeCube()
+        expected = self.direct("AstroVolumeFile", path)
+        cube = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLAstroVolumeNode", "cube")
+        cube.AddDefaultStorageNode()
+        self.assertIsNone(cube.GetDisplayNode())
+        cube.GetStorageNode().SetFileName(path)
+        self.assertTrue(cube.GetStorageNode().ReadData(cube))
+        np.testing.assert_array_equal(voxelArray(cube), voxelArray(expected))
+        self.assertEqual(cube.GetAstroVolumeDisplayNode().GetSpace(), expected.GetAstroVolumeDisplayNode().GetSpace())
+        # not in a scene: an error
+        alone = slicer.vtkMRMLAstroVolumeNode()
+        storage = slicer.vtkMRMLAstroVolumeStorageNode()
+        storage.SetFileName(path)
+        self.assertFalse(storage.ReadData(alone))
+        self.delayDisplay("Test passed")
+
     def test_Errors(self):
         """Truncated and missing files: an error, nothing in the scene; the
         next file is loaded. The same for a direct loading."""
@@ -591,6 +610,64 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(self.result(jobId)[1], "")
         self.assertEqual(self.content("existing.fits")[:6], b"SIMPLE")
         self.assertEqual(cube.GetStorageNode().GetFileName(), existing)
+        self.delayDisplay("Test passed")
+
+    def test_SaveDialogWaits(self):
+        """What saves with the storage nodes (the Save data dialog of 3D
+        Slicer, scenes) gets the result when the file is written, and the
+        window is alive meanwhile: it shows the progress, and Cancel leaves
+        the existing file as it was."""
+        # (96 MB: the dialog is shown for what takes more than half a second)
+        cube = self.direct("AstroVolumeFile", self.writeSlowCube(shape=(96, 512, 512), blocks=12))
+        original = cube.GetStorageNode().GetFileName()
+        dialogs, beats = [], []
+        cancel = [False]
+
+        def beat():
+            beats.append(time.monotonic())
+            for dialog in slicer.util.mainWindow().findChildren("QProgressDialog"):
+                if dialog.visible:
+                    dialogs.append(dialog.labelText)
+                    if cancel[0]:
+                        cancel[0] = False
+                        # (the button: cancel() of the dialog only hides it)
+                        dialog.findChildren("QPushButton")[0].click()
+        timer = qt.QTimer()
+        timer.setInterval(10)
+        timer.connect("timeout()", beat)
+        timer.start()
+        enabled = self.loader.isEnabled()
+        try:
+            # a script, or not in the background: written at once
+            self.loader.setEnabled(False)
+            self.assertTrue(slicer.util.saveNode(cube, self.path("direct.fits.gz")))
+            self.assertEqual(beats, [])
+            # in the application
+            self.loader.setEnabled(True)
+            self.assertTrue(slicer.util.saveNode(cube, self.path("saved.fits.gz")))
+            self.assertEqual(cube.GetStorageNode().GetFileName(), self.path("saved.fits.gz"))
+            self.assertFalse(cube.GetModifiedSinceRead())
+            self.assertEqual(gzip.decompress(self.content("saved.fits.gz")),
+                             gzip.decompress(self.content("direct.fits.gz")))
+            self.assertGreater(len(beats), 5)
+            self.assertIn("Saving saved.fits.gz...", dialogs)
+            # cancelled (3D Slicer tries all the writers of the type of the
+            # node until one succeeds: there is only the one of the cubes)
+            self.assertEqual(slicer.app.coreIOManager().fileWriterFileType(cube), "AstroVolumeFile")
+            before = self.content("saved.fits.gz")
+            cancel[0] = True
+            self.assertFalse(slicer.util.saveNode(cube, self.path("saved.fits.gz")))
+            self.assertFalse(cancel[0])
+            self.assertIn("was cancelled", cube.GetStorageNode().GetUserMessages().GetAllMessagesAsString())
+            self.assertEqual(self.content("saved.fits.gz"), before)
+            # it fails: the reason is in the messages the dialog shows
+            self.assertFalse(slicer.util.saveNode(cube, os.path.join(self.directory, "missing", "cube.fits")))
+            self.assertIn("could not be saved", cube.GetStorageNode().GetUserMessages().GetAllMessagesAsString())
+        finally:
+            timer.stop()
+            self.loader.setEnabled(enabled)
+        self.assertEqual([name for name in self.files() if "saving" in name], [])
+        self.assertTrue(os.path.isfile(original))
         self.delayDisplay("Test passed")
 
     def test_CloseSceneWhileSaved(self):

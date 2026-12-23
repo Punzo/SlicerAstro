@@ -649,16 +649,15 @@ void vtkMRMLAstroVolumeNode::CreateDefaultDisplayNodes()
     vtkMRMLAstroVolumeDisplayNode::SafeDownCast(this->GetDisplayNode());
   if(displayNode == nullptr)
     {
-    displayNode = vtkMRMLAstroVolumeDisplayNode::New();
-    if(this->GetScene())
+    if (this->GetScene())
       {
+      displayNode = vtkMRMLAstroVolumeDisplayNode::New();
       displayNode->SetScene(this->GetScene());
       this->GetScene()->AddNode(displayNode);
       displayNode->SetDefaultColorMap();
       displayNode->Delete();
 
       this->SetAndObserveDisplayNodeID(displayNode->GetID());
-      vtkWarningMacro("Display node set and observed" << endl);
       }
     }
 }

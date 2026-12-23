@@ -31,6 +31,17 @@
 #include <exception>
 
 //----------------------------------------------------------------------------
+namespace
+{
+/// (a function: made when it is first used)
+vtkMRMLAstroFileWrite::RunnerType& Runner()
+{
+  static vtkMRMLAstroFileWrite::RunnerType runner;
+  return runner;
+}
+}
+
+//----------------------------------------------------------------------------
 vtkStandardNewMacro(vtkMRMLAstroFileWrite);
 
 //----------------------------------------------------------------------------
@@ -113,6 +124,27 @@ void vtkMRMLAstroFileWrite::SetImageData(vtkImageData* image)
 }
 
 //----------------------------------------------------------------------------
+void vtkMRMLAstroFileWrite::SetRunner(const RunnerType& runner)
+{
+  Runner() = runner;
+}
+
+//----------------------------------------------------------------------------
+bool vtkMRMLAstroFileWrite::ExecuteAndWait()
+{
+  // (a smaller file is written in a moment, also compressed)
+  const unsigned long minimumSize = 16 * 1024; // KiB
+  const std::string name = this->FileName.substr(this->FileName.find_last_of("/\\") + 1);
+  if (Runner() && this->ImageData->GetActualMemorySize() >= minimumSize &&
+      Runner()("Saving " + name + "...", [this]() { this->Execute(); },
+               [this]() { return static_cast<int>(100. * this->GetProgress()); }, [this]() { this->Cancel(); }))
+    {
+    return this->Success;
+    }
+  return this->Execute();
+}
+
+//----------------------------------------------------------------------------
 bool vtkMRMLAstroFileWrite::Execute()
 {
   this->Success = false;
@@ -125,7 +157,9 @@ bool vtkMRMLAstroFileWrite::Execute()
   this->Writer->SetVoxelsTime(this->VoxelsTime);
   try
     {
-    this->Success = this->Writer->Write() != 0 && !this->Writer->GetWriteError() && !this->IsCancelled();
+    // (stopped by Cancel: an error of the writer. A Cancel that comes when the
+    // complete file is already put in its place is too late: it is saved)
+    this->Success = this->Writer->Write() != 0 && !this->Writer->GetWriteError();
     }
   catch (const std::exception& error)
     {
