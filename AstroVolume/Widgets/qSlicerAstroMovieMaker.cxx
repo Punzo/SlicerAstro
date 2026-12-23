@@ -71,12 +71,12 @@
 #include <cstring>
 #include <vector>
 
+#include "qSlicerAstroFFmpeg.h"
 #include "qSlicerAstroFigureMaker.h"
 #include "qSlicerAstroMovieMaker.h"
 
 namespace
 {
-const char* FFmpegKey = "SlicerAstro/FFmpeg/Path";
 /// The delays of a GIF are in 1/100 s, and the browsers slow down those below 2
 const double MaximumGifFrameRate = 50.;
 /// Pixels
@@ -95,11 +95,6 @@ const int MaximumPendingFrames = 3;
 const char* RecordingAttribute = "SlicerAstro.Recording";
 
 //-----------------------------------------------------------------------------
-bool IsProgram(const QString& path)
-{
-  const QFileInfo info(path);
-  return !path.isEmpty() && info.isFile() && info.isExecutable();
-}
 
 //-----------------------------------------------------------------------------
 vtkMRMLVolumeNode* ShownVolume(vtkMRMLSliceNode* sliceNode)
@@ -222,6 +217,9 @@ public:
     };
 
   void setFrame(int frame);
+  /// The view as the user had it
+  void restoreView();
+  /// The same, at the end of the movie: the nodes are not used any more
   void restore();
   /// (H.264: even numbers of pixels)
   static QSize evenSize(const QSize& size)
@@ -359,7 +357,7 @@ void qSlicerAstroMovieMaker::Private::cameraPose(double time, double& azimuth, d
 }
 
 //-----------------------------------------------------------------------------
-void qSlicerAstroMovieMaker::Private::restore()
+void qSlicerAstroMovieMaker::Private::restoreView()
 {
   if (vtkMRMLSliceNode* sliceNode = vtkMRMLSliceNode::SafeDownCast(this->ViewNode))
     {
@@ -373,6 +371,12 @@ void qSlicerAstroMovieMaker::Private::restore()
     {
     this->ViewNode->RemoveAttribute(RecordingAttribute);
     }
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMovieMaker::Private::restore()
+{
+  this->restoreView();
   this->ViewNode = nullptr;
   this->CameraNode = nullptr;
   this->Volume = nullptr;
@@ -396,7 +400,9 @@ QStringList qSlicerAstroMovieMaker::Private::arguments(const QString& target) co
   else
     {
     arguments << "-r" << QString::number(this->Rate * std::max(1., std::ceil(MinimumFrameRate / this->Rate)), 'f', 4)
-              << "-vf" << "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd,format=yuv420p"
+              << "-vf" << "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd,format=yuv420p,"
+                          // (FFmpeg 9 ignores the options of the primaries and of the curve)
+                          "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
               << "-c:v" << this->Encoder;
     if (this->Encoder == "libx264")
       {
@@ -622,70 +628,15 @@ void qSlicerAstroMovieMaker::setCameraPath(const QString& path)
 }
 
 //-----------------------------------------------------------------------------
+QString qSlicerAstroMovieMaker::encoder() const
+{
+  return d->Encoder;
+}
+
+//-----------------------------------------------------------------------------
 bool qSlicerAstroMovieMaker::isRunning() const
 {
   return d->Running;
-}
-
-//-----------------------------------------------------------------------------
-QString qSlicerAstroMovieMaker::chosenFFmpeg()
-{
-  return QSettings().value(FFmpegKey).toString();
-}
-
-//-----------------------------------------------------------------------------
-void qSlicerAstroMovieMaker::setChosenFFmpeg(const QString& path)
-{
-  if (path.isEmpty())
-    {
-    QSettings().remove(FFmpegKey);
-    }
-  else
-    {
-    QSettings().setValue(FFmpegKey, path);
-    }
-}
-
-//-----------------------------------------------------------------------------
-QString qSlicerAstroMovieMaker::findFFmpeg()
-{
-  // (the path of the Screen Capture module may be relative to Slicer)
-  const QString captureKey = "General/ffmpegPath";
-  const QString capture = QSettings().contains(captureKey) && qSlicerApplication::application() ?
-    qSlicerApplication::application()->toSlicerHomeAbsolutePath(QSettings().value(captureKey).toString()) : QString();
-  for (const QString& path : {qSlicerAstroMovieMaker::chosenFFmpeg(), QStandardPaths::findExecutable("ffmpeg"),
-                              capture})
-    {
-    if (IsProgram(path))
-      {
-      return path;
-      }
-    }
-  qSlicerApplication* application = qSlicerApplication::application();
-  if (!application)
-    {
-    return QString();
-    }
-  // the packages of the Python of Slicer: lib/Python/Lib in Windows,
-  // lib/Python/lib/python3.12 in the other systems
-  QStringList libraries = {application->slicerHome() + "/lib/Python/Lib"};
-  const QDir versions(application->slicerHome() + "/lib/Python/lib");
-  for (const QString& name : versions.entryList({"python3*"}, QDir::Dirs))
-    {
-    libraries << versions.filePath(name);
-    }
-  for (const QString& library : libraries)
-    {
-    const QDir programs(library + "/site-packages/imageio_ffmpeg/binaries");
-    for (const QString& name : programs.entryList({"ffmpeg-*"}, QDir::Files))
-      {
-      if (IsProgram(programs.filePath(name)))
-        {
-        return programs.filePath(name);
-        }
-      }
-    }
-  return QString();
 }
 
 //-----------------------------------------------------------------------------
@@ -745,7 +696,7 @@ bool qSlicerAstroMovieMaker::start(QWidget* view)
     emit this->failed(tr("No data in this view."));
     return false;
     }
-  const QString program = d->Format == "png" ? QString() : qSlicerAstroMovieMaker::findFFmpeg();
+  const QString program = d->Format == "png" ? QString() : qSlicerAstroFFmpeg::instance()->program();
   if (d->Format != "png" && program.isEmpty())
     {
     emit this->failed(tr("FFmpeg is not installed: it writes the MP4 and GIF files."));
@@ -1035,10 +986,11 @@ void qSlicerAstroMovieMaker::onSceneReplaced()
 //-----------------------------------------------------------------------------
 void qSlicerAstroMovieMaker::onSceneSaved()
 {
-  // set again for the next frame
+  // the view of the user in the file, not the one of a frame: nextFrame() sets
+  // the frame again
   if (d->Running && d->ViewNode)
     {
-    d->ViewNode->RemoveAttribute(RecordingAttribute);
+    d->restoreView();
     }
 }
 

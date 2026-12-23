@@ -96,6 +96,10 @@ set(${KIT}_SRCS
   qSlicerAstroFigureMaker.h
   qSlicerAstroModelExporter.cxx
   qSlicerAstroModelExporter.h
+  qSlicerAstroFFmpeg.cxx
+  qSlicerAstroFFmpeg.h
+  qSlicerAstroFFmpegMessage.cxx
+  qSlicerAstroFFmpegMessage.h
   qSlicerAstroMovieMaker.cxx
   qSlicerAstroMovieMaker.h
   qSlicerAstroFigureOptions.cxx
@@ -178,6 +182,8 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroFigureButton.h
   qSlicerAstroFigureMaker.h
   qSlicerAstroModelExporter.h
+  qSlicerAstroFFmpeg.h
+  qSlicerAstroFFmpegMessage.h
   qSlicerAstroMovieMaker.h
   qSlicerAstroFigureOptions.h
   qSlicerAstroExpander.h
@@ -207,6 +213,9 @@ set(${KIT}_MOC_SRCS
 # qMRMLSliceWidget for Qt (see the header): not to be registered again in
 # Python, with the constructor of SlicerAstro
 set_source_files_properties(qMRMLSliceAstroWidget.h PROPERTIES WRAP_EXCLUDE TRUE)
+
+# One instance, with a private constructor: the wrapper would call it
+set_source_files_properties(qSlicerAstroFFmpeg.h PROPERTIES WRAP_EXCLUDE TRUE)
 
 set(${KIT}_UI_SRCS
   Resources/UI/qSlicer${MODULE_NAME}IOOptionsWidget.ui

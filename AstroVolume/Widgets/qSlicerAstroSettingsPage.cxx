@@ -57,6 +57,8 @@
 #include <cstring>
 
 // AstroVolume includes
+#include "qSlicerAstroFFmpeg.h"
+#include "qSlicerAstroFFmpegMessage.h"
 #include "qSlicerAstroFigureOptions.h"
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroSegmentedButton.h"
@@ -207,6 +209,7 @@ public:
   QCheckBox* WCSAxes2DCheckBox{nullptr};
   QCheckBox* WCSAxes3DCheckBox{nullptr};
   QLineEdit* ScenesEdit{nullptr};
+  QLineEdit* FFmpegEdit{nullptr};
   qSlicerAstroValueField* LargeDataField{nullptr};
   QLineEdit* VOEdit{nullptr};
   qSlicerAstroValueField* VOSizeField{nullptr};
@@ -396,6 +399,16 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   white->setText(QString());
   white->setAccessibleName(figureOptions->title("Background"));
 
+  // movies: the program that writes the files. Empty: the one found, written
+  // in the field
+  QWidget* movies = this->addCard(Tr("Movies"), "film", Tr("Movies of the views, in the Export panel."));
+  QPushButton* ffmpegBrowse = nullptr;
+  QWidget* ffmpegField = FolderField(d->FFmpegEdit, ffmpegBrowse, "SettingsFFmpeg", this);
+  d->FFmpegEdit->setClearButtonEnabled(true);
+  this->addRow(movies, Tr("FFmpeg"), Tr("The program that writes the MP4 and GIF files. Leave it empty to use the "
+                                        "one of SlicerAstro, or the one found on this computer."), ffmpegField);
+  movies->layout()->addWidget(new qSlicerAstroFFmpegMessage(this));
+
   // sky search
   QWidget* sky = this->addCard(Tr("Sky search"), "globe");
   QPushButton* voBrowse = nullptr;
@@ -481,6 +494,22 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
       this->setScenesDirectory(directory);
       }
     });
+  QObject::connect(d->FFmpegEdit, &QLineEdit::editingFinished, this, [this, d]()
+    {
+    qSlicerAstroFFmpeg::instance()->setChosenProgram(QDir::fromNativeSeparators(d->FFmpegEdit->text().trimmed()));
+    });
+  QObject::connect(ffmpegBrowse, &QPushButton::clicked, this, [this]()
+    {
+    // (the window of the system)
+    const QString program = QFileDialog::getOpenFileName(this, Tr("FFmpeg program"),
+                                                         qSlicerAstroFFmpeg::instance()->program());
+    if (!program.isEmpty())
+      {
+      qSlicerAstroFFmpeg::instance()->setChosenProgram(program);
+      }
+    });
+  QObject::connect(qSlicerAstroFFmpeg::instance(), &qSlicerAstroFFmpeg::changed, this,
+                   [this]() { this->updateFromSettings(); });
   QObject::connect(d->VOEdit, &QLineEdit::editingFinished, this, [this, d]()
     {
     this->setVODirectory(d->VOEdit->text());
@@ -763,6 +792,10 @@ void qSlicerAstroSettingsPage::updateFromSettings()
   d->LargeDataField->setValue(largeDataPercent());
   const QSignalBlocker scenesBlocker(d->ScenesEdit);
   d->ScenesEdit->setText(QDir::toNativeSeparators(scenesDirectory()));
+  const QSignalBlocker ffmpegBlocker(d->FFmpegEdit);
+  const QString foundProgram = qSlicerAstroFFmpeg::instance()->program();
+  d->FFmpegEdit->setText(QDir::toNativeSeparators(qSlicerAstroFFmpeg::instance()->chosenProgram()));
+  d->FFmpegEdit->setPlaceholderText(foundProgram.isEmpty() ? Tr("Not found") : QDir::toNativeSeparators(foundProgram));
   const QSignalBlocker voBlocker(d->VOEdit);
   d->VOEdit->setText(QDir::toNativeSeparators(voDirectory()));
   const QSignalBlocker voSizeBlocker(d->VOSizeField);

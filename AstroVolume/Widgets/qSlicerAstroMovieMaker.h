@@ -47,9 +47,9 @@ class QWidget;
 /// movie: a slow computer, or a user that moves the view, do not change it. The
 /// view is at the end as it was.
 ///
-/// MP4 (H.264) and GIF are written by FFmpeg, a program that is not part of
-/// SlicerAstro (findFFmpeg()): it gets the frames while they are drawn. Without
-/// it: a folder with a PNG file for each frame.
+/// MP4 (H.264) and GIF are written by FFmpeg, a separate program
+/// (qSlicerAstroFFmpeg): it gets the frames while they are drawn. Without it: a
+/// folder with a PNG file for each frame.
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroMovieMaker : public QObject
 {
   Q_OBJECT
@@ -73,6 +73,9 @@ class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroMovieMaker 
   /// below, then a close-up)
   Q_PROPERTY(QString cameraPath READ cameraPath WRITE setCameraPath)
   Q_PROPERTY(bool running READ isRunning)
+  /// The FFmpeg encoder of the last MP4 file: "mpeg4", which web browsers do
+  /// not play, only if the FFmpeg has none for H.264
+  Q_PROPERTY(QString encoder READ encoder)
 
 public:
   typedef QObject Superclass;
@@ -88,14 +91,7 @@ public:
   double cameraFrameRate() const;
   QString cameraPath() const;
   bool isRunning() const;
-
-  /// The FFmpeg program: the one of the settings, the one of the system, the
-  /// one of the Screen Capture module of Slicer, or the one of the Python
-  /// package imageio-ffmpeg (empty: none)
-  Q_INVOKABLE static QString findFFmpeg();
-  /// The program chosen by the user (empty: found by findFFmpeg())
-  Q_INVOKABLE static QString chosenFFmpeg();
-  Q_INVOKABLE static void setChosenFFmpeg(const QString& path);
+  QString encoder() const;
 
   /// Seconds that suit a path of the camera
   Q_INVOKABLE static double suggestedDuration(const QString& cameraPath);

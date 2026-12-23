@@ -711,8 +711,8 @@ void qSlicerAstroVOServicesPagePrivate::confirm(const QString& kind, const QStri
 {
   this->Confirm = action;
   this->Message->showMessage(kind, text);
-  this->Message->addAction("yes", actionText, true);
-  this->Message->addAction("no", keepText);
+  this->Message->addAction("yes", actionText, true)->setToolTip(Tr("Do it, as the message says."));
+  this->Message->addAction("no", keepText)->setToolTip(Tr("Go back: nothing changes."));
 }
 
 //-----------------------------------------------------------------------------

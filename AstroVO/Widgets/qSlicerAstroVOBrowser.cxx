@@ -3202,8 +3202,9 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
       this->DetailsMessage->showMessage(
         "warning", Tr("The data are %1: the download takes long and fills the VO folder. A cutout (only the part "
                       "around the position) is much smaller, when the archive offers it.").arg(SizeText(length)));
-      this->DetailsMessage->addAction("download-whole", Tr("Download the whole data"), true);
-      this->DetailsMessage->addAction("download-cancel", Tr("Cancel"));
+      this->DetailsMessage->addAction("download-whole", Tr("Download the whole data"), true)
+        ->setToolTip(Tr("Start the download, in the background."));
+      this->DetailsMessage->addAction("download-cancel", Tr("Cancel"))->setToolTip(Tr("Nothing is downloaded."));
       return;
       }
     q->downloadProduct(product, this->ImportCheckBox->isChecked());
@@ -5027,7 +5028,8 @@ void qSlicerAstroVOBrowserPrivate::showProductsFailure(const QVariantMap& result
     text += " " + Tr("The picture is the sky at the position (DSS2), not the data.");
     }
   this->DetailsMessage->showMessage("warning", text);
-  this->DetailsMessage->addAction("products-retry", Tr("Try again"), true);
+  this->DetailsMessage->addAction("products-retry", Tr("Try again"), true)
+    ->setToolTip(Tr("Ask the archive again for the data at this position."));
 }
 
 //-----------------------------------------------------------------------------
@@ -5155,8 +5157,8 @@ void qSlicerAstroVOBrowserPrivate::showPackagesMessage(const QStringList& packag
   this->SearchMessage->showMessage("warning", Tr("The sky search needs the Python packages %1 (not installed in this "
                                                  "3D Slicer). Install them now (from the Python Package Index)?")
                                                 .arg(packages.join(", ")));
-  QPushButton* install = this->SearchMessage->addAction("install", Tr("Install"), true);
-  Q_UNUSED(install);
+  this->SearchMessage->addAction("install", Tr("Install"), true)
+    ->setToolTip(Tr("Download the packages and install them in the Python of this application."));
   QObject::connect(this->SearchMessage, &qSlicerAstroMessageWidget::actionTriggered, q,
                    [this](const QString& name)
     {

@@ -366,6 +366,11 @@ class ExportPanel(qt.QWidget):
             ("GIF", "Plays in a loop everywhere; fewer colours and larger files"),
             ("Images", "A folder with a PNG picture for each frame: for other video programs")))
         self.addRow(layout, "Format", self.movieFormat)
+        # MP4 and GIF without the program that writes them: how to get it
+        self.ffmpeg = slicer.qSlicerAstroFFmpegMessage()
+        self.ffmpeg.setObjectName("ExportFFmpegMessage")
+        self.ffmpeg.connect("programChanged()", self.updateState)
+        layout.addWidget(self.ffmpeg, layout.rowCount(), 0, 1, 2)
         self.movieWidth = self.segmented("ExportMovieWidth", (
             ("HD", "1280 pixels"), ("Full HD", "1920 pixels"), ("4K", "3840 pixels"),
             ("Screen", "The pixels of the view on the screen")))
@@ -575,7 +580,10 @@ class ExportPanel(qt.QWidget):
         maker.cameraPath = self.path()
         maker.cameraFrameRate = self.FRAME_RATES[max(0, self.frameRate.currentIndex)]
         frames = maker.numberOfFrames(view) if view is not None else 0
-        self.movieButton.enabled = frames > 1
+        self.ffmpeg.wanted = maker.format != "png"
+        # (it may have been installed or removed outside meanwhile)
+        self.ffmpeg.updateState()
+        self.movieButton.enabled = frames > 1 and (maker.format == "png" or bool(self.ffmpeg.program()))
         size = maker.frameSize(view) if view is not None else None
         if view is None:
             self.movieSummary.text = self.NO_VIEW
@@ -633,6 +641,10 @@ class ExportPanel(qt.QWidget):
     def onMovieFinished(self, path):
         self.endMovie()
         self.result.showFile("Movie" if os.path.isfile(path) else "Images of the movie", path, "film")
+        if path.endswith(".mp4") and self.movieMaker.encoder == "mpeg4":
+            self.message.showMessage(
+                "warning", "The FFmpeg of this computer has no H.264: the movie is in the older MPEG-4 format, "
+                "which web browsers do not play. Another FFmpeg can be chosen in the settings.")
 
     def onMovieFailed(self, reason):
         self.endMovie()

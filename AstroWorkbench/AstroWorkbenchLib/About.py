@@ -390,7 +390,8 @@ class AboutDialog(qt.QDialog):
             "the exact-overlap reprojection uses the spherical-polygon overlap code of "
             "<a href='https://github.com/astropy/reproject'>astropy reproject</a> (T. Robitaille et al.), "
             "derived from <a href='http://montage.ipac.caltech.edu'>Montage</a> (J. Good, Caltech/IPAC; "
-            "both BSD-3), and its algorithms follow reproject, CASA, Miriad and Montage. "
+            "both BSD-3), and its algorithms follow reproject, CASA, Miriad and Montage. The movies are "
+            "written by <a href='https://ffmpeg.org'>FFmpeg</a>, a separate program (GPL-3). "
             "Because of FFTW and 3DBarolo the packages as a whole are under the GPL; the SlicerAstro "
             "sources are BSD."))
         layout.addWidget(overline("Design"))

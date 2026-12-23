@@ -3,6 +3,7 @@ import logging
 import math
 import os
 import shutil
+import subprocess
 
 import qt
 
@@ -3689,6 +3690,103 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         self.assertEqual(panel.message.text if panel.message.isVisibleTo(panel) else "", "")
 
+    def test_ExportWithoutFFmpeg(self):
+        """Export tab without FFmpeg: a message with its licence and a button
+        that installs it; the images do not need it."""
+        self.cube()
+        wb, panel, folder = self.openExport(1)
+        wb.setActiveView("Red")
+        message, button = panel.ffmpeg, panel.movieButton
+        shown = lambda: message.isVisibleTo(panel)
+        action = lambda: message.findChild("QPushButton", "install")
+        try:
+            message.setSearchEnabled(False)
+            panel.movieFormat.setCurrentIndex(0)
+            self.process()
+            self.assertTrue(shown())
+            self.assertIn("GPL-3", message.text)
+            self.assertRegex(message.text, r"\(\d+ MB to download\)")
+            self.assertFalse(button.enabled)
+            panel.movieFormat.setCurrentIndex(2)
+            self.process()
+            self.assertFalse(shown())
+            self.assertTrue(button.enabled)
+            panel.movieFormat.setCurrentIndex(1)
+            self.process()
+            # an installation that fails: why, and a new attempt
+            message.setPackage(os.path.join(folder, "missing.whl"))
+            action().click()
+            self.assertTrue(message.isInstalling())
+            self.assertIn("Installing", message.text)
+            self.waitUntil(lambda: not message.isInstalling(), 60)
+            self.process()
+            self.assertEqual(message.kind, "error")
+            self.assertIn("missing", message.text)
+            self.assertIsNotNone(action())
+            self.assertFalse(button.enabled)
+        finally:
+            message.setPackage("")
+            message.setSearchEnabled(True)
+        # found: no message
+        self.process()
+        self.assertEqual(shown(), not message.program())
+        self.assertEqual(button.enabled, bool(message.program()))
+
+    def test_FFmpegSettings(self):
+        """Astro settings, Movies: the program found is written in the empty
+        field, the one chosen is used and kept, one that does not exist is
+        not; without any program the message to install it is there too."""
+        import sys
+
+        key = "SlicerAstro/FFmpeg/Path"
+        settings = slicer.app.userSettings()
+        workbench().enter()
+        self.process(30)
+        page = slicer.app.property("SlicerAstroPageHost").showSettings(slicer.util.mainWindow())
+        field = slicer.util.findChild(page, "SettingsFFmpegEdit")
+        message = next(widget for widget in page.findChildren(qt.QWidget)
+                       if widget.className() == "qSlicerAstroFFmpegMessage")
+        saved = settings.value(key)
+
+        def choose(path):
+            field.text = path
+            field.editingFinished()
+            self.process()
+
+        def samePath(first, second):
+            return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+        try:
+            choose("")
+            self.assertFalse(settings.contains(key))
+            found = message.program()
+            self.assertTrue(samePath(field.placeholderText, found) if found else field.placeholderText == "Not found")
+            self.assertEqual(message.isVisibleTo(page), not found)
+            # (any program will do: it is not started)
+            choose(sys.executable)
+            self.assertTrue(samePath(settings.value(key), sys.executable))
+            self.assertTrue(samePath(message.program(), sys.executable))
+            self.assertFalse(message.isVisibleTo(page))
+            choose(os.path.join(slicer.app.temporaryPath, "no ffmpeg here"))
+            self.assertEqual(message.program(), found)
+            if found:
+                self.assertEqual(message.kind, "warning")
+                self.assertIn("no ffmpeg here", message.text)
+                self.assertIn(os.path.basename(found), message.text)
+            choose("")
+            self.assertEqual(message.program(), found)
+            self.assertEqual(message.isVisibleTo(page), not found)
+            # no program at all
+            message.setSearchEnabled(False)
+            self.process()
+            self.assertEqual(field.placeholderText, "Not found")
+            self.assertTrue(message.isVisibleTo(page))
+            message.setSearchEnabled(True)
+            self.process()
+            self.assertEqual(message.isVisibleTo(page), not found)
+        finally:
+            message.setSearchEnabled(True)
+            choose(saved or "")
+
     def test_ExportMovies(self):
         """Export tab: the movies of the slices and of the paths of the camera;
         the views as they were."""
@@ -3760,7 +3858,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertFalse(panel.views.view().mrmlViewNode().GetAttribute("SlicerAstro.Recording"))
 
         # with FFmpeg: the files, complete
-        if maker.findFFmpeg():
+        if panel.ffmpeg.program():
             wb.setActiveView("Red")
             for index, start in ((0, b"ftyp"), (1, b"GIF89a")):
                 panel.movieFormat.setCurrentIndex(index)
@@ -3769,6 +3867,16 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                 self.movie(panel)
                 with open(panel.result.path, "rb") as file:
                     self.assertIn(start, file.read(12))
+                if index == 0:
+                    # the colours are declared: the same in all the players
+                    # (without an output FFmpeg only describes the file)
+                    text = subprocess.run([panel.ffmpeg.program(), "-hide_banner", "-i", panel.result.path],
+                                          env=slicer.util.startupEnvironment(), stdin=subprocess.DEVNULL,
+                                          stderr=subprocess.PIPE).stderr.decode(errors="replace")
+                    self.assertIn("yuv420p(tv, bt709", text)
+                    self.assertNotIn("bt709/", text)
+                    self.assertEqual(maker.encoder != "mpeg4", "Video: h264" in text, text)
+                    self.assertEqual(panel.message.isVisibleTo(panel), maker.encoder == "mpeg4")
         self.assertFalse([name for name in self.files(folder) if name.endswith(".part")])
 
     def test_ExportMovieStopped(self):
@@ -3814,6 +3922,16 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertEqual(panel.views.key, "Green")
         wb.setActiveView("Red")
         self.process()
+
+        # the scene saved: with the view of the user, and the movie goes on
+        begin()
+        slicer.mrmlScene.InvokeEvent(slicer.vtkMRMLScene.StartSaveEvent)
+        self.assertAlmostEqual(sliceNode.GetSliceOffset(), offset)
+        slicer.mrmlScene.InvokeEvent(slicer.vtkMRMLScene.EndSaveEvent)
+        self.waitUntil(lambda: sliceNode.GetSliceOffset() != offset or not maker.running)
+        self.assertTrue(maker.running)
+        maker.cancel()
+        self.assertAlmostEqual(sliceNode.GetSliceOffset(), offset)
 
         # the scene closed: the reason, and the views of the new scene are not
         # changed
