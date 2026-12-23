@@ -728,9 +728,14 @@ class ThreeDViewBar(ViewBar):
     def shownVolume(self):
         """The cube rendered in this view (e.g. a smoothed copy shown in
         place of the dataset), otherwise the active dataset."""
-        rendered = self.workbench.visibility.renderedVolume(self.viewNode.GetID()) \
-            if getattr(self.workbench, "visibility", None) is not None else None
-        return rendered if rendered is not None else self.workbench.activeVolume()
+        visibility = getattr(self.workbench, "visibility", None)
+        shown = None
+        if visibility is not None:
+            shown = visibility.renderedVolume(self.viewNode.GetID())
+            if shown is None:
+                # hidden here with the eye: the eye shows it again
+                shown = visibility.hiddenVolume(self.viewNode.GetID())
+        return shown if shown is not None else self.workbench.activeVolume()
 
     def renderingDisplayNode(self):
         volume = self.shownVolume()
@@ -772,18 +777,38 @@ class ThreeDViewBar(ViewBar):
         self.visibilityButton.setIcon(viewIcon("eye" if self.visibilityButton.checked else "eyeOff"))
         self.visibilityButton.blockSignals(False)
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
-        maximized = layoutNode.GetViewArrangement() == slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView
+        maximized = layoutNode.GetViewArrangement() == \
+            self.workbench.oneUpThreeDLayout(self.viewNode.GetLayoutName())
         self.maximizeButton.setIcon(viewIcon("viewRestore" if maximized else "viewMaximize"))
         self.updateVirtualRealityIcon()
 
     def setRenderingVisible(self, visible):
-        """Only the volume rendering: the masks of the cube stay in the view
-        (marked on the display node, see ViewVisibility.viewsShowing)."""
+        """Only the volume rendering, in this view: the masks of the cube
+        stay in the view (marked on the display node, see
+        ViewVisibility.viewsShowing), another 3D view of the layout showing
+        the cube keeps it."""
         displayNode = self.renderingDisplayNode()
         if displayNode is not None:
+            volume, visibility = self.shownVolume(), self.workbench.visibility
+            otherViews = self.workbench.otherThreeDViews(self.viewNode.GetID())
+            others = [viewID for viewID in otherViews if displayNode.IsDisplayableInView(viewID)]
+            if visible and not displayNode.GetVisibility() and displayNode.GetAttribute(HIDDEN_BY_EYE):
+                # hidden with the eye of the other views too: it stays so
+                for viewID in others:
+                    visibility.hideInView(volume, viewID)
+            elif not visible and others and displayNode.GetVisibility():
+                visibility.hideInView(volume, self.viewNode.GetID())
+                self.refresh()
+                return
+            elif not visible and otherViews:
+                # one of several 3D views, the only one showing the cube: the
+                # eye shows it again (not the active dataset)
+                visibility.hidden[self.viewNode.GetID()] = volume.GetID()
             if visible and not displayNode.IsDisplayableInView(self.viewNode.GetID()):
-                # shown only in other 3D views until now
-                self.workbench.visibility.renderInView(self.shownVolume(), self.viewNode.GetID())
+                # shown only in other 3D views until now (hidden here with
+                # the eye: the camera is kept)
+                visibility.renderInView(volume, self.viewNode.GetID(),
+                                        centerCamera=visibility.hiddenVolume(self.viewNode.GetID()) is None)
             if visible:
                 displayNode.RemoveAttribute(HIDDEN_BY_EYE)
             else:
@@ -1080,7 +1105,7 @@ class ThreeDViewBar(ViewBar):
         fitThreeDView(self.threeDWidget)
 
     def toggleMaximized(self):
-        self.workbench.toggleMaximized(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+        self.workbench.toggleMaximized(self.workbench.oneUpThreeDLayout(self.viewNode.GetLayoutName()))
 
 
 
@@ -1443,6 +1468,9 @@ class ViewVisibility:
         # masks dragged onto a view: shown there only (segmentation ID: view
         # node IDs)
         self.only = {}
+        # layouts with several 3D views: the cube hidden with the eye of the
+        # bar of a view (view node ID: volume ID)
+        self.hidden = {}
         self.defaultNode = None
         self.observers = []
         self.observedRenderings = set()
@@ -1500,6 +1528,11 @@ class ViewVisibility:
             for viewNode in viewNodes:
                 if displayNode.IsDisplayableInView(viewNode.GetID()):
                     showing.setdefault(volume.GetID(), set()).add(viewNode.GetID())
+        # hidden with the eye in one of two 3D views: the masks stay there
+        for viewNode in viewNodes:
+            volume = self.hiddenVolume(viewNode.GetID())
+            if volume is not None:
+                showing.setdefault(volume.GetID(), set()).add(viewNode.GetID())
         # a product shown in place of its dataset (smoothed cube, map...):
         # the masks of the dataset stay in its views
         for volume in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
@@ -1601,13 +1634,39 @@ class ViewVisibility:
                 return volume
         return None
 
+    def hiddenVolume(self, viewNodeID):
+        """The cube hidden with the eye in one of several 3D views (None if
+        none, or if one is rendered there since)."""
+        volumeID = self.hidden.get(viewNodeID)
+        volume = slicer.mrmlScene.GetNodeByID(volumeID) if volumeID else None
+        if volume is None or self.renderedVolume(viewNodeID) is not None:
+            self.hidden.pop(viewNodeID, None)
+            return None
+        return volume
+
+    def hideInView(self, volume, viewNodeID):
+        """The rendering of a cube hidden in one 3D view, kept in the others."""
+        displayNode = slicer.modules.volumerendering.logic().GetFirstVolumeRenderingDisplayNode(volume)
+        if displayNode is None:
+            return
+        views = [node.GetID() for node in slicer.util.getNodesByClass("vtkMRMLViewNode")]
+        views = [viewID for viewID in views if viewID != viewNodeID and displayNode.IsDisplayableInView(viewID)]
+        displayNode.SetShowInAllViewsByDefault(False)
+        displayNode.SetViewNodeIDs(views)
+        self.hidden[viewNodeID] = volume.GetID()
+        self.update()
+
     def renderInView(self, volume, viewNodeID, centerCamera=True):
         """Volume rendering of a cube in one 3D view (the other volumes are
-        no more rendered there); centerCamera: the camera is pointed at the
-        cube, otherwise kept."""
+        no more rendered there); centerCamera: the camera of the view is
+        pointed at the cube, otherwise kept."""
         logic = slicer.modules.volumerendering.logic()
         viewIDs = [node.GetID() for node in slicer.util.getNodesByClass("vtkMRMLViewNode")]
         displayNode = logic.GetFirstVolumeRenderingDisplayNode(volume)
+        # the other views of a cube not rendered until now are not kept:
+        # Slicer gives all the 3D views to a new rendering (the cube would be
+        # drawn over the one of another view)
+        keepViews = displayNode is not None and (displayNode.GetVisibility() or displayNode.GetAttribute(HIDDEN_BY_EYE))
         if displayNode is None:
             displayNode = logic.CreateDefaultVolumeRenderingNodes(volume)
         for other in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode"):
@@ -1618,13 +1677,19 @@ class ViewVisibility:
             other.SetViewNodeIDs(keep)
         if displayNode is not None:
             keep = [viewID for viewID in viewIDs if viewID != viewNodeID and displayNode.IsDisplayableInView(viewID)
-                    and list(displayNode.GetViewNodeIDs())]
+                    and list(displayNode.GetViewNodeIDs())] if keepViews else []
             displayNode.SetShowInAllViewsByDefault(False)
             displayNode.SetViewNodeIDs(keep + [viewNodeID])
             displayNode.SetVisibility(True)
-            # fitted and centred in the view (cameras of the views showing it)
+            self.hidden.pop(viewNodeID, None)
             if volume.IsA("vtkMRMLAstroVolumeNode"):
-                slicer.modules.astrovolume.logic().SetVolumeRenderingVisibility(volume, True, centerCamera)
+                slicer.modules.astrovolume.logic().SetVolumeRenderingVisibility(volume, True, False)
+                # fitted and centred in this view, looking along the velocity
+                # axis, north up (another 3D view showing it keeps its camera)
+                camera = slicer.vtkSlicerAstroVolumeLogic.GetThreeDViewCameraNode(slicer.mrmlScene, viewNodeID) \
+                    if centerCamera else None
+                if camera is not None:
+                    slicer.vtkSlicerAstroVolumeLogic.CenterCameraOnVolume(camera, volume, (0., -1., 0.), (0., 0., 1.))
         self.update()
 
     def exit(self):
@@ -1648,3 +1713,4 @@ class ViewVisibility:
         self.saved = {}
         self.extra = {}
         self.only = {}
+        self.hidden = {}

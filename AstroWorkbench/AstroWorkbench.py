@@ -1548,8 +1548,9 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         switch = workbench().header.layoutButton
         layoutManager = slicer.app.layoutManager()
         layouts = workbench().layouts()
-        self.assertEqual(switch.count(), 5)
+        self.assertEqual(switch.count(), 6)
         self.assertEqual(layouts[4], slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
+        self.assertEqual(layouts[5], slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
         for index in range(switch.count()):
             switch.button(index).click()
             self.process(20)
@@ -1957,8 +1958,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         try:
             layoutNode.SetViewArrangement(slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
             self.process(30)
-            bars = [bar for bar in workbench().views.bars.values() if hasattr(bar, "volumeMapper")]
-            self.assertGreaterEqual(len(bars), 2)
+            bars = [workbench().views.bars[key] for key in workbench().threeDKeys()]
+            self.assertEqual(len(bars), 2)
             first, second = bars[:2]
             for bar in (first, second):
                 manager = bar.threeDWidget.threeDView().displayableManagerByClassName(
@@ -1990,6 +1991,114 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         finally:
             for manager, tag in managers:
                 manager.RemoveObserver(tag)
+            layoutNode.SetViewArrangement(arrangement)
+            self.process(20)
+
+    def test_DualThreeDLayout(self):
+        """The layout with two 3D views: the active cube in both; the second
+        view keeps the cube dropped there; the camera, the eye and the
+        maximize button of a view act on that view only."""
+        volume = self.cube()
+        wb = workbench()
+        wb.enter()
+        self.process(30)
+        layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
+        arrangement = layoutNode.GetViewArrangement()
+        logic = slicer.vtkSlicerAstroVolumeLogic
+
+        def bars():
+            return [wb.views.bars[key] for key in wb.threeDKeys()]
+
+        def position(bar):
+            return tuple(logic.GetThreeDViewCameraNode(slicer.mrmlScene, bar.viewNode.GetID()).GetPosition())
+
+        try:
+            # the camera of the 3D view turned by the user, then the layout
+            wb.setViewLayout(2)
+            self.process(20)
+            camera = logic.GetThreeDViewCameraNode(slicer.mrmlScene, bars()[0].viewNode.GetID())
+            camera.GetCamera().Azimuth(40)
+            turned = tuple(camera.GetPosition())
+            wb.header.layoutButton.button(5).click()
+            self.process(30)
+            self.assertTrue(wb.fourViews())
+            first, second = bars()
+            self.assertEqual([first.viewNode.GetLayoutName(), second.viewNode.GetLayoutName()], ["1", "2"])
+            for bar in (first, second):
+                self.assertTrue(bar.isRenderedHere())
+                self.assertTrue(bar.visibilityButton.checked)
+                self.assertFalse(bar.threeDWidget.threeDController().visible)
+            # the letters of the axes around the cube in both views
+            for bar in (first, second):
+                renderer = bar.threeDWidget.threeDView().renderWindow().GetRenderers().GetFirstRenderer()
+                actors = [renderer.GetActors().GetItemAsObject(index)
+                          for index in range(renderer.GetActors().GetNumberOfItems())]
+                letters = [actor for actor in actors if actor.IsA("vtkFollower")]
+                self.assertEqual(len(letters), 6)
+                bounds = [0.0] * 6
+                volume.GetRASBounds(bounds)
+                size = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4])
+                for letter in letters:
+                    self.assertAlmostEqual(letter.GetScale()[0], size * bar.viewNode.GetLetterSize(), places=3)
+            for value, expected in zip(position(first), turned):
+                self.assertAlmostEqual(value, expected, places=3)
+            self.assertNotAlmostEqual(position(second)[0], turned[0], places=3)
+
+            # the eye: this view only; the masks of the cube stay in the view
+            second.visibilityButton.click()
+            self.process(20)
+            self.assertEqual([first.isRenderedHere(), second.isRenderedHere()], [True, False])
+            self.assertIs(second.shownVolume(), volume)
+            self.assertIn(second.viewNode.GetID(), wb.visibility.viewsShowing()[volume.GetID()])
+            first.visibilityButton.click()
+            self.process(20)
+            self.assertEqual([first.isRenderedHere(), second.isRenderedHere()], [False, False])
+            before = position(second)
+            second.visibilityButton.click()
+            self.process(20)
+            self.assertEqual([first.isRenderedHere(), second.isRenderedHere()], [False, True])
+            self.assertEqual(position(second), before)
+            first.visibilityButton.click()
+            self.process(20)
+            self.assertEqual([first.isRenderedHere(), second.isRenderedHere()], [True, True])
+
+            # another cube dropped on the second view: there only, and kept
+            # when the active dataset is arranged again
+            other = slicer.modules.volumes.logic().CloneVolume(slicer.mrmlScene, volume, "OtherCube")
+            wb.dropNode(wb.threeDKeys()[1], other.GetID())
+            self.process(20)
+            self.assertIs(first.shownVolume(), volume)
+            self.assertIs(second.shownVolume(), other)
+            wb.arrangeViews()
+            self.process(20)
+            self.assertIs(first.shownVolume(), volume)
+            self.assertIs(second.shownVolume(), other)
+
+            # maximized: the second view alone, then the layout again
+            second.maximizeButton.click()
+            self.process(20)
+            self.assertEqual([bar.viewNode.GetLayoutName() for bar in bars()], ["2"])
+            bars()[0].maximizeButton.click()
+            self.process(20)
+            self.assertEqual(layoutNode.GetViewArrangement(), slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
+            self.assertEqual([bar.viewNode.GetLayoutName() for bar in bars()], ["1", "2"])
+            # each view as it was; the first one is still the first (the order
+            # of the widgets of Slicer changes)
+            self.assertEqual([bar.shownVolume() for bar in bars()], [volume, other])
+            wb.arrangeViews()
+            self.process(20)
+            self.assertEqual([bar.shownVolume() for bar in bars()], [volume, other])
+
+            # the card of the second cube: active, the 3D views as they are;
+            # clicked again: the cube back in every view
+            wb.onDatasetClicked(other)
+            self.process(20)
+            self.assertIs(wb.activeVolume(), other)
+            self.assertEqual([bar.shownVolume() for bar in bars()], [volume, other])
+            wb.onDatasetClicked(other)
+            self.process(20)
+            self.assertEqual([bar.shownVolume() for bar in bars()], [other, other])
+        finally:
             layoutNode.SetViewArrangement(arrangement)
             self.process(20)
 
@@ -2745,6 +2854,91 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertLessEqual(len(bars), 1, widget.objectName)
             if f"3D{index}" in wb.views.bars:
                 self.assertIs(wb.views.bars[f"3D{index}"].threeDWidget, widget)
+
+    def test_CardsWithTwoThreeDViews(self):
+        """The dots and the clicks of the cards with two 3D views: amber where
+        the active view shows the data, green in another view, none if it is
+        shown nowhere (e.g. hidden with the eyes); a product, a mask and the
+        card of the dataset clicked."""
+        volume = self.cube()
+        clone = slicer.modules.volumes.logic().CloneVolume
+        smoothed = clone(slicer.mrmlScene, volume, volume.GetName() + "_Filtered_Gaussian_1")
+        other = clone(slicer.mrmlScene, volume, "OtherCube")
+        wb = workbench()
+        wb.enter()
+        wb.activate(volume)
+        layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
+        arrangement = layoutNode.GetViewArrangement()
+        Card = slicer.qSlicerAstroDatasetCard
+        ACTIVE, OTHER, NOWHERE = Card.ShownInActiveView, Card.ShownInAView, Card.ShownNowhere
+
+        def dots():
+            """The dots drawn on the cards: the dataset, its smoothed copy
+            and the other cube."""
+            self.wait(0.3)
+            card = slicer.util.findChild(wb.drawer, f"DatasetCard_{volume.GetID()}")
+            otherCard = slicer.util.findChild(wb.drawer, f"DatasetCard_{other.GetID()}")
+            shown = wb.shownViews()
+            self.assertEqual(card.shownState(), wb.shownState(volume.GetID(), shown))
+            return [card.shownState(), wb.shownState(smoothed.GetID(), shown), otherCard.shownState()]
+
+        def cubes():
+            """The cube of each 3D view (one: two would be drawn one over the
+            other)."""
+            drawn = []
+            for key in wb.threeDKeys():
+                volumes = [displayNode.GetDisplayableNode()
+                           for displayNode in slicer.util.getNodesByClass("vtkMRMLVolumeRenderingDisplayNode")
+                           if displayNode.GetVisibility() and displayNode.IsDisplayableInView(wb.viewNodeID(key))]
+                self.assertEqual(len(volumes), 1, [node.GetName() for node in volumes])
+                drawn += volumes
+            return drawn
+
+        try:
+            wb.setViewLayout(5)
+            self.wait(0.6)
+            first, second = wb.threeDKeys()
+            self.assertEqual(cubes(), [volume, volume])
+            for key in (first, second, "Red"):
+                wb.setActiveView(key)
+                self.assertEqual(dots(), [ACTIVE, NOWHERE, NOWHERE])
+
+            # another cube on the second 3D view
+            wb.dropNode(second, other.GetID())
+            self.assertEqual(cubes(), [volume, other])
+            self.assertEqual(dots(), [OTHER, NOWHERE, ACTIVE])
+            wb.setActiveView(first)
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, OTHER])
+            # hidden there with the eye: shown nowhere; shown again
+            wb.views.bars[second].visibilityButton.click()
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, NOWHERE])
+            wb.views.bars[second].visibilityButton.click()
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, OTHER])
+
+            # the smoothed copy on the second view; a click on it: the
+            # dataset back there; clicked again: in place of the dataset
+            wb.dropNode(second, smoothed.GetID())
+            self.assertEqual(cubes(), [volume, smoothed])
+            self.assertEqual(dots(), [OTHER, ACTIVE, NOWHERE])
+            wb.showProduct(smoothed.GetID())
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, NOWHERE])
+            self.assertEqual(cubes(), [volume, volume])
+            wb.showProduct(smoothed.GetID())
+            self.assertEqual(dots(), [NOWHERE, ACTIVE, NOWHERE])
+            self.assertEqual(cubes(), [smoothed, smoothed])
+            wb.onDatasetClicked(volume)
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, NOWHERE])
+            self.assertEqual(cubes(), [volume, volume])
+
+            # the second view active, then a layout without it: another view
+            # is the active one
+            wb.setActiveView(second)
+            slicer.app.layoutManager().setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
+            self.assertEqual(dots(), [ACTIVE, NOWHERE, NOWHERE])
+            self.assertIn(wb.activeViewKey, wb.mappedViewKeys())
+        finally:
+            layoutNode.SetViewArrangement(arrangement)
+            self.process(20)
 
     def test_ProductActions(self):
         """The dots of the cards (amber: shown in the active view, green: in

@@ -506,13 +506,14 @@ class VRSession:
         if viewNode is None:
             layoutManager = slicer.app.layoutManager()
             # the first 3D view of the layout (not the view of the session)
-            viewNode = None
+            # by name: Slicer has no fixed order for the 3D widgets
+            candidates = []
             for index in range(layoutManager.threeDViewCount):
                 widget = layoutManager.threeDWidget(index)
                 candidate = widget.mrmlViewNode() if widget is not None else None
                 if candidate is not None and candidate.IsMappedInLayout():
-                    viewNode = candidate
-                    break
+                    candidates.append(candidate)
+            viewNode = min(candidates, key=lambda node: node.GetLayoutName() or "", default=None)
             if viewNode is None and layoutManager.threeDViewCount:
                 viewNode = layoutManager.threeDWidget(0).mrmlViewNode()
         self.viewNode = viewNode

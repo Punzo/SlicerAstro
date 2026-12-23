@@ -317,7 +317,8 @@ void qSlicerAstroVolumeModuleWidget::setComparative3DViews(const char* volumeNod
   appLogic->PropagateVolumeSelection();
 
   // reset the 3D rendering boundaries
-  qMRMLThreeDWidget* ThreeDWidget1 = app->layoutManager()->threeDWidget(0);
+  // (by view: the 3D widgets of Slicer have no fixed order)
+  qMRMLThreeDWidget* ThreeDWidget1 = qobject_cast<qMRMLThreeDWidget*>(app->layoutManager()->viewWidget(View1));
   if(!ThreeDWidget1)
     {
     qCritical() << "qSlicerAstroVolumeModuleWidget::setComparative3DViews : "
@@ -341,7 +342,7 @@ void qSlicerAstroVolumeModuleWidget::setComparative3DViews(const char* volumeNod
   // corrupts the OpenGL state cache of VTK (GL_ACTIVE_TEXTURE ... errors)
   ThreeDView1->scheduleRender();
 
-  qMRMLThreeDWidget* ThreeDWidget2 = app->layoutManager()->threeDWidget(1);
+  qMRMLThreeDWidget* ThreeDWidget2 = qobject_cast<qMRMLThreeDWidget*>(app->layoutManager()->viewWidget(View2));
   if(!ThreeDWidget2)
     {
     qCritical() << "qSlicerAstroVolumeModuleWidget::setComparative3DViews : "
@@ -574,7 +575,8 @@ void qSlicerAstroVolumeModuleWidget::setThreeComparativeView(const char *volumeN
     volumeOneRenderingDisplay->SetVisibility(true);
     }
 
-  qMRMLThreeDWidget* ThreeDWidget = app->layoutManager()->threeDWidget(0);
+  // (by view: the 3D widgets of Slicer have no fixed order)
+  qMRMLThreeDWidget* ThreeDWidget = qobject_cast<qMRMLThreeDWidget*>(app->layoutManager()->viewWidget(View1));
   if(!ThreeDWidget)
     {
     qCritical() << "qSlicerAstroVolumeModuleWidget::setQuantitative3DView : "

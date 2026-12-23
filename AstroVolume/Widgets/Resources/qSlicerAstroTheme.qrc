@@ -67,6 +67,7 @@
         <file alias="Icons/layout4.svg">Icons/Astro/layout4.svg</file>
         <file alias="Icons/layoutPlot.svg">Icons/Astro/layoutPlot.svg</file>
         <file alias="Icons/layout3DAbove.svg">Icons/Astro/layout3DAbove.svg</file>
+        <file alias="Icons/layoutDual3D.svg">Icons/Astro/layoutDual3D.svg</file>
         <file alias="Icons/pvViewSky.svg">Icons/Astro/pvViewSky.svg</file>
         <file alias="Icons/pvViewAlongLine.svg">Icons/Astro/pvViewAlongLine.svg</file>
         <file alias="Icons/pvViewFaceOn.svg">Icons/Astro/pvViewFaceOn.svg</file>

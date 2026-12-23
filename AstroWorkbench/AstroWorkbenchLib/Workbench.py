@@ -381,7 +381,9 @@ class LayoutSwitch(qt.QWidget):
                ("layoutPlot", "Views and a plot: channel map and 3D above, the spectrum of the data below "
                               "(or the profiles made in Process)"),
                ("layout3DAbove", "3D above three views: the channel map and the two position-velocity "
-                                 "views below the 3D view"))
+                                 "views below the 3D view"),
+               ("layoutDual3D", "Two 3D views above three views: compare two cubes (drag another one onto the "
+                                "second 3D view), or one cube from two sides"))
 
     def __init__(self, onChanged, parent=None):
         qt.QWidget.__init__(self, parent)
@@ -1356,7 +1358,7 @@ class Workbench:
             slicer.modules.astrovolume.logic().HideProductsInViews(volume)
             self.visibility.extra = {}
             self.visibility.only = {}
-            self.arrangeViews()
+            self.arrangeViews(everywhere=True)
         else:
             self.activate(volume)
         self.fitAllViews()
@@ -1786,18 +1788,29 @@ class Workbench:
             return self.showCatalogueIn(table, None)
         return self.showCatalogueIn(table, sorted(viewNodeIDs))
 
-    def threeDKey(self):
-        """The key of the first 3D view of the layout ("3D0" without one): not
-        always the first 3D widget (a view node of another module, e.g. the
-        view of SlicerVirtualReality, can have a widget out of the layout)."""
+    def threeDKeys(self):
+        """The keys of the 3D views of the layout, in the order of their names
+        ("1", "2"...). Not the order of the 3D widgets: Slicer keeps them by
+        address (any order, another one when a view is made), and a view node
+        of another module (e.g. the view of SlicerVirtualReality) can have a
+        widget out of the layout."""
         layoutManager = slicer.app.layoutManager()
-        if layoutManager is not None:
-            for index in range(layoutManager.threeDViewCount):
-                widget = layoutManager.threeDWidget(index)
-                viewNode = widget.mrmlViewNode() if widget is not None else None
-                if viewNode is not None and viewNode.IsMappedInLayout():
-                    return f"3D{index}"
-        return "3D0"
+        views = []
+        for index in range(layoutManager.threeDViewCount if layoutManager is not None else 0):
+            widget = layoutManager.threeDWidget(index)
+            viewNode = widget.mrmlViewNode() if widget is not None else None
+            if viewNode is not None and viewNode.IsMappedInLayout():
+                name = viewNode.GetLayoutName() or ""
+                views.append((not name.isdigit(), int(name) if name.isdigit() else 0, name, f"3D{index}"))
+        return [view[-1] for view in sorted(views)]
+
+    def threeDKey(self):
+        """The key of the first 3D view of the layout ("3D0" without one)."""
+        return next(iter(self.threeDKeys()), "3D0")
+
+    def otherThreeDViews(self, viewNodeID):
+        """The IDs of the other 3D views of the layout."""
+        return [other for other in (self.viewNodeID(key) for key in self.threeDKeys()) if other != viewNodeID]
 
     def mappedViewKeys(self):
         """The keys of the slice and 3D views of the layout ("Red", "3D0")."""
@@ -1977,25 +1990,50 @@ class Workbench:
     # channel map and 3D view above, plot view below
     PLOT_VIEWS = 3502
 
+    # the layouts with the 3D view "2", "3"... alone (oneUpThreeDLayout)
+    ONE_UP_THREE_D = 3510
+
     def layouts(self):
         """Layouts of the switch: one view, three views (channel map,
         position-velocity along declination, 3D), four views, views with a
-        plot, and the 3D view above three slice views (the layout of the
-        Moment maps module)."""
+        plot, the 3D view above three slice views (the layout of the
+        Moment maps module), and two 3D views above three slice views."""
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
         if not layoutNode.IsLayoutDescription(self.THREE_VIEWS):
             layoutNode.AddLayoutDescription(self.THREE_VIEWS, self.THREE_VIEWS_LAYOUT)
         slicer.vtkSlicerAstroVolumeLogic.AddPlotLayout(layoutNode)
+        # (known also for the scenes saved with it)
+        self.oneUpThreeDLayout("2")
         return (slicer.vtkMRMLLayoutNode.SlicerLayoutOneUpRedSliceView, self.THREE_VIEWS,
                 slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView, self.PLOT_VIEWS,
-                slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
+                slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView,
+                slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
+
+    def oneUpThreeDLayout(self, name):
+        """The layout with one 3D view alone, by the name of the view ("1",
+        "2"...): Slicer has it only for the first one."""
+        if not name or name == "1" or not name.isdigit():
+            return slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView
+        layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
+        layoutID = self.ONE_UP_THREE_D + int(name)
+        if not layoutNode.IsLayoutDescription(layoutID):
+            layoutNode.AddLayoutDescription(layoutID, f"""
+<layout type="horizontal">
+ <item>
+  <view class="vtkMRMLViewNode" singletontag="{name}">
+   <property name="viewlabel" action="default">{name}</property>
+  </view>
+ </item>
+</layout>""")
+        return layoutID
 
     def fourViews(self):
         """A layout with the three slice views (red, yellow, green) and 3D:
-        four views, or the 3D view above three slice views."""
+        four views, or one or two 3D views above three slice views."""
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
         return layoutNode.GetViewArrangement() in (slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView,
-                                                   slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView)
+                                                   slicer.vtkMRMLLayoutNode.SlicerLayoutConventionalView,
+                                                   slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
 
     def layoutIndex(self):
         arrangement = slicer.app.layoutManager().layoutLogic().GetLayoutNode().GetViewArrangement()
@@ -2038,6 +2076,12 @@ class Workbench:
             switch.setCurrentIndex(layouts.index(arrangement), notify=False)
         else:
             switch.clear()
+        # the active view no more in the layout (e.g. the second 3D view):
+        # the first one shown, so that the frame and the dots of the cards
+        # tell the active view again
+        mapped = self.mappedViewKeys()
+        if mapped and self.activeViewKey not in mapped and not str(self.activeViewKey).startswith("Plot"):
+            self.setActiveView("Red" if "Red" in mapped else sorted(mapped)[0])
         self.updateShownProducts()
 
     def showSpectrumPlot(self, volume):
@@ -2074,12 +2118,14 @@ class Workbench:
             viewNode.SetPlotChartNodeID(chartID)
         return chart
 
-    def arrangeViews(self):
-        """The active dataset in every view. A cube: red the channel map
+    def arrangeViews(self, everywhere=False):
+        """The active dataset in the views. A cube: red the channel map
         (XY), yellow position-velocity along declination (ZY), green
         position-velocity along right ascension (XZ), and the 3D view. An
         image: the sky plane in each view. Its products (moment maps, ...)
-        go in a view when clicked, dragged there or computed."""
+        go in a view when clicked, dragged there or computed. Two 3D views
+        keep the cubes put there (e.g. to compare two), if one of them shows
+        the dataset; everywhere: the dataset in all of them."""
         volume = self.activeVolume()
         if volume is None:
             return
@@ -2096,11 +2142,16 @@ class Workbench:
             # channel; the others are oriented and fitted
             self.showInSliceView(sliceNode, composite, node, orientation)
         if cube:
-            threeD = self.viewNodeID(self.threeDKey())
-            if threeD is not None:
-                rendered = self.visibility.renderedVolume(threeD)
-                self.visibility.renderInView(volume, threeD,
-                                             centerCamera=rendered is None or not Astro.sameSkyGrid(rendered, volume))
+            # (without a 3D view in the layout: ready for when there is one)
+            views = [self.viewNodeID(key) for key in self.threeDKeys() or [self.threeDKey()]]
+            views = [view for view in views if view is not None]
+            shown = [self.visibility.renderedVolume(view) or self.visibility.hiddenVolume(view) for view in views]
+            for index, view in enumerate(views):
+                first = index == 0 and (len(views) == 1 or volume not in shown)
+                if not everywhere and not first and shown[index] is not None:
+                    continue
+                self.visibility.renderInView(
+                    volume, view, centerCamera=shown[index] is None or not Astro.sameSkyGrid(shown[index], volume))
         self.visibility.update()
         if cube:
             self.showSpectrumPlot(volume)
@@ -2550,6 +2601,8 @@ class Workbench:
             self.style3DViews()
         if event == "EndCloseEvent":
             self.unobserveSegmentations()
+            # (the IDs of the nodes are used again)
+            self.visibility.hidden = {}
         if self.active:
             self.observeSegmentations()
         self.refreshTimer.start()

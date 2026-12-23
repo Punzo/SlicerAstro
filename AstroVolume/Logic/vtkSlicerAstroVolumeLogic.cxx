@@ -4874,14 +4874,26 @@ bool vtkSlicerAstroVolumeLogic::RemoveProductFromViews(vtkMRMLAstroVolumeNode* p
     {
     removed = true;
     this->SetVolumeRenderingVisibility(product, false, false);
+    // the dataset not rendered until now: in these views only (Slicer gives
+    // all the 3D views to a new rendering); rendered in other views: there too
+    vtkMRMLVolumeRenderingDisplayNode* datasetRendering =
+      dataset ? this->GetVolumeRenderingDisplayNode(dataset, false) : nullptr;
+    const bool datasetRendered = datasetRendering && datasetRendering->GetVisibility();
     if (dataset && VolumeDimensions(dataset) >= 3 && this->PrepareVolumeRendering(dataset))
       {
-      vtkMRMLVolumeRenderingDisplayNode* datasetRendering = this->GetVolumeRenderingDisplayNode(dataset, false);
-      if (datasetRendering)
+      datasetRendering = this->GetVolumeRenderingDisplayNode(dataset, false);
+      if (datasetRendering && !datasetRendered)
+        {
+        datasetRendering->SetViewNodeIDs(renderedViews);
+        }
+      else if (datasetRendering)
         {
         for (const std::string& viewID : renderedViews)
           {
-          datasetRendering->AddViewNodeID(viewID.c_str());
+          if (!datasetRendering->IsDisplayableInView(viewID.c_str()))
+            {
+            datasetRendering->AddViewNodeID(viewID.c_str());
+            }
           }
         }
       this->SetVolumeRenderingVisibility(dataset, true, !vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(dataset, product));
