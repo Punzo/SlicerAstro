@@ -104,6 +104,31 @@ double Sum(const T* data, vtkIdType begin, vtkIdType end)
 }
 
 //----------------------------------------------------------------------------
+/// Number of values of data[begin, end) that are not NaN.
+template <typename T>
+vtkIdType FiniteCount(const T* data, vtkIdType begin, vtkIdType end)
+{
+  vtkSMPThreadLocal<vtkIdType> localCount(0);
+  vtkSMPTools::For(begin, end, [&](vtkIdType first, vtkIdType last)
+    {
+    vtkIdType& threadCount = localCount.Local();
+    for (vtkIdType i = first; i < last; ++i)
+      {
+      if (!IsNaN(data[i]))
+        {
+        ++threadCount;
+        }
+      }
+    });
+  vtkIdType count = 0;
+  for (vtkIdType v : localCount)
+    {
+    count += v;
+    }
+  return count;
+}
+
+//----------------------------------------------------------------------------
 /// Sum of (data[i] - mean)^2 over [begin, end), ignoring NaN.
 template <typename T>
 double SumSquaredDeviations(const T* data, vtkIdType begin, vtkIdType end, double mean)

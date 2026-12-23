@@ -395,53 +395,54 @@ double vtkMRMLAstroVolumeNode::ComputeNoise(vtkImageData* image, int naxis, cons
   const int DataType = array->GetDataType();
   void* scalars = array->GetVoidPointer(0);
 
-  // RMS of the voxels in [first, last), clamped to the data (NaN voxels
-  // ignored in the sums; the mean and the RMS are over all the voxels of the
-  // range, as before)
+  // RMS of the voxels in [first, last) that are not blank (NaN); negative if
+  // all of them are
   const vtkIdType total = array->GetNumberOfValues();
+  auto rmsOf = [](auto* data, vtkIdType first, vtkIdType last) -> double
+    {
+    const vtkIdType count = vtkSlicerAstroSMPTools::FiniteCount(data, first, last);
+    if (count <= 0)
+      {
+      return -1.;
+      }
+    const double mean = vtkSlicerAstroSMPTools::Sum(data, first, last) / count;
+    return sqrt(vtkSlicerAstroSMPTools::SumSquaredDeviations(data, first, last, mean) / count);
+    };
   auto rms = [&](vtkIdType first, vtkIdType last) -> double
     {
-    first = std::max<vtkIdType>(first, 0);
-    last = std::min<vtkIdType>(last, total);
-    const vtkIdType cont = last - first;
-    if (cont <= 0)
-      {
-      return 0.;
-      }
-    double mean = 0., sumSq = 0.;
     switch (DataType)
       {
       case VTK_SHORT:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<short*>(scalars), first, last) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<short*>(scalars), first, last, mean);
-        break;
+        return rmsOf(static_cast<short*>(scalars), first, last);
       case VTK_FLOAT:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<float*>(scalars), first, last) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<float*>(scalars), first, last, mean);
-        break;
-      case VTK_DOUBLE:
-        mean = vtkSlicerAstroSMPTools::Sum(static_cast<double*>(scalars), first, last) / cont;
-        sumSq = vtkSlicerAstroSMPTools::SumSquaredDeviations(static_cast<double*>(scalars), first, last, mean);
-        break;
+        return rmsOf(static_cast<float*>(scalars), first, last);
+      default:
+        return rmsOf(static_cast<double*>(scalars), first, last);
       }
-    return sqrt(sumSq / cont);
     };
 
   // the noise of the channels 2-3 and of the last but 2-3 (rows, pixels for
-  // 2D/1D data); the whole data when it has fewer than 6 of them (before:
-  // reads outside of the data, a crash with 3 channels)
+  // 2D/1D data), or of the nearest ones that are not blank (channels blanked
+  // at the ends of the band); the whole data when it has fewer than 6 of them
+  // (before: reads outside of the data, a crash with 3 channels)
   const vtkIdType nx = dims[0], nxy = static_cast<vtkIdType>(dims[0]) * dims[1];
   const vtkIdType step = naxis == 3 ? nxy : (naxis == 2 ? nx : 1);
   const vtkIdType planes = step > 0 ? total / step : 0;
-  double noise1 = 0., noise2 = 0., noise = 0.;
+  double noise1 = -1., noise2 = -1., noise = 0.;
   if (planes >= 6)
     {
-    noise1 = rms(step * 2, step * 4);
-    noise2 = rms(step * (planes - 4), step * (planes - 2));
+    for (vtkIdType plane = 2; noise1 < 0. && plane + 2 <= planes; plane++)
+      {
+      noise1 = rms(step * plane, step * (plane + 2));
+      }
+    for (vtkIdType plane = planes - 4; noise2 < 0. && plane >= 0; plane--)
+      {
+      noise2 = rms(step * plane, step * (plane + 2));
+      }
     }
-  else
+  if (noise1 < 0. || noise2 < 0.)
     {
-    noise1 = noise2 = rms(0, total);
+    noise1 = noise2 = std::max(rms(0, total), 0.);
     }
 
   noise = (noise1 + noise2) * 0.5;

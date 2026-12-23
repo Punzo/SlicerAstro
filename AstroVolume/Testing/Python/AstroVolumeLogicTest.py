@@ -90,7 +90,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
 
     def runTest(self):
         for test in (self.test_AxisLabels, self.test_RenderingMethod, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
-                     self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube,
+                     self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube, self.test_NoiseWithBlanks,
                      self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection,
                      self.test_BrightnessUnits):
             self.setUp()
@@ -543,6 +543,24 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         slicer.app.processEvents()
         self.assertEqual(float(volumeNode.GetAttribute("SlicerAstro.DATAMIN")), 0.)
         self.assertEqual(float(volumeNode.GetAttribute("SlicerAstro.DATAMAX")), 0.)
+
+    def test_NoiseWithBlanks(self):
+        """The noise measured when a cube is loaded does not depend on its
+        blank voxels (e.g. the corners of a mosaic, channels blanked at the
+        ends of the band): they were counted as voxels without noise."""
+        rng = np.random.default_rng(5)
+        data = (0.002 * rng.standard_normal((20, 40, 50))).astype(np.float32)
+
+        def noise(name, cube):
+            return self.loadCube(name, cube).GetDisplayThreshold()
+
+        self.assertAlmostEqual(noise("full", data) / 0.002, 1.0, delta=0.03)
+        blank = data.copy()
+        blank[:, :, :30] = np.nan
+        self.assertAlmostEqual(noise("border", blank) / 0.002, 1.0, delta=0.05)
+        blank[:6] = np.nan
+        blank[-5:] = np.nan
+        self.assertAlmostEqual(noise("channels", blank) / 0.002, 1.0, delta=0.05)
 
     def test_DisplayHistogramAndWindow(self):
         """Histogram of the finite voxels and window of the 2D colours with a
