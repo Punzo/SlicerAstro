@@ -229,6 +229,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_ProductsKeepViews()
         self.setUp()
+        self.test_ResultsShown()
+        self.setUp()
         self.test_ProductsOfProducts()
         self.setUp()
         self.test_ProductActions()
@@ -2303,6 +2305,160 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         wb.refresh()
         self.wait(0.4)
         self.assertIs(inspector.inspected, smoothed)
+
+    def test_ResultsShown(self):
+        """The result of a tool is in the views when it is computed, in place
+        of the dataset, which stays the active one: blanked, cropped,
+        smoothed and reprojected cube, a single moment map. Computed again:
+        the new result; hidden or deleted: the dataset back, also in 3D. A
+        blanked cube keeps the noise and the colours of the dataset."""
+        import numpy as np
+        from vtk.util.numpy_support import vtk_to_numpy
+        volume = self.cube()
+        slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(volume.GetID())
+        wb = workbench()
+        wb.enter()
+        wb.setViewLayout(2)
+        self.wait(0.6)
+        logic = slicer.modules.astrovolume.logic()
+        layoutManager = slicer.app.layoutManager()
+        inspector = wb.inspector
+        inspector.tabs["Process"].click()
+
+        def rendered(node):
+            rendering = logic.GetVolumeRenderingDisplayNode(node, False)
+            return bool(rendering is not None and rendering.GetVisibility())
+
+        def checkViews(shown, step):
+            self.wait(0.4)
+            for name in ("Red", "Yellow", "Green"):
+                node = slicer.mrmlScene.GetNodeByID(
+                    layoutManager.sliceWidget(name).mrmlSliceCompositeNode().GetBackgroundVolumeID() or "")
+                self.assertIs(node, shown, f"{step}, {name}: {node.GetName() if node else None}")
+                # (also after a map in that view, in the plane of the sky)
+                self.assertEqual(layoutManager.sliceWidget(name).mrmlSliceNode().GetOrientation(),
+                                 {"Red": "XY", "Yellow": "ZY", "Green": "XZ"}[name], step)
+            for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode"):
+                self.assertEqual(rendered(node), node is shown, f"{step}, 3D: {node.GetName()}")
+            self.assertIs(wb.activeVolume(), volume)
+
+        def open_(step, module):
+            inspector.stepGroup.button(step).click()
+            self.process(30)
+            panel = slicer.util.findChild(inspector, f"PipelinePanel_{module}")
+            self.assertTrue(panel.visible)
+            return panel, slicer.mrmlScene.GetFirstNodeByClass(f"vtkMRML{module}ParametersNode")
+
+        def run(panel, parameters):
+            slicer.util.findChild(panel, "ApplyButton").click()
+            slicer.qSlicerAstroBackgroundRunner().waitForJobs()
+            self.wait(0.3)
+            return slicer.mrmlScene.GetNodeByID(parameters.GetOutputVolumeNodeID() or "")
+
+        def voxels(node):
+            image = node.GetImageData()
+            return vtk_to_numpy(image.GetPointData().GetScalars()).reshape(image.GetDimensions()[::-1])
+
+        checkViews(volume, "loaded")
+
+        # Crop / blank with a segment of the mask of the dataset, twice
+        threshold = 5.0 * volume.GetDisplayThreshold()
+        segmentation = slicer.vtkSlicerAstroVolumeLogic.GetMaskForVolume(slicer.mrmlScene, volume, None)
+        self.assertIsNotNone(segmentation)
+        segmentID = segmentation.GetSegmentation().AddEmptySegment("Source", "Source")
+        source = voxels(volume) > threshold
+        slicer.util.updateSegmentBinaryLabelmapFromArray(source.astype(np.uint8), segmentation, segmentID, volume)
+        volume.GetDisplayNode().SetWindowLevel(0.004, 0.0015)
+        panel, masking = open_(1, "AstroMasking")
+        masking.SetOperation("Blank")
+        masking.SetBlankRegion("Outside")
+        masking.SetBlankValue("NaN")
+        slicer.util.findChild(panel, "RegionButton").setCurrentIndex(1)
+        self.process()
+        slicer.util.findChild(panel, "SegmentsTableView").setSelectedSegmentIDs([segmentID])
+        self.process()
+        first = run(panel, masking)
+        checkViews(first, "blanked")
+        np.testing.assert_array_equal(np.isnan(voxels(first)), ~source)
+        self.assertEqual(first.GetDisplayThreshold(), volume.GetDisplayThreshold())
+        self.assertAlmostEqual(first.GetDisplayNode().GetWindow(), 0.004)
+        self.assertAlmostEqual(first.GetDisplayNode().GetLevel(), 0.0015)
+        second = run(panel, masking)
+        # (the ID of a removed node may be used again)
+        self.assertIsNone(first.GetScene())
+        self.assertIsNot(second, first)
+        checkViews(second, "blanked again")
+        # Hide of the card of the result
+        logic.ToggleProductInViews(second, volume)
+        checkViews(volume, "hidden")
+        logic.ToggleProductInViews(second, volume)
+        checkViews(second, "shown")
+        # deleted (any way) while it is in the views
+        slicer.mrmlScene.RemoveNode(second)
+        checkViews(volume, "deleted")
+
+        masking.SetOperation("Crop")
+        checkViews(run(panel, masking), "cropped")
+
+        # another tool: its result in place of the cropped cube
+        panel, smoothing = open_(0, "AstroSmoothing")
+        smoothing.SetFilter(0)
+        smoothed = run(panel, smoothing)
+        checkViews(smoothed, "smoothed")
+        # the noise of a smoothed cube is measured on it (lower)
+        self.assertLess(smoothed.GetDisplayThreshold(), 0.8 * volume.GetDisplayThreshold())
+
+        # one moment map: in one view, the cube in the others
+        logic.HideProductsInViews(volume)
+        checkViews(volume, "smoothed hidden")
+        panel, moments = open_(2, "AstroMomentMaps")
+        moments.SetInputVolumeNodeID(volume.GetID())
+        moments.SetGenerateZero(True)
+        moments.SetGenerateFirst(False)
+        moments.SetGenerateSecond(False)
+        slicer.util.findChild(panel, "ApplyButton").click()
+        slicer.qSlicerAstroBackgroundRunner().waitForJobs()
+        self.wait()
+        mom0 = slicer.vtkSlicerAstroVolumeLogic.GetMomentMap(volume, 0)
+        backgrounds = [layoutManager.sliceWidget(name).mrmlSliceCompositeNode().GetBackgroundVolumeID()
+                       for name in ("Red", "Yellow", "Green")]
+        self.assertEqual(backgrounds.count(mom0.GetID()), 1, backgrounds)
+        self.assertEqual(backgrounds.count(volume.GetID()), 2, backgrounds)
+
+        yellow = layoutManager.sliceWidget("Yellow")
+        logic.HideProductsInViews(volume)
+        checkViews(volume, "map hidden")
+        offset = yellow.sliceLogic().GetSliceOffset()
+        logic.ShowProductInViews(mom0, volume)
+        self.wait()
+        self.assertEqual(yellow.mrmlSliceNode().GetOrientation(), "XY")
+        slicer.mrmlScene.RemoveNode(mom0)
+        checkViews(volume, "map deleted")
+        self.assertAlmostEqual(yellow.sliceLogic().GetSliceOffset(), offset)
+
+        # the three maps in the three views, then a cube
+        for generate in (moments.SetGenerateFirst, moments.SetGenerateSecond):
+            generate(True)
+        slicer.util.findChild(panel, "ApplyButton").click()
+        slicer.qSlicerAstroBackgroundRunner().waitForJobs()
+        self.wait()
+        self.assertEqual({layoutManager.sliceWidget(name).mrmlSliceNode().GetOrientation()
+                          for name in ("Red", "Yellow", "Green")}, {"XY"})
+        panel, smoothing = open_(0, "AstroSmoothing")
+        smoothed = run(panel, smoothing)
+        checkViews(smoothed, "smoothed after the maps")
+
+        # other data opened while a tool runs: the views stay on them
+        logic.HideProductsInViews(volume)
+        other = slicer.modules.volumes.logic().CloneVolume(slicer.mrmlScene, volume, "OtherCube")
+        wasInViews = logic.IsDatasetInViews(volume)
+        self.assertTrue(wasInViews)
+        wb.onDatasetClicked(other)
+        self.wait(0.4)
+        self.assertFalse(logic.IsDatasetInViews(volume))
+        self.assertFalse(logic.ShowResultInViews(smoothed, volume, wasInViews))
+        self.assertEqual(layoutManager.sliceWidget("Red").mrmlSliceCompositeNode().GetBackgroundVolumeID(),
+                         other.GetID())
 
     def test_ProductsOfProducts(self):
         """Products made from a product (the moment maps and the profile of a

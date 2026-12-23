@@ -105,6 +105,32 @@ std::string DoubleToString(double Value)
   return vtkMRMLAstroVolumeNode::DoubleToString(Value);
 }
 
+//----------------------------------------------------------------------------
+/// The range of a blanked or cropped cube. Its voxels have the values of the
+/// input: the noise and the 2D colours stay those of the input (the noise
+/// can't be measured on what is left, e.g. only a source, and the same value
+/// keeps its colour when the result is shown in place of the input).
+void UpdateRangeNoiseAndColours(vtkMRMLAstroVolumeNode* output, vtkMRMLAstroVolumeNode* input)
+{
+  const int wasModifying = output->StartModify();
+  output->UpdateRangeAttributes();
+  vtkMRMLAstroVolumeDisplayNode* inputDisplay = input ? input->GetAstroVolumeDisplayNode() : nullptr;
+  vtkMRMLAstroVolumeDisplayNode* outputDisplay = output->GetAstroVolumeDisplayNode();
+  if (inputDisplay && outputDisplay)
+    {
+    outputDisplay->SetWindowLevel(inputDisplay->GetWindow(), inputDisplay->GetLevel());
+    }
+  if (input && input->GetDisplayThreshold() > 0.)
+    {
+    output->SetDisplayThreshold(input->GetDisplayThreshold());
+    }
+  else
+    {
+    output->UpdateDisplayThresholdAttributes();
+    }
+  output->EndModify(wasModifying);
+}
+
 }// end namespace
 
 //----------------------------------------------------------------------------
@@ -390,6 +416,7 @@ bool vtkSlicerAstroMaskingLogic::StartApplyBlank(vtkMRMLAstroMaskingParametersNo
   // the results go to the scene after the work, in the GUI thread (the
   // nodes are held: they may be removed meanwhile)
   std::function<void()> finish = [=, parameters = vtkSmartPointer<vtkMRMLAstroMaskingParametersNode>(pnode),
+                                  inputHold = vtkSmartPointer<vtkMRMLAstroVolumeNode>(inputVolume),
                                   outputHold = vtkSmartPointer<vtkMRMLAstroVolumeNode>(outputVolume)]() mutable
     {
     bool& cancel = *cancelFlag;
@@ -416,8 +443,7 @@ bool vtkSlicerAstroMaskingLogic::StartApplyBlank(vtkMRMLAstroMaskingParametersNo
       start = std::chrono::steady_clock::now();
 
       int wasModifying = outputVolume->StartModify();
-      outputVolume->UpdateRangeAttributes();
-      outputVolume->UpdateDisplayThresholdAttributes();
+      UpdateRangeNoiseAndColours(outputVolume, inputHold);
       outputVolume->EndModify(wasModifying);
 
       pnode->SetStatus(100);
@@ -630,6 +656,7 @@ bool vtkSlicerAstroMaskingLogic::StartApplyCrop(vtkMRMLAstroMaskingParametersNod
   // the results go to the scene after the work, in the GUI thread (the
   // nodes are held: they may be removed meanwhile)
   std::function<void()> finish = [=, parameters = vtkSmartPointer<vtkMRMLAstroMaskingParametersNode>(pnode),
+                                  inputHold = vtkSmartPointer<vtkMRMLAstroVolumeNode>(inputVolume),
                                   outputHold = vtkSmartPointer<vtkMRMLAstroVolumeNode>(outputVolume)]() mutable
     {
     bool& cancel = *cancelFlag;
@@ -668,8 +695,7 @@ bool vtkSlicerAstroMaskingLogic::StartApplyCrop(vtkMRMLAstroMaskingParametersNod
 
       start = std::chrono::steady_clock::now();
 
-      outputVolume->UpdateRangeAttributes();
-      outputVolume->UpdateDisplayThresholdAttributes();
+      UpdateRangeNoiseAndColours(outputVolume, inputHold);
 
       // center the volume
       this->Internal->AstroVolumeLogic->CenterVolume(outputVolume);

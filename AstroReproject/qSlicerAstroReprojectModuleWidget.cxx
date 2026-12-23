@@ -185,6 +185,9 @@ public:
   void connectFields();
   vtkSlicerAstroReprojectLogic* logic() const;
   bool isModulePanel() const;
+  /// the input (or one of its products) was in the views when the operation
+  /// was started (vtkSlicerAstroVolumeLogic::ShowResultInViews)
+  bool InputWasInViews = false;
   vtkMRMLAstroVolumeNode* volume(const char* id) const;
 
   /// rows: a label and a field (hidden together)
@@ -1767,6 +1770,8 @@ void qSlicerAstroReprojectModuleWidget::onApply()
   // and Cancel are in the run button (a click of the button, or a script)
   QPointer<qSlicerAstroReprojectModuleWidget> self(this);
   bool started = false;
+  const std::vector<vtkMRMLAstroVolumeNode*> inputs = d->logic()->GetInputVolumes(d->parametersNode);
+  d->InputWasInViews = !inputs.empty() && vtkSlicerAstroVolumeLogic::IsDatasetInViews(inputs[0]);
   d->RunButton->runAsActive([d, self, &started]()
     {
     started = d->logic()->StartReproject(d->parametersNode, [self](bool success)
@@ -1809,9 +1814,9 @@ void qSlicerAstroReprojectModuleWidget::finishReprojection(bool success)
   d->Message->showMessage(warnings.isEmpty() ? "success" : "warning",
                           warnings.isEmpty() ? tr("Reprojected data created.") : warnings);
   d->updateResults();
-  // the module panel compares the input and the output (classic Slicer); in
-  // the Workbench the views are not changed (the output is a product of the
-  // input there)
+  // the module panel compares the input and the output (classic Slicer);
+  // elsewhere (Workbench) the output is shown in place of the input, as by
+  // the Show button of its card (Hide: the input back)
   const std::vector<vtkMRMLAstroVolumeNode*> inputs = d->logic()->GetInputVolumes(d->parametersNode);
   // a copy: the views may modify the parameters node (and release its string)
   const std::string outputID = d->parametersNode->GetOutputVolumeNodeID() ?
@@ -1824,6 +1829,12 @@ void qSlicerAstroReprojectModuleWidget::finishReprojection(bool success)
     {
     const std::string inputID = inputs[0]->GetID() ? inputs[0]->GetID() : "";
     astroVolumeWidget->setThreeComparativeView(inputID.c_str(), outputID.c_str(), outputID.c_str());
+    }
+  else if (!d->isModulePanel() && !inputs.empty() && d->logic()->GetAstroVolumeLogic() && this->mrmlScene())
+    {
+    d->logic()->GetAstroVolumeLogic()->ShowResultInViews(
+      vtkMRMLAstroVolumeNode::SafeDownCast(this->mrmlScene()->GetNodeByID(outputID.c_str())), inputs[0],
+      d->InputWasInViews);
     }
 }
 

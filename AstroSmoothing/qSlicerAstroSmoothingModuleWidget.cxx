@@ -81,7 +81,6 @@
 #include <vtkMRMLAstroSmoothingParametersNode.h>
 #include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLAstroVolumeDisplayNode.h>
-#include <vtkMRMLAstroVolumeStorageNode.h>
 #include <vtkMRMLLayoutLogic.h>
 #include <vtkMRMLLayoutNode.h>
 #include <vtkMRMLSegmentationDisplayNode.h>
@@ -192,6 +191,9 @@ public:
   vtkSmartPointer<vtkMRMLSegmentEditorNode> segmentEditorNode;
   vtkWeakPointer<vtkMRMLNode> observedInputVolume;
   bool CancelRequested{false};
+  /// the input (or one of its products) was in the views when the operation
+  /// was started (vtkSlicerAstroVolumeLogic::ShowResultInViews)
+  bool InputWasInViews{false};
   bool Updating{false};
 };
 
@@ -1242,16 +1244,7 @@ void qSlicerAstroSmoothingModuleWidget::onApply()
   if (outputVolume && outputVolume != inputVolume &&
       vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Filtered_"))
     {
-    scene->RemoveNode(outputVolume->GetStorageNode());
-    vtkMRMLVolumeRenderingDisplayNode *volumeRenderingDisplay =
-      vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(outputVolume->GetDisplayNode());
-    if (volumeRenderingDisplay)
-      {
-      scene->RemoveNode(volumeRenderingDisplay->GetROINode());
-      scene->RemoveNode(volumeRenderingDisplay);
-      }
-    scene->RemoveNode(outputVolume->GetDisplayNode());
-    scene->RemoveNode(outputVolume);
+    vtkSlicerAstroVolumeLogic::RemoveProduct(outputVolume);
     }
 
   outputVolume = vtkMRMLAstroVolumeNode::SafeDownCast(logic->GetAstroVolumeLogic()->CloneVolume(
@@ -1286,6 +1279,7 @@ void qSlicerAstroSmoothingModuleWidget::onApply()
     }
   // without blocking the user interface (progress in the run button); the
   // result is shown when the smoothing is done
+  d->InputWasInViews = vtkSlicerAstroVolumeLogic::IsDatasetInViews(inputVolume);
   QPointer<qSlicerAstroSmoothingModuleWidget> self(this);
   vtkSmartPointer<vtkMRMLAstroVolumeNode> inputHold = inputVolume;
   vtkSmartPointer<vtkMRMLAstroVolumeNode> outputHold = outputVolume;
@@ -1341,7 +1335,7 @@ void qSlicerAstroSmoothingModuleWidget::finishSmoothing(bool success, vtkMRMLAst
     }
   else if (generateMask)
     {
-    // embedded (e.g. Workbench): the mask only, the views are not changed
+    // embedded (e.g. Workbench): the mask only
     const double maskColor[3] = {0.31, 0.82, 0.88};
     vtkMRMLSegmentationNode* mask = logic->GetAstroVolumeLogic()->CreateThresholdMask(inputVolume, outputVolume,
       3. * outputVolume->GetDisplayThreshold(), (std::string(outputVolume->GetName()) + "_3RMS").c_str(), maskColor);
@@ -1349,6 +1343,12 @@ void qSlicerAstroSmoothingModuleWidget::finishSmoothing(bool success, vtkMRMLAst
       {
       d->segmentEditorNode->SetAndObserveSegmentationNode(mask);
       }
+    }
+  if (!d->isModulePanel())
+    {
+    // the result in place of the input, as by the Show button of its card
+    // (Hide: the input back)
+    logic->GetAstroVolumeLogic()->ShowResultInViews(outputVolume, inputVolume, d->InputWasInViews);
     }
   d->parametersNode->SetStatus(0);
   d->Message->showMessage("success", generateMask ? tr("Smoothed data and mask created") : tr("Smoothed data created"));

@@ -266,9 +266,32 @@ public:
   /// data are fitted. Used by the Show buttons of the panels and the
   /// Workbench. Returns false if nothing was shown.
   bool ShowProductInViews(vtkMRMLAstroVolumeNode* product, vtkMRMLAstroVolumeNode* dataset);
+  /// A 2D map is shown in the plane of the sky (XY): the orientation the view
+  /// has with a cube (previous: what it shows, before the map) is kept with the
+  /// view, for the cube shown there after the map.
+  static void KeepCubeOrientation(vtkMRMLSliceNode* sliceNode, vtkMRMLVolumeNode* previous);
+  /// A cube in place of a 2D map (previous): the view has its orientation
+  /// again. Returns true if it changed (the view is then to be fitted).
+  static bool RestoreCubeOrientation(vtkMRMLSliceNode* sliceNode, vtkMRMLVolumeNode* previous,
+                                     vtkMRMLVolumeNode* cube);
   /// The dataset (or what the view showed before a map) back in place of a
-  /// product shown by ShowProductInViews.
+  /// product shown by ShowProductInViews. Done also when the product is
+  /// removed from the scene, whoever removes it.
   bool HideProductInViews(vtkMRMLAstroVolumeNode* product);
+  /// The result a tool has just computed from a dataset, in the views
+  /// (ShowProductInViews; images and cubes, spectra are for the plot views).
+  /// datasetWasInViews: IsDatasetInViews when the tool was started; a dataset
+  /// that has left the views since then (the user looks at other data) leaves
+  /// them as they are. Returns true if the result is in the views.
+  bool ShowResultInViews(vtkMRMLAstroVolumeNode* result, vtkMRMLAstroVolumeNode* dataset,
+                         bool datasetWasInViews = false);
+  /// True if a dataset, or a product shown in place of it, is in a view of
+  /// the layout
+  static bool IsDatasetInViews(vtkMRMLAstroVolumeNode* dataset);
+  /// A product removed from the scene with the nodes made for it: its display
+  /// nodes, its 3D clipping box (unless another volume uses it) and its
+  /// storage node. The dataset is back in its views (HideProductInViews).
+  static void RemoveProduct(vtkMRMLAstroVolumeNode* product);
   /// ShowProductInViews; HideProductInViews if the product is shown in place
   /// of its dataset; RemoveProductFromViews if it is shown in views
   /// otherwise (e.g. dragged onto a view): the Show and Hide of the panels
@@ -1202,6 +1225,10 @@ protected:
 
   /// Handle MRML node removed events
   virtual void OnMRMLSceneNodeRemoved(vtkMRMLNode* node) override;
+
+  /// A node about to be removed: the views showing a product in place of its
+  /// dataset show the dataset again
+  void ProcessMRMLSceneEvents(vtkObject* caller, unsigned long event, void* callData) override;
 
   /// Segmentations: FITS mask storage (see EnsureFITSMaskStorageNode).
   /// Volume properties: minimum gap of the transfer functions (see

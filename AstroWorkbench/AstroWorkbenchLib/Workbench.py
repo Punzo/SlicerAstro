@@ -1517,13 +1517,20 @@ class Workbench:
     def showComputedMaps(self, volumeIDs):
         """Moment maps computed in the Moments panel: more than one, each in a
         2D view of the four views (three maps: red, yellow and green; two:
-        yellow and green, the channel map stays in the red view); one map:
-        the views as they are."""
+        yellow and green, the channel map stays in the red view); one map: in
+        place of a view of its cube, as a click on it."""
         maps = [node for node in (slicer.mrmlScene.GetNodeByID(volumeID) for volumeID in volumeIDs)
                 if node is not None]
-        if len(maps) < 2 or slicer.app.layoutManager() is None:
+        if not maps or slicer.app.layoutManager() is None:
             return
         self.setHomeVisible(False)
+        if len(maps) == 1:
+            slicer.modules.astrovolume.logic().ShowResultInViews(maps[0], Astro.sourceOf(maps[0]))
+            self.visibility.update()
+            self.views.refresh()
+            self.updateShownProducts()
+            self.updateShowButtons()
+            return
         if not self.fourViews():
             self.setViewLayout(self.layouts().index(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView))
         logic = slicer.modules.astrovolume.logic()
@@ -1592,6 +1599,9 @@ class Workbench:
         orientation is set and the view fitted."""
         previousID = composite.GetBackgroundVolumeID()
         previous = slicer.mrmlScene.GetNodeByID(previousID) if previousID else None
+        if Astro.dimensions(node) < 3:
+            # (for the cube shown there after the map)
+            slicer.vtkSlicerAstroVolumeLogic.KeepCubeOrientation(sliceNode, previous)
         composite.SetBackgroundVolumeID(node.GetID())
         if clearForeground:
             composite.SetForegroundVolumeID(None)

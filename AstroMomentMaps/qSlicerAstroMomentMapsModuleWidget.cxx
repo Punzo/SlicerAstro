@@ -704,6 +704,8 @@ void qSlicerAstroMomentMapsModuleWidgetPrivate::showMap(const char* volumeID, co
     {
     return;
     }
+  vtkSlicerAstroVolumeLogic::KeepCubeOrientation(slice, composite->GetBackgroundVolumeID() ?
+    vtkMRMLVolumeNode::SafeDownCast(scene->GetNodeByID(composite->GetBackgroundVolumeID())) : nullptr);
   composite->SetLabelVolumeID("");
   composite->SetForegroundVolumeID("");
   composite->SetForegroundOpacity(0.);

@@ -330,6 +330,7 @@ void vtkSlicerAstroVolumeLogic::SetMRMLSceneInternal(vtkMRMLScene * newScene)
 
   // Events that use the default priority.
   events->InsertNextValue(vtkMRMLScene::NodeAddedEvent);
+  events->InsertNextValue(vtkMRMLScene::NodeAboutToBeRemovedEvent);
   events->InsertNextValue(vtkMRMLScene::NodeRemovedEvent);
   events->InsertNextValue(vtkMRMLScene::EndImportEvent);
   events->InsertNextValue(vtkMRMLScene::EndCloseEvent);
@@ -1936,6 +1937,25 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
 }
 
 //----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::ProcessMRMLSceneEvents(vtkObject* caller, unsigned long event, void* callData)
+{
+  if (event == vtkMRMLScene::NodeAboutToBeRemovedEvent)
+    {
+    // before the removal: what the views showed before is known by the
+    // product and its 3D display
+    vtkMRMLScene* scene = this->GetMRMLScene();
+    vtkMRMLAstroVolumeNode* product = vtkMRMLAstroVolumeNode::SafeDownCast(reinterpret_cast<vtkMRMLNode*>(callData));
+    if (product && scene && !scene->IsClosing() && !scene->IsImporting() && !scene->IsRestoring() &&
+        vtkSlicerAstroVolumeLogic::IsProductShownInViews(product))
+      {
+      this->HideProductInViews(product);
+      }
+    return;
+    }
+  this->Superclass::ProcessMRMLSceneEvents(caller, event, callData);
+}
+
+//----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeRemoved(vtkMRMLNode *node)
 {
   if (!node)
@@ -2223,19 +2243,7 @@ vtkMRMLAstroVolumeNode* vtkSlicerAstroVolumeLogic::CloneAstroVolume(vtkMRMLScene
       }
     else if (name.find(outputNameReference) != std::string::npos)
       {
-      vtkMRMLAstroVolumeStorageNode* astroStorage =
-        vtkMRMLAstroVolumeStorageNode::SafeDownCast(outputVolume->GetStorageNode());
-      scene->RemoveNode(astroStorage);
-      scene->RemoveNode(outputVolume->GetDisplayNode());
-
-      vtkMRMLVolumeRenderingDisplayNode *volumeRenderingDisplay =
-        vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(outputVolume->GetDisplayNode());
-      if (volumeRenderingDisplay)
-        {
-        scene->RemoveNode(volumeRenderingDisplay->GetROINode());
-        scene->RemoveNode(volumeRenderingDisplay);
-        }
-      scene->RemoveNode(outputVolume);
+      vtkSlicerAstroVolumeLogic::RemoveProduct(outputVolume);
       }
     }
 
@@ -4103,6 +4111,8 @@ namespace
 const char* ShownInPlaceOfAttribute = "SlicerAstro.ShownInPlaceOf";
 const char* ShownReplacedAttribute = "SlicerAstro.ShownReplaced";
 const char* ShownReplacedOffsetAttribute = "SlicerAstro.ShownReplacedOffset";
+// (slice nodes) the orientation with a cube, before a 2D map
+const char* CubeOrientationAttribute = "SlicerAstro.CubeOrientation";
 // 3D views of the product and of the dataset before ShowProductInViews
 // ("hidden", or the view node IDs separated by spaces; empty: all views)
 const char* ShownProductRenderingAttribute = "SlicerAstro.ShownProductRendering";
@@ -4237,6 +4247,36 @@ bool vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(vtkMRMLVolumeNode* volume, vtkMR
 }
 
 //----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::KeepCubeOrientation(vtkMRMLSliceNode* sliceNode, vtkMRMLVolumeNode* previous)
+{
+  // (a map in place of another one: already kept)
+  if (sliceNode && previous && VolumeDimensions(previous) >= 3)
+    {
+    sliceNode->SetAttribute(CubeOrientationAttribute, sliceNode->GetOrientation().c_str());
+    }
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::RestoreCubeOrientation(vtkMRMLSliceNode* sliceNode, vtkMRMLVolumeNode* previous,
+                                                       vtkMRMLVolumeNode* cube)
+{
+  if (!sliceNode || !previous || !cube || VolumeDimensions(previous) >= 3 || VolumeDimensions(cube) < 3 ||
+      sliceNode->GetOrientation() != "XY")
+    {
+    return false;
+    }
+  const char* kept = sliceNode->GetAttribute(CubeOrientationAttribute);
+  const std::string orientation = kept ? kept : "";
+  // (the planes of the PV slices are those of their line, set by their module)
+  if (orientation != "XZ" && orientation != "ZY")
+    {
+    return false;
+    }
+  sliceNode->SetOrientation(orientation.c_str());
+  return true;
+}
+
+//----------------------------------------------------------------------------
 bool vtkSlicerAstroVolumeLogic::IsProductShownInViews(vtkMRMLAstroVolumeNode* product)
 {
   return product && product->GetAttribute(ShownInPlaceOfAttribute);
@@ -4299,7 +4339,11 @@ bool vtkSlicerAstroVolumeLogic::ShowProductInViews(vtkMRMLAstroVolumeNode* produ
           {
           continue;
           }
+        vtkMRMLVolumeNode* previous = composite->GetBackgroundVolumeID() ?
+          vtkMRMLVolumeNode::SafeDownCast(scene->GetNodeByID(composite->GetBackgroundVolumeID())) : nullptr;
         composite->SetBackgroundVolumeID(product->GetID());
+        // (e.g. the three moment maps: XY in all the views)
+        vtkSlicerAstroVolumeLogic::RestoreCubeOrientation(sliceNode, previous, product);
         vtkMRMLSliceLogic* sliceLogic = appLogic ? appLogic->GetSliceLogic(sliceNode) : nullptr;
         if (sliceLogic)
           {
@@ -4437,6 +4481,7 @@ bool vtkSlicerAstroVolumeLogic::ShowProductInViews(vtkMRMLAstroVolumeNode* produ
     }
   const bool keepView = previous && vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(previous, product) &&
                         sliceNode->GetOrientation() == "XY";
+  vtkSlicerAstroVolumeLogic::KeepCubeOrientation(sliceNode, previous);
   target->SetBackgroundVolumeID(product->GetID());
   target->SetForegroundVolumeID(nullptr);
   if (!keepView)
@@ -4494,13 +4539,15 @@ bool vtkSlicerAstroVolumeLogic::HideProductInViews(vtkMRMLAstroVolumeNode* produ
       {
       continue;
       }
-    if (!vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(replaced, product))
+    const bool turned = vtkSlicerAstroVolumeLogic::RestoreCubeOrientation(sliceNode, product, replaced);
+    const bool sameSky = vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(replaced, product);
+    if (turned || !sameSky)
       {
       sliceLogic->FitSliceToAll();
       }
-    else if (offsetAttribute && VolumeDimensions(product) < 3)
+    if (sameSky && offsetAttribute && VolumeDimensions(product) < 3)
       {
-      // the channel shown before the map
+      // the channel (or the position) shown before the map
       sliceLogic->SetSliceOffset(StringToDouble(offsetAttribute));
       }
     }
@@ -4537,6 +4584,104 @@ bool vtkSlicerAstroVolumeLogic::HideProductInViews(vtkMRMLAstroVolumeNode* produ
   product->RemoveAttribute(ShownReplacedOffsetAttribute);
   product->RemoveAttribute(ShownInPlaceOfAttribute);
   return true;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::IsDatasetInViews(vtkMRMLAstroVolumeNode* dataset)
+{
+  vtkMRMLScene* scene = dataset ? dataset->GetScene() : nullptr;
+  if (!scene || !dataset->GetID())
+    {
+    return false;
+    }
+  if (vtkSlicerAstroVolumeLogic::IsVolumeInViews(dataset))
+    {
+    return true;
+    }
+  std::vector<vtkMRMLNode*> volumes;
+  scene->GetNodesByClass("vtkMRMLAstroVolumeNode", volumes);
+  for (vtkMRMLNode* node : volumes)
+    {
+    const char* shownInPlaceOf = node->GetAttribute(ShownInPlaceOfAttribute);
+    if (shownInPlaceOf && !strcmp(shownInPlaceOf, dataset->GetID()) &&
+        vtkSlicerAstroVolumeLogic::IsVolumeInViews(vtkMRMLVolumeNode::SafeDownCast(node)))
+      {
+      return true;
+      }
+    }
+  return false;
+}
+
+//----------------------------------------------------------------------------
+bool vtkSlicerAstroVolumeLogic::ShowResultInViews(vtkMRMLAstroVolumeNode* result, vtkMRMLAstroVolumeNode* dataset,
+                                                  bool datasetWasInViews)
+{
+  if (!result || !dataset || VolumeDimensions(result) < 2)
+    {
+    return false;
+    }
+  if (vtkSlicerAstroVolumeLogic::IsProductShownInViews(result))
+    {
+    return true;
+    }
+  if (datasetWasInViews && !vtkSlicerAstroVolumeLogic::IsDatasetInViews(dataset))
+    {
+    return false;
+    }
+  return this->ShowProductInViews(result, dataset);
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::RemoveProduct(vtkMRMLAstroVolumeNode* product)
+{
+  vtkMRMLScene* scene = product ? product->GetScene() : nullptr;
+  if (!scene)
+    {
+    return;
+    }
+  std::vector<vtkSmartPointer<vtkMRMLNode> > owned;
+  std::vector<vtkSmartPointer<vtkMRMLNode> > boxes;
+  for (int i = 0; i < product->GetNumberOfDisplayNodes(); i++)
+    {
+    vtkMRMLDisplayNode* display = product->GetNthDisplayNode(i);
+    vtkMRMLVolumeRenderingDisplayNode* rendering = vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(display);
+    if (rendering && rendering->GetROINode())
+      {
+      boxes.push_back(rendering->GetROINode());
+      }
+    if (display)
+      {
+      owned.push_back(display);
+      }
+    }
+  if (product->GetStorageNode())
+    {
+    owned.push_back(product->GetStorageNode());
+    }
+  scene->RemoveNode(product);
+  for (vtkMRMLNode* node : owned)
+    {
+    if (node->GetScene())
+      {
+      scene->RemoveNode(node);
+      }
+    }
+  // the clipping boxes used by no other rendering
+  std::vector<vtkMRMLNode*> renderings;
+  scene->GetNodesByClass("vtkMRMLVolumeRenderingDisplayNode", renderings);
+  for (vtkMRMLNode* box : boxes)
+    {
+    bool used = false;
+    for (vtkMRMLNode* node : renderings)
+      {
+      vtkMRMLVolumeRenderingDisplayNode* rendering = vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(node);
+      used = used || (rendering && rendering->GetROINode() == box);
+      }
+    if (!used && box->GetScene())
+      {
+      scene->RemoveNode(box);
+      }
+    }
 }
 
 //----------------------------------------------------------------------------
@@ -4681,10 +4826,11 @@ bool vtkSlicerAstroVolumeLogic::RemoveProductFromViews(vtkMRMLAstroVolumeNode* p
       continue;
       }
     const bool sameSky = vtkSlicerAstroVolumeLogic::IsOnSameSkyGrid(dataset, product);
+    const bool turned = vtkSlicerAstroVolumeLogic::RestoreCubeOrientation(sliceNode, product, dataset);
     if (sliceNode->GetOrientation() != "XY")
       {
       // e.g. a position-velocity view: the same orientation
-      if (!sameSky)
+      if (turned || !sameSky)
         {
         sliceLogic->FitSliceToAll();
         }
@@ -8039,24 +8185,9 @@ void vtkSlicerAstroVolumeLogic::SetMomentMap(vtkMRMLAstroVolumeNode* cube, int o
     }
   vtkMRMLAstroVolumeNode* previous = vtkMRMLAstroVolumeNode::SafeDownCast(cube->GetNodeReference(role));
   cube->SetNodeReferenceID(role, map ? map->GetID() : nullptr);
-  vtkMRMLScene* scene = previous ? previous->GetScene() : nullptr;
-  if (previous && previous != map && previous != cube && scene)
+  if (previous && previous != map && previous != cube)
     {
-    // display (2D and 3D) and storage nodes of the previous map
-    std::vector<vtkMRMLNode*> owned;
-    for (int i = 0; i < previous->GetNumberOfDisplayNodes(); i++)
-      {
-      owned.push_back(previous->GetNthDisplayNode(i));
-      }
-    owned.push_back(previous->GetStorageNode());
-    scene->RemoveNode(previous);
-    for (vtkMRMLNode* node : owned)
-      {
-      if (node && node->GetScene())
-        {
-        scene->RemoveNode(node);
-        }
-      }
+    vtkSlicerAstroVolumeLogic::RemoveProduct(previous);
     }
 }
 

@@ -88,7 +88,6 @@
 #include <vtkMRMLAstroMaskingParametersNode.h>
 #include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLAstroVolumeDisplayNode.h>
-#include <vtkMRMLAstroVolumeStorageNode.h>
 #include <vtkMRMLLayoutLogic.h>
 #include <vtkMRMLLayoutNode.h>
 #include <vtkMRMLSelectionNode.h>
@@ -178,6 +177,9 @@ public:
 
   bool FitROI = true;
   bool CancelRequested = false;
+  /// the input (or one of its products) was in the views when the operation
+  /// was started (vtkSlicerAstroVolumeLogic::ShowResultInViews)
+  bool InputWasInViews = false;
 };
 
 //-----------------------------------------------------------------------------
@@ -1408,17 +1410,7 @@ void qSlicerAstroMaskingModuleWidget::onApply()
     else if (vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Blank_") ||
              vtkSlicerAstroVolumeLogic::HasProductToken(outputVolume, "_Crop_"))
       {
-      vtkMRMLAstroVolumeStorageNode* astroStorage =
-        vtkMRMLAstroVolumeStorageNode::SafeDownCast(outputVolume->GetStorageNode());
-      scene->RemoveNode(astroStorage);
-      scene->RemoveNode(outputVolume->GetAstroVolumeDisplayNode());
-      vtkMRMLVolumeRenderingDisplayNode *volumeRenderingDisplay =
-        vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(outputVolume->GetDisplayNode());
-      if (volumeRenderingDisplay)
-        {
-        scene->RemoveNode(volumeRenderingDisplay->GetROINode());
-        }
-      scene->RemoveNode(outputVolume);
+      vtkSlicerAstroVolumeLogic::RemoveProduct(outputVolume);
       }
     }
 
@@ -1451,6 +1443,7 @@ void qSlicerAstroMaskingModuleWidget::onApply()
 
   // Run the operation without blocking the user interface (progress in the
   // run button); the result is shown when it is done
+  d->InputWasInViews = vtkSlicerAstroVolumeLogic::IsDatasetInViews(inputVolume);
   QPointer<qSlicerAstroMaskingModuleWidget> self(this);
   vtkSmartPointer<vtkMRMLAstroVolumeNode> inputHold = inputVolume;
   vtkSmartPointer<vtkMRMLAstroVolumeNode> outputHold = outputVolume;
@@ -1480,11 +1473,19 @@ void qSlicerAstroMaskingModuleWidget::finishOperation(bool success, vtkMRMLAstro
   const bool blank = d->parametersNode->GetOperation() && !strcmp(d->parametersNode->GetOperation(), "Blank");
   if (success)
     {
-    // the module panel compares the input and the output in 3D (the
-    // Workbench lists the output with the products of the input)
-    if (d->isModulePanel() && d->astroVolumeWidget)
+    // the module panel compares the input and the output in 3D; elsewhere
+    // (Workbench) the output is shown in place of the input, as by the Show
+    // button of its card (Hide: the input back)
+    if (d->isModulePanel())
       {
-      d->astroVolumeWidget->setComparative3DViews(inputVolume->GetID(), outputVolume->GetID(), false, blank);
+      if (d->astroVolumeWidget)
+        {
+        d->astroVolumeWidget->setComparative3DViews(inputVolume->GetID(), outputVolume->GetID(), false, blank);
+        }
+      }
+    else if (d->logic() && d->logic()->GetAstroVolumeLogic())
+      {
+      d->logic()->GetAstroVolumeLogic()->ShowResultInViews(outputVolume, inputVolume, d->InputWasInViews);
       }
     d->Message->showMessage("success", blank ? tr("Blanked cube created") : tr("Cropped cube created"));
     }
