@@ -123,8 +123,6 @@ public:
   vtkMRMLAstroVolumeNode* momentMap() const;
   /// moment map and line of the cube (created if needed)
   bool prepareInput();
-  /// the PV slice shown in the views (module panel or embedded)
-  bool showsViews() const;
   void updateFields();
   void updateEnabled();
 
@@ -181,13 +179,6 @@ vtkMRMLAstroVolumeNode* qSlicerAstroPVSliceModuleWidgetPrivate::momentMap() cons
   return (this->parametersNode && q->mrmlScene() && this->parametersNode->GetMomentMapNodeID()) ?
     vtkMRMLAstroVolumeNode::SafeDownCast(q->mrmlScene()->GetNodeByID(this->parametersNode->GetMomentMapNodeID())) :
     nullptr;
-}
-
-//-----------------------------------------------------------------------------
-bool qSlicerAstroPVSliceModuleWidgetPrivate::showsViews() const
-{
-  Q_Q(const qSlicerAstroPVSliceModuleWidget);
-  return q->isEntered() || q->property("astroEmbedded").toBool();
 }
 
 //-----------------------------------------------------------------------------
@@ -505,7 +496,12 @@ void qSlicerAstroPVSliceModuleWidget::setMRMLAstroPVSliceParametersNode(vtkMRMLN
 void qSlicerAstroPVSliceModuleWidget::onSelectionNodeModified()
 {
   Q_D(qSlicerAstroPVSliceModuleWidget);
-  // the module follows the active cube
+  // the module follows the active cube while it is shown: a new cube has its
+  // moment map computed and the line drawn on it
+  if (!this->isEntered())
+    {
+    return;
+    }
   const char* activeID = d->selectionNode ? d->selectionNode->GetActiveVolumeID() : nullptr;
   vtkMRMLAstroVolumeNode* active = (activeID && this->mrmlScene()) ?
     vtkMRMLAstroVolumeNode::SafeDownCast(this->mrmlScene()->GetNodeByID(activeID)) : nullptr;
@@ -538,7 +534,7 @@ void qSlicerAstroPVSliceModuleWidget::setInputVolume(vtkMRMLNode* node)
     d->prepareInput();
     }
   this->onParametersNodeModified();
-  if (d->showsViews())
+  if (this->isEntered())
     {
     vtkSlicerAstroPVSliceLogic* logic = d->logic();
     if (logic && d->lineNode() && d->momentMap())
@@ -585,7 +581,7 @@ void qSlicerAstroPVSliceModuleWidget::onLineModified()
     }
   d->Updating = true;
   // on the plane of the map (e.g. dragged in a view), then the PV slice
-  if (logic->ConstrainLine(d->parametersNode) && d->showsViews())
+  if (logic->ConstrainLine(d->parametersNode) && this->isEntered())
     {
     logic->UpdatePV(d->parametersNode);
     }

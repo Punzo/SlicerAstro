@@ -245,4 +245,23 @@ class AstroPVSliceSelfTestTest(ScriptedLoadableModuleTest):
         # the Moment maps module uses the same map
         self.assertEqual(len([node for node in slicer.util.getNodesByClass("vtkMRMLAstroVolumeNode")
                               if node.GetName() == cube.GetName() + "_mom0"]), 1)
+
+        # another cube made active while the module is closed: nothing is
+        # computed for it and the line stays hidden; both when it is open again
+        self.delayDisplay("Another cube")
+        slicer.util.selectModule("AstroVolume")
+        self.process()
+        self.assertFalse(line.GetDisplayVisibility())
+        other = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        self.assertIsNot(other, cube)
+        slicer.app.applicationLogic().GetSelectionNode().SetActiveVolumeID(other.GetID())
+        self.process(40)
+        self.assertIsNone(slicer.vtkSlicerAstroVolumeLogic.GetMomentMap(other, 0))
+        self.assertEqual(parameters.GetInputVolumeNodeID(), cube.GetID())
+        self.assertFalse(line.GetDisplayVisibility())
+        slicer.util.selectModule("AstroPVSlice")
+        self.process(40)
+        self.assertEqual(parameters.GetInputVolumeNodeID(), other.GetID())
+        self.assertIsNotNone(slicer.vtkSlicerAstroVolumeLogic.GetMomentMap(other, 0))
+        self.assertTrue(line.GetDisplayVisibility())
         self.delayDisplay("Test passed")
