@@ -277,6 +277,8 @@ public:
 
   QTimer* ProgressTimer{nullptr};
   QTimer* MarkersTimer{nullptr};
+  /// The mask of the cube, or its segments, changed (onMaskModified)
+  QTimer* MaskTimer{nullptr};
   QToolButton* ActiveRunButton{nullptr};
   qSlicerAstroRunButton* RunningButton{nullptr};
   vtkSmartPointer<vtkMRMLAstroModelingParametersNode> parametersNode;
@@ -494,6 +496,9 @@ void qSlicerAstroModelingModuleWidgetPrivate::init()
 
   this->ProgressTimer = new QTimer(q);
   this->ProgressTimer->setInterval(250);
+  this->MaskTimer = new QTimer(q);
+  this->MaskTimer->setSingleShot(true);
+  this->MaskTimer->setInterval(0);
   this->MarkersTimer = new QTimer(q);
   this->MarkersTimer->setSingleShot(true);
   this->MarkersTimer->setInterval(0);
@@ -513,6 +518,17 @@ void qSlicerAstroModelingModuleWidgetPrivate::init()
     QObject::connect(button, SIGNAL(cancelRequested()), q, SLOT(cancelOperation()));
     }
   QObject::connect(this->ProgressTimer, SIGNAL(timeout()), q, SLOT(onProgressTimeout()));
+  QObject::connect(this->MaskTimer, &QTimer::timeout, q, [this]()
+    {
+    vtkMRMLSegmentationNode* mask = this->datasetMask();
+    if (this->logic() && mask && mask->GetSegmentation()->GetNumberOfSegments() > 0 &&
+        this->parametersNode->GetMaskActive())
+      {
+      // the selected segment, or the first one (another mask)
+      this->logic()->SelectMaskSegment(this->parametersNode);
+      }
+    this->updateMask();
+    });
   QObject::connect(this->MarkersTimer, &QTimer::timeout, q, [this]()
     {
     if (this->logic() && this->parametersNode && this->hasResults())
@@ -1693,6 +1709,9 @@ void qSlicerAstroModelingModuleWidget::setMRMLScene(vtkMRMLScene* scene)
   d->SliceObservers = false;
   this->qvtkReconnect(scene, vtkMRMLScene::EndCloseEvent, this, SLOT(onEndCloseEvent()));
   this->qvtkReconnect(scene, vtkMRMLScene::EndImportEvent, this, SLOT(onEndImportEvent()));
+  // the mask of the cube created, loaded after the cube, replaced or removed
+  this->qvtkReconnect(scene, vtkMRMLScene::NodeAddedEvent, this, SLOT(onMaskModified()));
+  this->qvtkReconnect(scene, vtkMRMLScene::NodeRemovedEvent, this, SLOT(onMaskModified()));
   this->qvtkReconnect(d->selectionNode, vtkCommand::ModifiedEvent, this, SLOT(onSelectionNodeModified()));
   this->qvtkReconnect(d->logic(), vtkSlicerAstroModelingLogic::OperationFinishedEvent,
                       this, SLOT(onOperationFinished()));
@@ -1904,7 +1923,10 @@ void qSlicerAstroModelingModuleWidget::onMaskSegmentSelectionChanged()
 void qSlicerAstroModelingModuleWidget::onMaskModified()
 {
   Q_D(qSlicerAstroModelingModuleWidget);
-  d->updateMask();
+  // once, after the caller has finished: a mask is added to the scene before
+  // it is linked to its cube, and an undo removes the segments and adds them
+  // again
+  d->MaskTimer->start();
 }
 
 //-----------------------------------------------------------------------------

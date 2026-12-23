@@ -516,6 +516,49 @@ class AstroModelingSelfTestTest(ScriptedLoadableModuleTest):
         slicer.util.findChild(widget, "RegionButton").setCurrentIndex(0)
         self.assertFalse(parametersNode.GetMaskActive())
 
+    def test_MaskAfterCube(self):
+        """A mask that arrives while the panel shows its cube (loaded after
+        the cube, created, replaced, removed) is the mask of the panel."""
+        volumeNode, widget, parametersNode = self.openModule()
+        logic = slicer.modules.astrovolume.logic()
+        self.assertIsNone(logic.GetMaskSegmentationForVolume(volumeNode, False))
+        slicer.util.findChild(widget, "RegionButton").setCurrentIndex(1)
+        table = slicer.util.findChild(widget, "SegmentsTableView")
+        info = slicer.util.findChild(widget, "MaskInfo")
+
+        def shown():
+            slicer.app.processEvents()
+            node = table.segmentationNode()
+            return (node.GetName() if node else None, table.segmentCount, info.isHidden())
+
+        self.assertEqual(shown(), (None, 0, False))
+
+        def addMask(name, segmentIDs):
+            """As a reader does: added to the scene first, then linked."""
+            node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode", name)
+            for segmentID in segmentIDs:
+                node.GetSegmentation().AddEmptySegment(segmentID, segmentID)
+            node.CreateDefaultDisplayNodes()
+            node.SetReferenceImageGeometryParameterFromVolumeNode(volumeNode)
+            return node
+
+        mask = addMask("NGC2403_mask", ["Galaxy", "Companion"])
+        self.assertEqual(shown(), ("NGC2403_mask", 2, True))
+        self.assertEqual(parametersNode.GetMaskSegmentationNodeID(), mask.GetID())
+        self.assertEqual(parametersNode.GetMaskSegmentID(), "Galaxy")
+        parametersNode.SetMaskSegmentID("Companion")
+        # another segment: the one selected stays
+        mask.GetSegmentation().AddEmptySegment("Cloud", "Cloud")
+        self.assertEqual(shown(), ("NGC2403_mask", 3, True))
+        self.assertEqual(parametersNode.GetMaskSegmentID(), "Companion")
+        # replaced, then removed
+        slicer.mrmlScene.RemoveNode(mask)
+        self.assertEqual(shown(), (None, 0, False))
+        mask = addMask("NGC2403_mask", ["Source"])
+        self.assertEqual(shown(), ("NGC2403_mask", 1, True))
+        self.assertEqual(parametersNode.GetMaskSegmentationNodeID(), mask.GetID())
+        self.assertEqual(parametersNode.GetMaskSegmentID(), "Source")
+
     def test_BeamStatus(self):
         """The origin of the beam is shown: from the header, or estimated
         (the user must check it); the estimated beam is used and saved."""
