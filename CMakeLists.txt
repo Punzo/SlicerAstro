@@ -311,6 +311,19 @@ else()
 endif()
 
 #-----------------------------------------------------------------------------
+# The licences of the third-party software, and where its source code is (the
+# GPL asks for both next to the programs)
+install(FILES
+  LICENSE
+  Licenses/README.md
+  Licenses/GPL-2.txt
+  Licenses/GPL-3.txt
+  Licenses/LGPL-3.txt
+  DESTINATION ${Slicer_INSTALL_QTLOADABLEMODULES_SHARE_DIR}/SlicerAstro/Licenses
+  COMPONENT RuntimeLibraries
+  )
+
+#-----------------------------------------------------------------------------
 set(EXTENSION_CPACK_INSTALL_CMAKE_PROJECTS)
 set(${EXTENSION_NAME}_CPACK_INSTALL_CMAKE_PROJECTS "${EXTENSION_CPACK_INSTALL_CMAKE_PROJECTS}" CACHE STRING "List of external projects to install" FORCE)
 

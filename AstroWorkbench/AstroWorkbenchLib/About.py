@@ -393,7 +393,8 @@ class AboutDialog(qt.QDialog):
             "both BSD-3), and its algorithms follow reproject, CASA, Miriad and Montage. The movies are "
             "written by <a href='https://ffmpeg.org'>FFmpeg</a>, a separate program (GPL-3). "
             "Because of FFTW and 3DBarolo the packages as a whole are under the GPL; the SlicerAstro "
-            "sources are BSD."))
+            "sources are BSD. <a href='https://github.com/Punzo/SlicerAstro/tree/main/Licenses'>Texts of the "
+            "licences and source code</a>."))
         layout.addWidget(overline("Design"))
         layout.addWidget(paragraph(
             "Fonts: Atkinson Hyperlegible Next and Mono (Braille Institute of America, SIL Open Font "
