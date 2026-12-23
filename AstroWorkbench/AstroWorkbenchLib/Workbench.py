@@ -1423,10 +1423,12 @@ class Workbench:
             self.fitAllViews()
 
     def isSettled(self):
-        """True when no refresh, fit or refit of the views is waiting: the
-        views show their final state (for scripts and tests, whatever the
-        speed of the computer)."""
+        """True when no refresh, fit or refit of the views and no update of
+        the dots of the cards is waiting: the views and the cards show their
+        final state (for scripts and tests, whatever the speed of the
+        computer)."""
         return not (self.refreshTimer.isActive() or self.fitLaterTimer.isActive() or
+                    self.shownTimer.isActive() or
                     self.fittedViews.timer.isActive() or self.fittedViews.pending)
 
     # ------------------------------------------------------------------

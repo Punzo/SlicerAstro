@@ -1200,6 +1200,9 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
         os.makedirs(directory)
         names = ("cube (1).fits", "cube[1].fits", "cube[2:3,*,*] (3).fits", "a+1.fits",
                  "cube (1).fits.gz", "cube[2].fits.gz")
+        if os.name == "nt":
+            # (: and * are not allowed in the names of the files of Windows)
+            names = [name for name in names if not set(name) & set(":*")]
         for name in names:
             writeFITS(os.path.join(directory, name), data, -32, celestialWCS() + radioVelocityWCS())
         self.assertEqual(sorted(os.listdir(directory)), sorted(names))

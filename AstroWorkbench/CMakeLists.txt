@@ -49,4 +49,7 @@ slicerMacroBuildScriptedModule(
 if(BUILD_TESTING)
   # one test per method (they run in parallel)
   slicerastro_add_python_unittest_methods(SCRIPT ${MODULE_NAME}.py CLASS AstroWorkbenchTest)
+  # it measures how long the interface waits: alone, since the other tests
+  # draw with the processor on the machines without a graphics card
+  set_tests_properties(py_AstroWorkbench_test_OutOfCoreRendering PROPERTIES RUN_SERIAL TRUE)
 endif()

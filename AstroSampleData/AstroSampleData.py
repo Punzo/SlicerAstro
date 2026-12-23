@@ -655,8 +655,10 @@ class AstroSampleDataTest(ScriptedLoadableModuleTest):
         import qt
 
         ticks = []
+        # (fires at each pass of the event loop: a file of the cache is loaded
+        # in less than 20 ms on a fast computer)
         timer = qt.QTimer()
-        timer.setInterval(20)
+        timer.setInterval(0)
         timer.connect("timeout()", lambda: ticks.append(time.monotonic()))
         timer.start()
         reports, result = [], []

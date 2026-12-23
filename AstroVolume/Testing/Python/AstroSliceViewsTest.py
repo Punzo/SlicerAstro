@@ -3,6 +3,7 @@ import os
 import re
 import time
 
+import ctk
 import numpy as np
 import vtk
 
@@ -962,11 +963,16 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
                     texts = manager.GetTickLabels(axis).split("|")
                     values = (self.labelValues(axis, texts) - crval[axis] + 180.) % 360. - 180.
                     # in the cube (with the curvature of the sky near the
-                    # pole), at regular distances
+                    # pole), at the ticks, which have regular distances (the
+                    # number beside a long one may be left out)
                     self.assertGreaterEqual(len(values), 2, f"{name}: {texts}")
                     self.assertLess(np.abs(values).max(), 0.53 * size, f"{name}: {texts}")
-                    np.testing.assert_allclose(np.diff(values), np.diff(values)[0], atol=1e-6, err_msg=str(texts))
-                    self.assertNotAlmostEqual(values[1], values[0], msg=str(texts))
+                    distances = np.abs(np.diff(values))
+                    self.assertGreater(distances.min(), 1e-6, texts)
+                    self.assertEqual(len(set(np.sign(np.diff(values)))), 1, texts)
+                    ratios = distances / distances.min()
+                    np.testing.assert_allclose(ratios, np.round(ratios), atol=1e-3, err_msg=str(texts))
+                    self.assertLessEqual(ratios.max(), 2.001, texts)
             slicer.mrmlScene.RemoveNode(volumeNode)
             layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)
             slicer.app.processEvents()

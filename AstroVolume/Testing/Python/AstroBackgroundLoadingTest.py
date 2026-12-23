@@ -16,6 +16,8 @@ from slicer.ScriptedLoadableModule import (
 from AstroFITSIOTest import (
     celestialWCS,
     cubeData,
+    fitsHeader,
+    imageCards,
     radioVelocityWCS,
     voxelArray,
     writeFITS,
@@ -81,7 +83,8 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
     # helpers
 
     def path(self, name):
-        return os.path.join(self.directory, name)
+        # (the storage nodes have the paths of Qt, with / on Windows too)
+        return os.path.join(self.directory, name).replace(os.sep, "/")
 
     def writeCube(self, name="cube.fits", shape=(12, 20, 24), extension=False):
         writeFITS(self.path(name), cubeData(shape), -32, celestialWCS() + radioVelocityWCS(), extension=extension)
@@ -92,6 +95,20 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         rng = np.random.default_rng(1)
         plane = rng.normal(size=shape[1:]).astype(np.float32)
         writeFITS(self.path(name), np.broadcast_to(plane, shape), -32, celestialWCS() + radioVelocityWCS())
+        return self.path(name)
+
+    def writeSlowCube(self, name="slow.fits.gz", shape=(128, 512, 512), blocks=16):
+        """128 MB of noise compressed (blocks compressed once, one after the
+        other): reading it takes several reports of the progress (one each
+        0.1 s) on any computer, unlike a file that is not compressed."""
+        header = fitsHeader(imageCards(np.broadcast_to(np.float32(0), shape), -32, celestialWCS() + radioVelocityWCS()))
+        voxels = np.random.default_rng(1).normal(size=(shape[0] // blocks, *shape[1:])).astype(">f4").tobytes()
+        block = gzip.compress(voxels, 1)
+        with open(self.path(name), "wb") as target:
+            target.write(gzip.compress(header))
+            for _ in range(blocks):
+                target.write(block)
+            target.write(gzip.compress(b"\0" * (-len(voxels) * blocks % 2880)))
         return self.path(name)
 
     def writeMask(self, name="cube_mask.fits", shape=(12, 20, 24)):
@@ -180,7 +197,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
     def test_Responsive(self):
         """The events are processed while the voxels are read, the progress
         grows; loadVolume still returns the node."""
-        path = self.writeLargeCube()
+        path = self.writeSlowCube()
         beats, progress = [], []
         timer = qt.QTimer()
         timer.setInterval(10)
@@ -191,7 +208,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         nodes = self.background("AstroVolumeFile", path)
         timer.stop()
         self.loader.disconnect("progressChanged(int,double)", onProgress)
-        self.assertEqual(nodes[0].GetImageData().GetDimensions(), (512, 512, 192))
+        self.assertEqual(nodes[0].GetImageData().GetDimensions(), (512, 512, 128))
         reading = [moment for moment, state in beats if state == "reading"]
         self.assertGreater(len(reading), 5)
         self.assertGreater(len(progress), 1)
@@ -661,8 +678,10 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
             self.assertFalse(cancel[0])
             self.assertIn("was cancelled", cube.GetStorageNode().GetUserMessages().GetAllMessagesAsString())
             self.assertEqual(self.content("saved.fits.gz"), before)
-            # it fails: the reason is in the messages the dialog shows
-            self.assertFalse(slicer.util.saveNode(cube, os.path.join(self.directory, "missing", "cube.fits")))
+            # it fails (the name of a folder; 3D Slicer creates the missing
+            # folders): the reason is in the messages the dialog shows
+            os.mkdir(self.path("folder.fits"))
+            self.assertFalse(slicer.util.saveNode(cube, self.path("folder.fits")))
             self.assertIn("could not be saved", cube.GetStorageNode().GetUserMessages().GetAllMessagesAsString())
         finally:
             timer.stop()
@@ -701,7 +720,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         self.loader.setEnabled(True)
         try:
             self.assertTrue(section.saveMask(self.path("exported")), section.status())
-            self.assertIn("Exporting", section.status())
+            self.assertIn("Saving", section.status())
             self.assertEqual([job["name"] for job in self.loader.jobs()], ["exported.fits"])
             self.assertTrue(self.loader.waitForLoads(60000))
             self.assertIn("Saved", section.status())

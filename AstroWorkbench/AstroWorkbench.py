@@ -1111,14 +1111,18 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             gaps, last = [], [time.perf_counter()]
             wasBuilding = [False]
 
-            def tick():
-                now = time.perf_counter()
+            def isBuilding():
                 shown = workbench().views.bars.get(workbench().threeDKey())
                 current = shown.volumeMapper() if shown is not None else None
-                building = current is not None and bool(current.GetOutOfCoreBuilding())
+                return current is not None and bool(current.GetOutOfCoreBuilding())
+
+            def tick():
+                now, building = time.perf_counter(), isBuilding()
                 # (a wait that began before is that of a cube shown, whole or
-                # from bricks: the views and the panels updated)
-                if wasBuilding[0]:
+                # from bricks: the views and the panels updated; one in which
+                # the preparation ends has the first drawing from the bricks,
+                # timed below)
+                if wasBuilding[0] and building:
                     gaps.append(now - last[0])
                 wasBuilding[0] = building
                 last[0] = now
@@ -1128,16 +1132,21 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             timer.start()
             # the renders too, with the one that starts the preparation
             window = workbench().views.bars.get(workbench().threeDKey()).threeDWidget.threeDView().renderWindow()
-            renderStart, renders = [time.perf_counter()], []
+            renderStart, renders, ending = [time.perf_counter(), False], [], []
 
             def renderStarted(caller, event):
-                renderStart[0] = time.perf_counter()
+                renderStart[:] = [time.perf_counter(), isBuilding()]
 
             def renderEnded(caller, event):
-                shown = workbench().views.bars.get(workbench().threeDKey())
-                current = shown.volumeMapper() if shown is not None else None
-                if current is not None and current.GetOutOfCoreBuilding():
-                    renders.append(time.perf_counter() - renderStart[0])
+                seconds = time.perf_counter() - renderStart[0]
+                if isBuilding():
+                    renders.append(seconds)
+                elif renderStart[1]:
+                    # the preparation ended in this one: the first drawing
+                    # from the bricks; and the wait before it
+                    ending.append(seconds)
+                    if wasBuilding[0]:
+                        gaps.append(renderStart[0] - last[0])
             tags = [window.AddObserver("StartEvent", renderStarted, 100.), window.AddObserver("EndEvent", renderEnded, 100.)]
             start = time.perf_counter()
             volume = slicer.util.loadVolume(path)
@@ -1172,6 +1181,16 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(len(slicer.util.findChildren(slicer.util.mainWindow(), className="QMessageBox")), 0)
             self.assertGreater(len(renders), 0, "the preparation of the bricks was not seen: nothing was timed")
             longest = max(gaps + renders)
+            # the first drawing from the bricks: what it takes more than the
+            # next ones (the software OpenGL of the CI: a drawing takes
+            # tenths of a second)
+            drawings = []
+            for _ in range(3):
+                drawingStart = time.perf_counter()
+                view.forceRender()
+                drawings.append(time.perf_counter() - drawingStart)
+            self.assertEqual(len(ending), 1, "the end of the preparation was not seen")
+            first = ending[0]
             # the renderer that ran the test (a graphics card, or the
             # software OpenGL of the CI) and the memory its driver reports
             logging.info(f"Out of core: OpenGL renderer {slicer.qSlicerAstroSettingsPage.openGLRenderer()!r}, "
@@ -1179,8 +1198,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                          "by the driver (0: not reported)")
             logging.info(f"Out of core: {nx}x{nx}x{nz} ({2 * memory} MB) with {memory} MB set, complete in "
                          f"{outOfCoreSeconds:.1f} s; events waited {1000 * longest:.0f} ms at most "
-                         f"({len(gaps)} ticks and {len(renders)} renders while the bricks were prepared)")
+                         f"({len(gaps)} ticks and {len(renders)} renders while the bricks were prepared); first "
+                         f"drawing from the bricks {1000 * first:.0f} ms, the next {1000 * min(drawings):.0f} ms")
             self.assertLess(longest, self.OUT_OF_CORE_LONGEST_WAIT)
+            self.assertLess(first - min(drawings), self.OUT_OF_CORE_LONGEST_WAIT)
             bricks = self.viewImage(view, vtk_to_numpy)
 
             # without shading too: for the comparison with the whole cube
@@ -1848,6 +1869,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                    or qt.QApplication.activeWindow() != mainWindow) and time.monotonic() < end:
                 mainWindow.activateWindow()
                 self.process(5)
+            if qt.QApplication.activeWindow() != mainWindow and hasattr(qt.QApplication, "setActiveWindow"):
+                # the system gives the focus to no window of the application
+                # (tests run in the background, e.g. on the Macs of the
+                # dashboard): the active window for the application only
+                qt.QApplication.setActiveWindow(mainWindow)
+                self.process(5)
+            self.assertEqual(qt.QApplication.activeWindow(), mainWindow)
             for eventType in (qt.QEvent.KeyPress, qt.QEvent.KeyRelease):
                 slicer.app.sendEvent(view, qt.QKeyEvent(eventType, key, modifier))
             self.process(5)
@@ -1886,7 +1914,6 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         rows = table.verticalHeader()
         self.assertEqual(rows.sectionResizeMode(0), qt.QHeaderView.Fixed)
         self.assertEqual(table.horizontalHeader().resizeContentsPrecision(), 0)
-        self.assertEqual({table.rowHeight(row) for row in range(table.model().rowCount())}, {rows.sectionSizeHint(0)})
         slicer.util.findChild(masks, "MasksEdit").click()
         self.process(20)
         self.assertTrue(masks.isEditing())
@@ -1984,6 +2011,10 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertIn(rgb(second), palette)
         self.assertIn(rgb(third), palette)
         self.assertNotEqual(rgb(second), rgb(third))
+        # (the height of the rows of the list, one for all: as Slicer measures it)
+        self.assertEqual(table.model().rowCount(), 3)
+        self.assertEqual({table.rowHeight(row) for row in range(3)},
+                         {max(table.sizeHintForRow(0), rows.sectionSizeHint(0))})
         for added in (second, third):
             segmentation.RemoveSegment(added)
         editor.setCurrentSegmentID(segmentID)
@@ -2309,22 +2340,29 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
     def test_LoadingInBackground(self):
         """The files loaded in the background have a card in the Datasets
         drawer: progress, Cancel, the error until it is closed."""
+        import gzip
         import os
         import numpy as np
         loader = slicer.app.property("SlicerAstroFileLoader")
-        shape = (160, 512, 512)
+        # noise, compressed (a block of channels compressed once, several times
+        # one after the other): the reading takes several reports of the
+        # progress on any computer
+        shape, blocks = (128, 512, 512), 16
         cards = ["SIMPLE  =                    T", "BITPIX  =                  -32", "NAXIS   =                    3"]
         cards += [f"NAXIS{axis + 1}  = {size:20d}" for axis, size in enumerate(reversed(shape))]
         header = "".join(card.ljust(80) for card in cards + ["END"])
         header = header.ljust(-(-len(header) // 2880) * 2880).encode()
-        path = os.path.join(slicer.app.temporaryPath, "loading_cube.fits")
+        noise = np.random.default_rng(1).normal(size=(shape[0] // blocks, *shape[1:])).astype(">f4").tobytes()
+        block = gzip.compress(noise, 1)
+        path = os.path.join(slicer.app.temporaryPath, "loading_cube.fits.gz")
         with open(path, "wb") as target:
-            target.write(header)
-            np.broadcast_to(np.linspace(0, 1, 512, dtype=">f4"), shape).tofile(target)
-            target.write(b"\0" * (-target.tell() % 2880))
+            target.write(gzip.compress(header))
+            for _ in range(blocks):
+                target.write(block)
+            target.write(gzip.compress(b"\0" * (-len(noise) * blocks % 2880)))
         truncated = os.path.join(slicer.app.temporaryPath, "loading_truncated.fits")
-        with open(path, "rb") as source, open(truncated, "wb") as target:
-            target.write(source.read(2880 * 400))
+        with open(truncated, "wb") as target:
+            target.write(header + noise[:2880 * 400])
 
         workbench().enter()
         self.process()
@@ -2951,6 +2989,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             """The dots drawn on the cards: the dataset, its smoothed copy
             and the other cube."""
             self.wait(0.3)
+            self.waitUntil(wb.isSettled, 30.0)
             card = slicer.util.findChild(wb.drawer, f"DatasetCard_{volume.GetID()}")
             otherCard = slicer.util.findChild(wb.drawer, f"DatasetCard_{other.GetID()}")
             shown = wb.shownViews()
@@ -4981,22 +5020,24 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertGreater(red.GetFieldOfView()[1], zoomed[1] / 2)
         assertFitted("loaded again")
 
-        # the views resized (the inspector wider): fitted again
-        mainWindow = slicer.util.mainWindow()
-        inspector = mainWindow.findChild("QDockWidget", "WorkbenchInspector")
-        width = inspector.width
+        # the views resized (the inspector hidden, as by a page: room for the
+        # views with any screen and fonts, also in a window at its minimum
+        # width): fitted again
+        inspector = slicer.util.mainWindow().findChild("QDockWidget", "WorkbenchInspector")
         dimensions = red.GetDimensions()[0]
-        mainWindow.resizeDocks([inspector], [width + 120], qt.Qt.Horizontal)
+        inspector.hide()
         self.wait(0.5)
         self.waitUntil(wb.isSettled, 30.0)
-        self.assertNotEqual(red.GetDimensions()[0], dimensions, "the view resized")
+        self.assertGreater(red.GetDimensions()[0], dimensions, "the view resized")
         assertFitted("resized")
         # zoomed: the zoom kept on a resize (the height of the field of view)
+        dimensions = red.GetDimensions()[0]
         fieldOfView = list(red.GetFieldOfView())
         red.SetFieldOfView(fieldOfView[0] / 2, fieldOfView[1] / 2, fieldOfView[2])
-        mainWindow.resizeDocks([inspector], [width], qt.Qt.Horizontal)
+        inspector.show()
         self.wait(0.5)
         self.waitUntil(wb.isSettled, 30.0)
+        self.assertLess(red.GetDimensions()[0], dimensions, "the view resized again")
         self.assertAlmostEqual(red.GetFieldOfView()[1], fieldOfView[1] / 2, places=3)
         # fitted from its view bar: followed again
         wb.views.bars["Red"].fit()
