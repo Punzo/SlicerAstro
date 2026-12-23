@@ -85,7 +85,6 @@
 #include <vtkMRMLLayoutLogic.h>
 #include <vtkMRMLLayoutNode.h>
 #include <vtkMRMLSelectionNode.h>
-#include <vtkMRMLSegmentationDisplayNode.h>
 #include <vtkMRMLSegmentationNode.h>
 #include <vtkMRMLSegmentEditorNode.h>
 #include <vtkMRMLSliceCompositeNode.h>
@@ -1621,21 +1620,6 @@ void qSlicerAstroMomentMapsModuleWidget::finishCalculation(bool success, const Q
     {
     d->showMap(d->parametersNode->GetSecondMomentVolumeNodeID(), "vtkMRMLSliceNodeGreen",
                "vtkMRMLSliceCompositeNodeGreen");
-    }
-
-  vtkMRMLSegmentationNode* currentSegmentationNode = d->segmentEditorNode ?
-    d->segmentEditorNode->GetSegmentationNode() : nullptr;
-  if (currentSegmentationNode)
-    {
-    for (int ii = 0; ii < currentSegmentationNode->GetNumberOfDisplayNodes(); ii++)
-      {
-      vtkMRMLSegmentationDisplayNode *segmentationDisplayNode =
-        vtkMRMLSegmentationDisplayNode::SafeDownCast(currentSegmentationNode->GetNthDisplayNode(ii));
-      if (segmentationDisplayNode)
-        {
-        segmentationDisplayNode->SetAllSegmentsVisibility(false);
-        }
-      }
     }
 
   d->parametersNode->SetStatus(0);

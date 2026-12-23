@@ -180,6 +180,10 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
         other &= ~source
         segmentationNode, (sourceID, otherID) = maskSegmentation(
             floatNode, {"Source": source, "Corner": other}, "WEIN069_TestMask")
+        # a segment shown, the other hidden by the user: kept by the panel
+        segmentationNode.CreateDefaultDisplayNodes()
+        display = segmentationNode.GetDisplayNode()
+        display.SetSegmentVisibility(otherID, False)
 
         mainWindow = slicer.util.mainWindow()
         mainWindow.moduleSelector().selectModule("AstroVolume")
@@ -203,6 +207,9 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
             self.assertEqual(parametersNode.GetMaskSegmentationNodeID(), segmentationNode.GetID())
             self.assertEqual(parametersNode.GetMaskSegmentID(), sourceID)
             self.assertEqual(slicer.mrmlScene.GetNumberOfNodesByClass("vtkMRMLLabelMapVolumeNode"), 0)
+            self.assertTrue(display.GetVisibility())
+            self.assertEqual([display.GetSegmentVisibility(segmentID) for segmentID in (sourceID, otherID)],
+                             [True, False], "the mask is shown as before the maps")
 
             velocities, _, _ = channelRange(volumeNode, parametersNode)
             expected = referenceMaskedMoments(cube, velocities, source)
