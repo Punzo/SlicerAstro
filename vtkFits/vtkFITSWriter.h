@@ -23,6 +23,7 @@
 
 // VTK includes (not CFITSIO: on Windows it brings windows.h, whose macros
 // rename the methods of the headers included later, e.g. GetTempFileName)
+#include <vtkErrorCode.h>
 #include "vtkWriter.h"
 
 // VTK declaration
@@ -64,6 +65,16 @@ public:
   vtkGetMacro(FileType,int);
   void SetFileTypeToASCII() {this->SetFileType(VTK_ASCII);};
   void SetFileTypeToBinary() {this->SetFileType(VTK_BINARY);};
+
+  /// GetErrorCode after a writing that failed: these, or
+  /// vtkErrorCode::CannotOpenFileError (the file cannot be created in its
+  /// folder), vtkErrorCode::OutOfDiskSpaceError (it cannot be completed)
+  enum WriteErrorCodes
+    {
+    DataChangedError = vtkErrorCode::UserError + 1, ///< the voxels were modified meanwhile (SetVoxelsTime)
+    NotAFileError,                                  ///< the name is the one of a folder or a device
+    CannotReplaceFileError                          ///< the existing file cannot be replaced
+    };
 
   vtkBooleanMacro(WriteError, int);
   vtkSetMacro(WriteError, int);

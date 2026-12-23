@@ -584,7 +584,7 @@ void qSlicerAstroFileLoader::poll()
   const bool cancelled = job->State == "cancelling" && !(job->Write && job->Write->GetSuccess());
   if (!cancelled && job->Write && !job->Write->GetSuccess())
     {
-    job->Error = tr("%1 could not be saved: the disk is full or the file cannot be written there.").arg(job->Name);
+    job->Error = tr("%1 could not be saved: %2.").arg(job->Name, QString::fromStdString(job->Write->GetErrorSummary()));
     // (the details in the error log)
     qCritical().noquote() << job->Error << QString::fromStdString(job->Write->GetErrorMessage());
     }

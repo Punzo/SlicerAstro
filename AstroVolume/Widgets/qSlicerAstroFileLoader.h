@@ -50,10 +50,13 @@ class vtkObject;
 /// at their turn.
 ///
 /// FITS files are saved in the background too (save): the data are those of
-/// the moment of the call, the user can go on and edit them. The files are
-/// saved and loaded one after the other in the order asked, so a file being
-/// written is never read. An existing file is replaced only when the new one
-/// is complete.
+/// the moment of the call. The user can go on: a mask is copied, and the
+/// tools of the application make new data instead of changing the voxels of
+/// a cube. A script that does change them in place (and calls Modified on
+/// their array) makes the saving fail, with a message to save again: the
+/// file would have voxels of both states. The files are saved and loaded one
+/// after the other in the order asked, so a file being written is never
+/// read. An existing file is replaced only when the new one is complete.
 ///
 /// The Workbench shows the jobs (jobs(), jobsChanged(), progressChanged()) as
 /// cards in the list of the datasets; the status bar of 3D Slicer, which the

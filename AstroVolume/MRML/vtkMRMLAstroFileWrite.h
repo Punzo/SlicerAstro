@@ -80,6 +80,9 @@ public:
   //@{
   bool GetSuccess() const { return this->Success; }
   std::string GetErrorMessage() const { return this->ErrorMessage; }
+  /// The reason of the error in a few words, for the user (after "...could
+  /// not be saved: "; GetErrorMessage has the details)
+  std::string GetErrorSummary() const;
   //@}
 
 protected:

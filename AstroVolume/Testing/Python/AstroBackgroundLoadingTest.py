@@ -538,14 +538,28 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         # changed by a script meanwhile
         jobId = self.save(cube, existing)
         cube.GetImageData().GetPointData().GetScalars().Modified()
-        self.assertNotEqual(self.result(jobId)[1], "")
+        self.assertIn("changed while", self.result(jobId)[1])
         self.assertEqual(self.loader.jobs()[0]["state"], "failed")
         self.loader.cancel(jobId)
         self.assertEqual(node(), unchanged)
         # no such directory
         jobId = self.save(cube, os.path.join(self.directory, "missing", "cube.fits"))
-        self.assertNotEqual(self.result(jobId)[1], "")
+        self.assertIn("cannot be created", self.result(jobId)[1])
         self.loader.cancel(jobId)
+        # a folder, or a pipe (as a device, e.g. /dev/null, not to be replaced
+        # by a file): not touched
+        folder = os.path.join(self.directory, "folder.fits")
+        os.mkdir(folder)
+        others = [folder]
+        if hasattr(os, "mkfifo"):
+            others.append(os.path.join(self.directory, "pipe.fits"))
+            os.mkfifo(others[1])
+        for other in others:
+            mode = os.stat(other).st_mode
+            jobId = self.save(cube, other)
+            self.assertIn("not the name of a file", self.result(jobId)[1])
+            self.loader.cancel(jobId)
+            self.assertEqual(os.stat(other).st_mode, mode)
         self.assertEqual(node(), unchanged)
         self.assertEqual([name for name in self.files() if "saving" in name], [])
         # the disk is full (here: a limit to the size of the files), also for a
@@ -561,7 +575,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
             resource.setrlimit(resource.RLIMIT_FSIZE, (20 << 20, limits[1]))
             try:
                 jobId = self.save(cube, existing)
-                self.assertNotEqual(self.result(jobId)[1], "")
+                self.assertIn("could not be completed", self.result(jobId)[1])
                 self.loader.cancel(jobId)
                 storageNode = cube.GetStorageNode()
                 storageNode.SetFileName(existing)

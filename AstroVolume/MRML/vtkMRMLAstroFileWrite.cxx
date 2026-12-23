@@ -74,6 +74,26 @@ void vtkMRMLAstroFileWrite::ProcessWriterError(vtkObject*, unsigned long, void* 
 }
 
 //----------------------------------------------------------------------------
+std::string vtkMRMLAstroFileWrite::GetErrorSummary() const
+{
+  switch (this->Writer->GetErrorCode())
+    {
+    case vtkErrorCode::CannotOpenFileError:
+      return "the file cannot be created in that folder";
+    case vtkErrorCode::OutOfDiskSpaceError:
+      return "the file could not be completed (is the disk full?)";
+    case vtkFITSWriter::DataChangedError:
+      return "the data were changed while they were being saved; save them again";
+    case vtkFITSWriter::NotAFileError:
+      return "that name is not the name of a file";
+    case vtkFITSWriter::CannotReplaceFileError:
+      return "the existing file cannot be replaced";
+    default:
+      return this->ErrorMessage.substr(0, this->ErrorMessage.find('\n'));
+    }
+}
+
+//----------------------------------------------------------------------------
 void vtkMRMLAstroFileWrite::SetFileName(const std::string& fileName)
 {
   this->FileName = fileName;

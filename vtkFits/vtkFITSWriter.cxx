@@ -41,6 +41,7 @@
 
 // VTK includes
 #include <vtkDoubleArray.h>
+#include <vtkErrorCode.h>
 #include <vtkImageData.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointData.h>
@@ -102,6 +103,15 @@ public:
 
   FITSOutputFile(const FITSOutputFile&) = delete;
   FITSOutputFile& operator=(const FITSOutputFile&) = delete;
+
+  /// False if the target exists and is not a file (a folder, or a device
+  /// such as /dev/null): the rename would put a file in its place
+  bool CanBeReplaced() const
+  {
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::status(this->Target, error);
+    return !std::filesystem::exists(status) || std::filesystem::is_regular_file(status);
+  }
 
   /// The FITS file to write, and the one that takes the place of the target:
   /// the same, or the first one compressed
@@ -359,6 +369,13 @@ void vtkFITSWriter::WriteData()
 
   //allocate FITS struct
   FITSOutputFile output(this->GetFileName());
+  if (!output.CanBeReplaced())
+    {
+    vtkErrorMacro("Write: " << this->GetFileName() << " exists and is not a file");
+    this->SetErrorCode(vtkFITSWriter::NotAFileError);
+    this->WriteErrorOn();
+    return;
+    }
   vtkAstroFITSLock lock;
   lock.Acquire();
   // (a file of the disk, its name as it is: in the names of fits_create_file,
@@ -367,6 +384,7 @@ void vtkFITSWriter::WriteData()
   if (fits_create_diskfile(&fptr, output.GetDataName().c_str(), &WriteStatus))
     {
     vtkErrorMacro("Write: Error creating " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+    this->SetErrorCode(vtkErrorCode::CannotOpenFileError);
     this->WriteErrorOn();
     return;
     }
@@ -582,6 +600,7 @@ void vtkFITSWriter::WriteData()
                            &WriteStatus))
           {
           vtkErrorMacro("Write: Error writing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+          this->SetErrorCode(vtkErrorCode::OutOfDiskSpaceError);
           this->WriteErrorOn();
           break;
           }
@@ -602,6 +621,7 @@ void vtkFITSWriter::WriteData()
     if (!this->WriteError)
       {
       vtkErrorMacro("Write: Error closing " << this->GetFileName() << ": " << vtkAstroFITSErrorMessage(WriteStatus));
+      this->SetErrorCode(vtkErrorCode::OutOfDiskSpaceError);
       }
     this->WriteErrorOn();
     }
@@ -611,6 +631,7 @@ void vtkFITSWriter::WriteData()
       !this->CompressFile(output.GetDataName(), output.GetTemporaryName(), dataProgress))
     {
     vtkErrorMacro("Write: Error compressing " << this->GetFileName());
+    this->SetErrorCode(vtkErrorCode::OutOfDiskSpaceError);
     this->WriteErrorOn();
     }
   if (this->WriteCancelled)
@@ -619,7 +640,11 @@ void vtkFITSWriter::WriteData()
     }
   else if (this->VoxelsTime > 0 && array->GetMTime() != this->VoxelsTime)
     {
-    vtkErrorMacro("Write: the data have changed while " << this->GetFileName() << " was written");
+    if (!this->WriteError)
+      {
+      vtkErrorMacro("Write: the data have changed while " << this->GetFileName() << " was written");
+      this->SetErrorCode(vtkFITSWriter::DataChangedError);
+      }
     this->WriteErrorOn();
     }
   if (this->WriteError)
@@ -631,6 +656,7 @@ void vtkFITSWriter::WriteData()
   if (!output.Commit(message))
     {
     vtkErrorMacro("Write: " << this->GetFileName() << " could not be replaced: " << message);
+    this->SetErrorCode(vtkFITSWriter::CannotReplaceFileError);
     this->WriteErrorOn();
     return;
     }
