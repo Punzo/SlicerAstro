@@ -39,7 +39,7 @@ class vtkObject;
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// Mask of an astronomical volume, a reusable section (AstroVolume panel,
 /// Workbench): the mask (a segmentation, e.g. a SoFiA mask), its segments,
-/// show or hide, the Segment Editor in the section, export as a FITS mask, and
+/// show or hide, the Segment Editor in the section, save as a FITS mask, and
 /// copy or move segments to the mask of other data on the same grid.
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroMasksSection : public QWidget
 {
@@ -79,6 +79,8 @@ signals:
   void activeEffectChanged(const QString& effect);
   /// The Segment Editor was shown (Edit) or hidden
   void editingChanged(bool editing);
+  /// Another mask, or its segments, their names or visibility changed
+  void maskChanged();
 
 public slots:
   /// The volume whose mask is shown (nullptr: none)
@@ -103,8 +105,8 @@ public slots:
   /// Copies (or moves) the selected segments (all if none is selected) to
   /// the mask of the volume targetID; returns true on success
   bool copySegments(const QString& targetID, bool move);
-  /// Exports the mask as a FITS mask file (fileName empty: asks for it)
-  /// true: exported, or being exported in the background (when
+  /// Saves the mask as a FITS mask file (fileName empty: asks for it)
+  /// true: saved, or being saved in the background (when
   /// qSlicerAstroFileLoader is enabled; status() tells the end)
   bool saveMask(const QString& fileName = QString());
   /// Updates the widgets from the mask

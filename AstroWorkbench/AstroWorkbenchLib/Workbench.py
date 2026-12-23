@@ -1446,6 +1446,8 @@ class Workbench:
         it shows a cube."""
         self.activeViewKey = key
         self.views.setActive(key)
+        if self.inspector is not None:
+            self.inspector.exportPanel.onActiveViewChanged(key)
         self.syncScrubber()
         self.updateShownProducts()
 
@@ -2083,6 +2085,7 @@ class Workbench:
         mapped = self.mappedViewKeys()
         if mapped and self.activeViewKey not in mapped and not str(self.activeViewKey).startswith("Plot"):
             self.setActiveView("Red" if "Red" in mapped else sorted(mapped)[0])
+        self.inspector.exportPanel.refresh()
         self.updateShownProducts()
 
     def showSpectrumPlot(self, volume):

@@ -135,6 +135,15 @@ qSlicerAstroFigureOptions::qSlicerAstroFigureOptions(QWidget* parent)
     });
   QObject::connect(this->WhiteCheckBox, &QCheckBox::toggled, this->Maker, &qSlicerAstroFigureMaker::setWhiteBackground);
   QObject::connect(this->Maker, &qSlicerAstroFigureMaker::optionsChanged, this, &qSlicerAstroFigureOptions::updateFromOptions);
+  // the controls are in the pages of others: no update once one is deleted
+  // with its page
+  for (const char* name : {"Folder", "Format", "Width", "Resolution", "Quality", "Background"})
+    {
+    QObject::connect(this->control(name), &QObject::destroyed, this->Maker, [this]()
+      {
+      this->Maker->disconnect(this);
+      });
+    }
   this->updateFromOptions();
 }
 

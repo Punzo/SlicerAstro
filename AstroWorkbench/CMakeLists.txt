@@ -8,6 +8,7 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/About.py
   ${MODULE_NAME}Lib/Astro.py
   ${MODULE_NAME}Lib/Contours.py
+  ${MODULE_NAME}Lib/Export.py
   ${MODULE_NAME}Lib/Inspector.py
   ${MODULE_NAME}Lib/Measure.py
   ${MODULE_NAME}Lib/Sections.py

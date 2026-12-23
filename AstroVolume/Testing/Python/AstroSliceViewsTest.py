@@ -1184,6 +1184,16 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         self.assertNotEqual(slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode), "")
         volumeNode.SetAndObserveTransformNodeID(None)
         self.assertEqual(slicer.vtkMRMLAstroVolumeNode.GetAxes3DUnavailableReason(viewNode), "")
+
+        # without data: no axes and no letters of the cube that was there
+        viewNode.SetAxisLabelsVisible(True)
+        viewNode.SetRulerType(slicer.vtkMRMLAbstractViewNode.RulerTypeNone)
+        self.renderAxes3D(view3D, shown=False)
+        self.assertTrue(viewNode.GetAxisLabelsVisible())
+        for node in slicer.util.getNodesByClass("vtkMRMLVolumeNode"):
+            slicer.mrmlScene.RemoveNode(node)
+        self.renderAxes3D(view3D, shown=False)
+        self.assertFalse(viewNode.GetAxisLabelsVisible())
         self.delayDisplay("Test passed")
 
     def beamPolyData(self, view):

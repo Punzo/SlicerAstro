@@ -94,6 +94,10 @@ set(${KIT}_SRCS
   qSlicerAstroFigureButton.h
   qSlicerAstroFigureMaker.cxx
   qSlicerAstroFigureMaker.h
+  qSlicerAstroModelExporter.cxx
+  qSlicerAstroModelExporter.h
+  qSlicerAstroMovieMaker.cxx
+  qSlicerAstroMovieMaker.h
   qSlicerAstroFigureOptions.cxx
   qSlicerAstroFigureOptions.h
   qSlicerAstroExpander.cxx
@@ -173,6 +177,8 @@ set(${KIT}_MOC_SRCS
   qSlicerAstroSettingsPage.h
   qSlicerAstroFigureButton.h
   qSlicerAstroFigureMaker.h
+  qSlicerAstroModelExporter.h
+  qSlicerAstroMovieMaker.h
   qSlicerAstroFigureOptions.h
   qSlicerAstroExpander.h
   qSlicerAstroFileLoader.h

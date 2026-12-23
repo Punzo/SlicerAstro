@@ -25,6 +25,7 @@
 #include <QPointer>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include "qSlicerAstroVolumeModuleWidgetsExport.h"
 
@@ -84,11 +85,18 @@ public:
   /// larger than the memory of the graphics card is drawn from bricks, for
   /// 20 seconds at most
   Q_INVOKABLE bool isComplete() const;
+  /// Milliseconds at most for the finest detail of a figure (a movie waits for
+  /// it in several turns of the event loop)
+  void setRefinementTime(int milliseconds);
+
+  /// The last figure written, at the size of an icon
+  Q_INVOKABLE QImage thumbnail() const;
 
   /// Path of a new file in the folder of the figures (created if needed), not
   /// used by a file nor by a figure being written: a number is added to the
   /// name otherwise. Empty, with failed(), if the folder cannot be created.
-  Q_INVOKABLE QString newPath(const QString& name, const QString& suffix);
+  /// \param besides suffixes of the files written beside it, not used either
+  Q_INVOKABLE QString newPath(const QString& name, const QString& suffix, const QStringList& besides = QStringList());
 
   /// Draws the figure of a view and writes it in the background in the folder
   /// of the figures, with a new name (data, view and time). Returns its path
@@ -107,6 +115,8 @@ public:
 
   /// Name of a new figure of a view, without folder and extension
   Q_INVOKABLE QString figureName(QWidget* view) const;
+  /// A text without the characters that names of files cannot have, not too long
+  static QString fileName(const QString& text);
 
   /// Opens the folder of the figures in the file manager (created if needed)
   Q_INVOKABLE void openDirectory();
@@ -135,6 +145,8 @@ private:
 
   int PendingFiles{0};
   bool Complete{true};
+  int RefinementTime{20000};
+  QImage Thumbnail;
 };
 
 #endif

@@ -346,8 +346,8 @@ qSlicerAstroMasksSection::qSlicerAstroMasksSection(QWidget* parent)
                              "MasksEdit", this);
   d->EditButton->setCheckable(true);
   QObject::connect(d->EditButton, SIGNAL(toggled(bool)), this, SLOT(setEditing(bool)));
-  d->SaveButton = TextButton(tr("Export"), "download", tr("Export the mask as a FITS mask file (integer cube, one "
-                                                         "label value per segment, with the WCS of the data)."),
+  d->SaveButton = TextButton(tr("Save as FITS"), "download", tr("Save the mask as a FITS file (integer cube, one label "
+                                                               "value per segment, with the WCS of the data)."),
                              "MasksSave", this);
   QObject::connect(d->SaveButton, SIGNAL(clicked()), this, SLOT(onSaveClicked()));
   buttons->addWidget(d->EditButton, 1);
@@ -613,6 +613,7 @@ void qSlicerAstroMasksSection::updateFromMask()
   d->CopyButton->setEnabled(count > 0 && hasTarget);
   d->MoveButton->setEnabled(count > 0 && hasTarget);
   d->Target->setEnabled(count > 0 && hasTarget);
+  emit this->maskChanged();
 }
 
 //-----------------------------------------------------------------------------
@@ -1606,7 +1607,7 @@ bool qSlicerAstroMasksSection::saveMask(const QString& fileName)
     {
     return false;
     }
-  const QString title = tr("Export as FITS mask");
+  const QString title = tr("Save as FITS mask");
   QString path = fileName;
   if (path.isEmpty())
     {
@@ -1643,7 +1644,7 @@ bool qSlicerAstroMasksSection::saveMask(const QString& fileName)
       vtkSlicerAstroVolumeLogic::GetFITSMaskFileName(path.toUtf8().constData()));
     const bool prepared = logic->PrepareFITSMaskStorage(mask, d->Volume);
     const int id = prepared ? loader->save(mask, file) : 0;
-    d->Status->setText(id ? tr("Exporting %1").arg(file) :
+    d->Status->setText(id ? tr("Saving %1").arg(file) :
       (prepared ? loader->saveError() : QString::fromStdString(logic->GetLastMaskSaveError())));
     if (id)
       {
@@ -1654,7 +1655,7 @@ bool qSlicerAstroMasksSection::saveMask(const QString& fileName)
         if (finished == id)
           {
           d->Status->setText(result == "failed" ? error : (result == "cancelled" ?
-            qSlicerAstroMasksSection::tr("Not exported") : qSlicerAstroMasksSection::tr("Exported %1").arg(file)));
+            qSlicerAstroMasksSection::tr("Not saved") : qSlicerAstroMasksSection::tr("Saved %1").arg(file)));
           context->deleteLater();
           }
         });
@@ -1667,7 +1668,7 @@ bool qSlicerAstroMasksSection::saveMask(const QString& fileName)
   if (saved)
     {
     const char* written = mask->GetStorageNode() ? mask->GetStorageNode()->GetFileName() : nullptr;
-    d->Status->setText(tr("Exported %1").arg(written ? QString::fromUtf8(written) : path));
+    d->Status->setText(tr("Saved %1").arg(written ? QString::fromUtf8(written) : path));
     }
   else
     {

@@ -546,7 +546,7 @@ public:
     };
 
   void Update();
-  void Hide();
+  void Hide(bool lettersToo = false);
   /// The letters of the view are at the ends of the axes meanwhile
   void HideLettersOfView(bool hide);
   /// The ruler of Slicer has the same setting of the view node: SlicerAstro
@@ -2210,10 +2210,10 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::UpdateWalls(vtkRende
 }
 
 //---------------------------------------------------------------------------
-void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Hide()
+void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Hide(bool lettersToo)
 {
   // (also at the first render of a scene saved with the axes)
-  this->HideLettersOfView(false);
+  this->HideLettersOfView(lettersToo);
   if (!this->Shown)
     {
     return;
@@ -2266,7 +2266,10 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::Update()
     }
   if (!volumeNode || viewNode->GetRulerType() == vtkMRMLAbstractViewNode::RulerTypeNone)
     {
-    this->Hide();
+    // the last data removed: the letters of a cube that is no more there would
+    // stay around an empty box
+    vtkMRMLScene* scene = viewNode->GetScene();
+    this->Hide(!volumeNode && !this->LettersKey.empty() && scene && !scene->GetFirstNodeByClass("vtkMRMLVolumeNode"));
     return;
     }
   if (this->InputsKey(volumeNode) != this->BuiltKey)

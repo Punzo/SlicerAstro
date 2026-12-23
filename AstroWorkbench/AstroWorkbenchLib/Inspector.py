@@ -1,13 +1,15 @@
 """Inspector of the Workbench: Inspect (facts of the active dataset),
 Mask, Sources, Measure (the markups of the views and their measurements on
 the sky), Process (pipeline strip of the processing steps, each step with
-its panel) and Model (3DBarolo)."""
+its panel), Model (3DBarolo) and Export (pictures, movies, the mask as a 3D
+model)."""
 
 import qt
 
 import slicer
 
 from . import Astro
+from . import Export
 from . import Measure
 from . import Sections
 
@@ -210,9 +212,10 @@ class Inspector(qt.QFrame):
     # theme icons of the tabs (two colours: the amber part stays amber)
     TAB_ICONS = {"Inspect": "tabInspect", "Display": "tabDisplay", "3D": "tabRendering", "Contours": "tabContours",
                  "Mask": "tabMask", "Sources": "tabSources", "Measure": "tabMeasure", "Process": "tabProcess",
-                 "Model": "tabModel"}
+                 "Model": "tabModel", "Export": "tabExport"}
     # pages of the stack showing the data chosen in the Inspect selector
     INSPECT_PAGES = (0, 6, 7, 8)
+    EXPORT_PAGE = 9
     # the names of the tabs: the long one when there is room, else the short
     # one (fitTabs)
     TAB_NAMES = {"Display": ("2D Display", "2D"), "3D": ("3D Display", "3D")}
@@ -224,8 +227,8 @@ class Inspector(qt.QFrame):
         self.shownPanel = None
         self.setProperty("astroRole", "inspector")
         self.setObjectName("WorkbenchInspector")
-        # the nine tabs fit (Inspect, 2D Display, 3D Display, Contours, Mask,
-        # Sources, Measure, Process, Model): with their icons when it is wide
+        # the ten tabs fit (Inspect, 2D Display, 3D Display, Contours, Mask,
+        # Sources, Measure, Process, Model, Export): with their icons when it is wide
         # enough, else the icons only, but the open tab (fitTabs)
         self.setMinimumWidth(432)
         self.setMaximumWidth(640)
@@ -238,14 +241,14 @@ class Inspector(qt.QFrame):
         self.tabBar = tabs
         tabs.setProperty("astroRole", "bar")
         tabsLayout = qt.QHBoxLayout(tabs)
-        tabsLayout.setContentsMargins(8, 10, 8, 10)
-        tabsLayout.setSpacing(2)
+        tabsLayout.setContentsMargins(6, 10, 6, 10)
+        tabsLayout.setSpacing(0)
         self.tabGroup = qt.QButtonGroup(self)
         self.stack = qt.QStackedWidget()
         # the pages of the data after Inspect: Display (stack page 6), 3D (7),
         # Contours (8), then Mask (3) and Sources (4)
         for index, name in ((0, "Inspect"), (6, "Display"), (7, "3D"), (8, "Contours"), (3, "Mask"), (4, "Sources"),
-                            (5, "Measure"), (1, "Process"), (2, "Model")):
+                            (5, "Measure"), (1, "Process"), (2, "Model"), (9, "Export")):
             button = qt.QToolButton()
             button.setProperty("astroRole", "tab")
             button.setObjectName(f"InspectorTab_{name}")
@@ -259,10 +262,11 @@ class Inspector(qt.QFrame):
                 "Process": "Processing steps of the active dataset: smoothing, masking, moments, profiles, "
                            "position-velocity, reprojection.",
                 "Model": "Tilted-ring model of a galaxy with 3DBarolo.",
+                "Export": "The views as pictures and movies, the mask as a 3D model.",
                 "Sources": "Catalogues of sources of the dataset (e.g. SoFiA): table, positions in the views, "
                            "labels; click a source to go to it.",
                 "Mask": "Mask of the dataset: its segments (sources, regions), shown or hidden, edited with the "
-                        "Segment Editor (draw, erase, threshold), exported as a FITS mask.",
+                        "Segment Editor (draw, erase, threshold), saved as a FITS mask.",
                 "Measure": "Measurements on the sky: distances (angular separation, velocity difference), angles, "
                            "points, paths, regions (perimeter, area) and boxes, with their values.",
             }[name]
@@ -313,6 +317,7 @@ class Inspector(qt.QFrame):
         self.stack.addWidget(self.buildDisplay())
         self.stack.addWidget(self.buildRendering())
         self.stack.addWidget(self.buildContours())
+        self.stack.addWidget(self.buildExport())
         # Inspect first: what the data are; Process opens on its first step
         self.tabs["Inspect"].checked = True
         self.stack.setCurrentIndex(0)
@@ -417,6 +422,17 @@ class Inspector(qt.QFrame):
         layout.addStretch(1)
         return scroll
 
+    def buildExport(self):
+        """The Export tab: the views as pictures and movies, the mask as a 3D
+        model (Export.py)."""
+        scroll, layout = self.scrollPage()
+        self.exportPanel = Export.ExportPanel(self.workbench)
+        self.exportPanel.inspector = self
+        self.masksWidget.connect("maskChanged()", self.exportPanel.refresh)
+        layout.addWidget(self.exportPanel)
+        layout.addStretch(1)
+        return scroll
+
     def buildModel(self):
         scroll, layout = self.scrollPage()
         layout.addWidget(overline("3DBarolo · tilted rings"))
@@ -428,7 +444,7 @@ class Inspector(qt.QFrame):
 
     def buildMask(self):
         """The Mask tab: the mask of the data shown in Inspect (Masks section:
-        mask, segments, show, Edit with the Segment Editor, export). Leaving
+        mask, segments, show, Edit with the Segment Editor, save). Leaving
         the tab ends the editing; the panel widens while an effect needs more
         room for its options."""
         scroll, layout = self.scrollPage()
@@ -670,6 +686,8 @@ class Inspector(qt.QFrame):
     def showTab(self, index):
         self.stack.setCurrentIndex(index)
         self.updateInspectHeader()
+        if index == self.EXPORT_PAGE:
+            self.exportPanel.onActiveViewChanged(self.workbench.activeViewKey)
         # leaving the Mask tab ends the editing of the mask
         if index != 3:
             self.masksWidget.setEditing(False)
@@ -843,9 +861,13 @@ class Inspector(qt.QFrame):
         if self.stepGroup.checkedId() < 0:
             self.stepButtons[0].checked = True
             self.showStep(0)
+        self.exportPanel.refresh()
 
     def cleanup(self):
         self.inspected = None
+        theme().disconnect("themeChanged()", self.updateTabIcons)
+        theme().disconnect("themeChanged()", self.updateMeasureIcons)
+        self.exportPanel.cleanup()
         self.measureList.cleanup()
         self.infoWidget.setVolumeNode(None)
         self.displayWidget.setVolumeNode(None)

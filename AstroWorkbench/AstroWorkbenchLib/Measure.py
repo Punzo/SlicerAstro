@@ -310,6 +310,7 @@ class MeasureList(qt.QFrame):
         self.refresh()
 
     def cleanup(self):
+        theme().disconnect("themeChanged()", self.scheduleRefresh)
         self.timer.stop()
         for tag in self.sceneObservers:
             slicer.mrmlScene.RemoveObserver(tag)

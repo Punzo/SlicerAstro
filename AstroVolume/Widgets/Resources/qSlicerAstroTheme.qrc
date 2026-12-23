@@ -50,6 +50,7 @@
         <file alias="Icons/eyeOff.svg">Icons/Astro/eyeOff.svg</file>
         <file alias="Icons/eye.svg">Icons/Astro/eye.svg</file>
         <file alias="Icons/filter.svg">Icons/Astro/filter.svg</file>
+        <file alias="Icons/film.svg">Icons/Astro/film.svg</file>
         <file alias="Icons/folder.svg">Icons/Astro/folder.svg</file>
         <file alias="Icons/file.svg">Icons/Astro/file.svg</file>
         <file alias="Icons/fileData.svg">Icons/Astro/fileData.svg</file>
@@ -153,6 +154,7 @@
         <file alias="Icons/tabMask.svg">Icons/Astro/tabMask.svg</file>
         <file alias="Icons/tabSources.svg">Icons/Astro/tabSources.svg</file>
         <file alias="Icons/tabMeasure.svg">Icons/Astro/tabMeasure.svg</file>
+        <file alias="Icons/tabExport.svg">Icons/Astro/tabExport.svg</file>
         <file alias="Icons/tabProcess.svg">Icons/Astro/tabProcess.svg</file>
         <file alias="Icons/tabModel.svg">Icons/Astro/tabModel.svg</file>
         <file>Logo/SlicerAstroLogo.svg</file>

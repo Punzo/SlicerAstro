@@ -692,7 +692,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
         self.delayDisplay("Test passed")
 
     def test_ExportMask(self):
-        """Export as FITS mask of the masks section, in the background."""
+        """Save as FITS mask of the masks section, in the background."""
         cube, mask = self.loadCubeAndMask()
         section = slicer.qSlicerAstroMasksSection()
         section.setVolumeNode(cube)
@@ -704,7 +704,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
             self.assertIn("Exporting", section.status())
             self.assertEqual([job["name"] for job in self.loader.jobs()], ["exported.fits"])
             self.assertTrue(self.loader.waitForLoads(60000))
-            self.assertIn("Exported", section.status())
+            self.assertIn("Saved", section.status())
             self.assertIn("exported.fits", self.files())
             # an error is told in the section
             self.assertTrue(section.saveMask(os.path.join(self.directory, "missing", "mask.fits")))
@@ -715,7 +715,7 @@ class AstroBackgroundLoadingTestTest(ScriptedLoadableModuleTest):
             self.assertTrue(section.saveMask(self.path("removed.fits")))
             slicer.mrmlScene.RemoveNode(mask)
             self.assertTrue(self.loader.waitForLoads(60000))
-            self.assertIn("Exported", section.status())
+            self.assertIn("Saved", section.status())
             self.assertIn("removed.fits", self.files())
         finally:
             self.loader.setEnabled(enabled)

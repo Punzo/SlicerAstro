@@ -108,8 +108,8 @@ const double LabelPointsOnScreen = 12.;
 const double LabelPointsInPrint = 8.;
 /// Largest side of a figure (less if the graphics card has a smaller limit)
 const int MaximumSide = 16384;
-/// Longest time for the finest detail of a cube drawn from bricks (ms)
-const int RefinementTime = 20000;
+/// Pixels of the longest side of the thumbnail of a figure
+const int ThumbnailSize = 320;
 /// Longest name of the data in the name of a figure (bytes: the file systems
 /// have a limit of 255 for the whole name)
 const int MaximumNameSize = 150;
@@ -741,7 +741,7 @@ QImage qSlicerAstroFigureMaker::renderView(QWidget* widget, int widthPixels, dou
   timer.start();
   window->Render();
   // (a cube drawn from bricks: the finest ones follow in the next renders)
-  while (IsRefinementPending(window) && timer.elapsed() < RefinementTime)
+  while (IsRefinementPending(window) && timer.elapsed() < this->RefinementTime)
     {
     window->Render();
     }
@@ -819,7 +819,15 @@ QString qSlicerAstroFigureMaker::figureName(QWidget* widget) const
     viewNode = threeDView->mrmlViewNode();
     viewName = "3D";
     }
-  QString name = ShownDataName(viewNode);
+  const QString name = qSlicerAstroFigureMaker::fileName(ShownDataName(viewNode));
+  return QString("%1_%2_%3").arg(name.isEmpty() ? QString("SlicerAstro") : name,
+    viewName.isEmpty() ? QString("view") : viewName, QDateTime::currentDateTime().toString("yyyy-MM-dd_HHmmss"));
+}
+
+//-----------------------------------------------------------------------------
+QString qSlicerAstroFigureMaker::fileName(const QString& text)
+{
+  QString name = text;
   // (no characters with a meaning for the file systems)
   name.replace(QRegularExpression("[\\x00-\\x1f<>:\"/\\\\|?*%\\s]+"), "_");
   // (a name that begins with a dot is hidden)
@@ -829,12 +837,11 @@ QString qSlicerAstroFigureMaker::figureName(QWidget* widget) const
     // (a character may be a pair)
     name.chop(name.size() > 1 && name.at(name.size() - 1).isLowSurrogate() ? 2 : 1);
     }
-  return QString("%1_%2_%3").arg(name.isEmpty() ? QString("SlicerAstro") : name,
-    viewName.isEmpty() ? QString("view") : viewName, QDateTime::currentDateTime().toString("yyyy-MM-dd_HHmmss"));
+  return name;
 }
 
 //-----------------------------------------------------------------------------
-QString qSlicerAstroFigureMaker::newPath(const QString& name, const QString& suffix)
+QString qSlicerAstroFigureMaker::newPath(const QString& name, const QString& suffix, const QStringList& besides)
 {
   const QString directory = this->directory();
   if (!QDir().mkpath(directory))
@@ -844,18 +851,39 @@ QString qSlicerAstroFigureMaker::newPath(const QString& name, const QString& suf
     return QString();
     }
   const QString extension = suffix.isEmpty() ? QString() : "." + suffix;
-  QString path = QDir(directory).filePath(name + extension);
-  for (int number = 2; QFileInfo::exists(path) || ReservedPaths().contains(path); number++)
+  const auto isUsed = [&](const QString& base)
     {
-    path = QDir(directory).filePath(name + "_" + QString::number(number) + extension);
+    const QString path = QDir(directory).filePath(base + extension);
+    return QFileInfo::exists(path) || ReservedPaths().contains(path) ||
+      std::any_of(besides.begin(), besides.end(), [&](const QString& beside)
+        {
+        return QFileInfo::exists(QDir(directory).filePath(base + "." + beside));
+        });
+    };
+  QString base = name;
+  for (int number = 2; isUsed(base); number++)
+    {
+    base = name + "_" + QString::number(number);
     }
-  return path;
+  return QDir(directory).filePath(base + extension);
 }
 
 //-----------------------------------------------------------------------------
 bool qSlicerAstroFigureMaker::isComplete() const
 {
   return this->Complete;
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroFigureMaker::setRefinementTime(int milliseconds)
+{
+  this->RefinementTime = std::max(0, milliseconds);
+}
+
+//-----------------------------------------------------------------------------
+QImage qSlicerAstroFigureMaker::thumbnail() const
+{
+  return this->Thumbnail;
 }
 
 //-----------------------------------------------------------------------------
@@ -890,11 +918,14 @@ void qSlicerAstroFigureMaker::saveImage(const QImage& image, const QString& path
   QThreadPool::globalInstance()->start(QRunnable::create([self, image, path, resolution, quality]()
     {
     const QString reason = qSlicerAstroFigureMaker::writeImage(image, path, resolution, quality);
+    // (made here: a figure can have a hundred million pixels)
+    const QImage thumbnail = reason.isEmpty() ?
+      image.scaled(ThumbnailSize, ThumbnailSize, Qt::KeepAspectRatio, Qt::SmoothTransformation) : QImage();
     if (!qApp)
       {
       return;
       }
-    QMetaObject::invokeMethod(qApp, [self, path, reason]()
+    QMetaObject::invokeMethod(qApp, [self, path, reason, thumbnail]()
       {
       ReservedPaths().remove(path);
       if (!self)
@@ -904,6 +935,7 @@ void qSlicerAstroFigureMaker::saveImage(const QImage& image, const QString& path
       self->PendingFiles--;
       if (reason.isEmpty())
         {
+        self->Thumbnail = thumbnail;
         emit self->saved(path);
         }
       else

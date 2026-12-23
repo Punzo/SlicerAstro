@@ -215,7 +215,17 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_ViewsInteraction()
         self.setUp()
+        self.test_ColorBar()
+        self.setUp()
         self.test_Figures()
+        self.setUp()
+        self.test_ExportViews()
+        self.setUp()
+        self.test_ExportMovies()
+        self.setUp()
+        self.test_ExportMovieStopped()
+        self.setUp()
+        self.test_ExportMask()
         self.setUp()
         self.test_About()
         self.setUp()
@@ -1689,10 +1699,15 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         right = mainWindow.findChild("QDockWidget", "WorkbenchInspector")
         mainWindow.resizeDocks([right], [inspector.minimumWidth], qt.Qt.Horizontal)
         self.process(20)
-        for name in ("Inspect", "Display", "3D", "Contours", "Mask", "Sources", "Measure", "Process", "Model"):
+        self.assertEqual(len(inspector.tabs), 10)
+        for name in inspector.tabs:
             inspector.tabs[name].click()
             self.process(30)
             self.assertLessEqual(inspector.minimumSizeHint.width(), inspector.minimumWidth + 1, name)
+            self.assertLessEqual(right.width, inspector.minimumWidth + 1, name)
+            # (the name of the open tab is not cut)
+            for button in inspector.tabs.values():
+                self.assertGreaterEqual(button.width, button.sizeHint.width(), name)
             for scroll in inspector.findChildren("QScrollArea"):
                 if scroll.isVisibleTo(inspector) and scroll.widget() is not None:
                     self.assertLessEqual(scroll.widget().width, scroll.viewport().width + 1, name)
@@ -3374,6 +3389,25 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             # at least three digits in the largest value
             self.assertGreaterEqual(len(bar.GetLabels().split("|")[-1].replace(".", "").lstrip("0")), 3)
         self.assertEqual(labels(view3D), before)
+        # the unit of the data, whatever its letters; no prefix with a power;
+        # units without a brightness as they are
+        display.SetWindowLevelMinMax(0.0, 0.05)
+        unitOfData = volume.GetAttribute("SlicerAstro.BUNIT")
+        for unit, title in (("jy/beam", "mJy/beam"), ("K", "mK"), ("JY/BEAM KM/S", "mJy/beam km/s"),
+                            ("mJy/beam", "mJy/beam"), ("K^2", "K^2"), ("counts", "counts"), ("UNDEFINED", "")):
+            volume.SetAttribute("SlicerAstro.BUNIT", unit)
+            self.assertEqual(self.colorBar(sliceView).GetTitle(), title, unit)
+        volume.SetAttribute("SlicerAstro.BUNIT", unitOfData)
+        # a negative window (inverted colours): the same values; a range too
+        # narrow for round values: no bar
+        display.SetWindowLevelMinMax(0.0, 0.006)
+        before = labels(sliceView)
+        display.SetWindowLevel(-0.006, 0.003)
+        self.assertEqual(labels(sliceView), before)
+        display.SetWindowLevelMinMax(1420.4, 1420.4 + 5.0e-13)
+        self.assertFalse(self.colorBar(sliceView).IsShown())
+        display.SetWindowLevelMinMax(0.0, 0.006)
+        self.assertTrue(self.colorBar(sliceView).IsShown())
 
         # 3D: they follow the colour function
         preset = slicer.util.findChild(wb.inspector, "RenderingPreset")
@@ -3401,6 +3435,14 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertFalse(self.colorBar(view3D).IsShown())
         rendering.SetVisibility(True)
         self.assertTrue(self.colorBar(view3D).IsShown())
+        hierarchy = slicer.mrmlScene.GetSubjectHierarchyNode()
+        folder = hierarchy.CreateFolderItem(hierarchy.GetSceneItemID(), "Hidden")
+        hierarchy.SetItemParent(hierarchy.GetItemByDataNode(volume), folder)
+        folderDisplay = slicer.vtkMRMLFolderDisplayNode.AddDisplayNodeForItem(hierarchy, folder)
+        folderDisplay.SetVisibility(False)
+        self.assertFalse(self.colorBar(view3D).IsShown())
+        folderDisplay.SetVisibility(True)
+        self.assertTrue(self.colorBar(view3D).IsShown())
         buttons[0].click()
         self.assertFalse(self.colorBar(sliceView).IsShown())
         buttons[0].click()
@@ -3410,6 +3452,339 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         for view, button in zip((sliceView, view3D), buttons):
             self.assertFalse(self.colorBar(view).IsShown())
             button.checked = False
+
+    def openExport(self, kind):
+        """The Export tab at a page (0: picture, 1: movie, 2: mask), its files
+        in a new folder. The settings come back at the end of the test."""
+        wb = workbench()
+        wb.enter()
+        wb.header.layoutButton.setCurrentIndex(2)
+        self.wait(0.6)
+        panel = wb.inspector.exportPanel
+        settings = slicer.app.userSettings()
+        keys = [key for key in settings.allKeys() if key.startswith("SlicerAstro/Export/")]
+        saved = {key: settings.value(key) for key in keys}
+        directory = panel.figureMaker.directory
+        # (of this test: others run at the same time)
+        root = os.path.join(slicer.app.temporaryPath, "AstroExportTest", self._testMethodName)
+
+        def restore():
+            for key in settings.allKeys():
+                if key.startswith("SlicerAstro/Export/"):
+                    settings.remove(key)
+            for key, value in saved.items():
+                settings.setValue(key, value)
+            # (the panel is deleted when the Workbench is left)
+            slicer.qSlicerAstroFigureMaker().directory = directory
+            shutil.rmtree(root, ignore_errors=True)
+
+        self.addCleanup(restore)
+        self.addCleanup(lambda: self.assertIsNone(panel.views.viewWindow))
+        shutil.rmtree(root, ignore_errors=True)
+        panel.figureMaker.directory = root
+        wb.inspector.tabs["Export"].click()
+        panel.kind.setCurrentIndex(kind)
+        self.process()
+        return wb, panel, root
+
+    @staticmethod
+    def files(folder):
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_ExportViews(self):
+        """Export tab: always one view chosen, the active one, in all the
+        layouts; the options of the view; the picture is written."""
+        self.cube()
+        wb, panel, folder = self.openExport(0)
+        names = {}
+        for index in range(len(wb.header.layoutButton.LAYOUTS)):
+            wb.header.layoutButton.setCurrentIndex(index)
+            self.wait(0.4)
+            keys = panel.views.keys
+            self.assertEqual(sorted(keys), sorted(key for key in wb.mappedViewKeys() if not key.startswith("Plot")))
+            chosen = [key for number, key in enumerate(keys) if panel.views.button(number).checked]
+            self.assertEqual(chosen, [panel.views.key], index)
+            self.assertEqual(panel.views.key, wb.activeViewKey)
+            names[index] = [panel.views.button(number).text for number in range(len(keys))]
+            self.assertEqual(len(set(names[index])), len(keys), names[index])
+            # a click chooses the view here and in the layout; the options are
+            # those of the view
+            for number, key in enumerate(keys):
+                panel.views.button(number).click()
+                self.process(5)
+                self.assertEqual((panel.views.key, wb.activeViewKey), (key, key))
+                self.assertIsNotNone(panel.views.view())
+                self.assertEqual(panel.rows["Background"][1].isVisibleTo(panel), key.startswith("3D"))
+        self.assertIn(1, [len(texts) for texts in names.values()])
+        self.assertTrue(any("3D 1" in texts and "3D 2" in texts for texts in names.values()), names)
+
+        # one view maximised with its button, and back
+        wb.header.layoutButton.setCurrentIndex(2)
+        self.wait(0.4)
+        count = len(panel.views.keys)
+        maximize = wb.views.bars["Red"].maximizeButton
+        def assertSizeOfView():
+            size = panel.figureMaker.figureSize(panel.views.view())
+            text = f"{size.width()} × {size.height()} pixels"
+            self.waitUntil(lambda: panel.pictureSummary.text == text)
+            self.assertEqual(panel.pictureSummary.text, text)
+
+        maximize.click()
+        self.wait(0.4)
+        self.assertEqual((panel.views.keys, panel.views.key), (["Red"], "Red"))
+        assertSizeOfView()
+        maximize.click()
+        self.wait(0.4)
+        self.assertEqual(len(panel.views.keys), count)
+        assertSizeOfView()
+
+        # the folder is the one of the Astro settings
+        field = slicer.util.findChild(panel.options.control("Folder"), "FigureFolderEdit")
+        other = os.path.join(folder, "other")
+        field.text = other
+        field.editingFinished()
+        self.assertEqual(os.path.abspath(slicer.qSlicerAstroFigureMaker().directory), os.path.abspath(other))
+        panel.figureMaker.directory = folder
+        self.assertEqual(os.path.abspath(field.text), os.path.abspath(folder))
+
+        # the picture of the chosen view, with its icon in the page
+        panel.pictureButton.pushButton().click()
+        self.assertTrue(panel.figureMaker.waitForFiles(60000))
+        self.waitUntil(lambda: panel.result.isVisibleTo(panel))
+        self.assertEqual(len(self.files(folder)), 1)
+        self.assertEqual(os.path.abspath(panel.result.path), os.path.abspath(os.path.join(folder, self.files(folder)[0])))
+        self.assertFalse(panel.figureMaker.thumbnail().isNull())
+
+    def movie(self, panel):
+        """Presses "Make movie" and waits for the end."""
+        self.assertTrue(panel.movieButton.enabled, panel.movieSummary.text)
+        panel.movieButton.pushButton().click()
+        self.assertTrue(panel.movieMaker.waitForFinished(120000))
+        self.process()
+        self.assertEqual(panel.message.text if panel.message.isVisibleTo(panel) else "", "")
+
+    def test_ExportMovies(self):
+        """Export tab: the movies of the slices and of the paths of the camera;
+        the views as they were."""
+        self.cube()
+        wb, panel, folder = self.openExport(1)
+        maker = panel.movieMaker
+        panel.movieFormat.setCurrentIndex(2)  # images: also without FFmpeg
+        panel.movieWidth.setCurrentIndex(3)  # as on the screen
+
+        # 2D: some slices
+        wb.setActiveView("Red")
+        self.process()
+        sliceNode = slicer.app.layoutManager().sliceWidget("Red").mrmlSliceNode()
+        self.assertEqual(maker.numberOfFrames(panel.views.view()), maker.numberOfSlices(panel.views.view()))
+        panel.firstSlice.value = 11
+        panel.lastSlice.value = 14
+        self.assertTrue(panel.movieSummary.text.startswith("4 slices"), panel.movieSummary.text)
+        offset = sliceNode.GetSliceOffset()
+        self.movie(panel)
+        self.assertAlmostEqual(sliceNode.GetSliceOffset(), offset)
+        images = self.files(panel.result.path)
+        self.assertEqual(len(images), 4)
+        contents = set()
+        for name in images:
+            with open(os.path.join(panel.result.path, name), "rb") as image:
+                contents.add(image.read())
+        self.assertEqual(len(contents), 4)
+        # their size is the one written in the panel
+        image = qt.QImage(os.path.join(panel.result.path, images[0]))
+        size = maker.frameSize(panel.views.view())
+        self.assertEqual((image.width(), image.height()), (size.width(), size.height()))
+        self.assertIn(f"{image.width()} × {image.height()} pixels", panel.movieSummary.text)
+        # the wrong order
+        panel.firstSlice.value = 20
+        self.assertFalse(panel.movieButton.enabled)
+        self.assertIn("before", panel.movieSummary.text)
+
+        # 3D: a duration for each path, slower for the longest one
+        wb.setActiveView(wb.threeDKey())
+        self.process()
+        for index, seconds in enumerate((12, 12, 24)):
+            panel.cameraPath.setCurrentIndex(index)
+            self.assertEqual(panel.cameraTime.value, seconds)
+            self.assertTrue(panel.movieSummary.text.startswith(f"{30 * seconds} frames"), panel.movieSummary.text)
+        panel.frameRate.setCurrentIndex(0)
+        self.assertTrue(panel.movieSummary.text.startswith("576 frames"), panel.movieSummary.text)
+        # (a GIF has at most 50 frames in a second)
+        panel.frameRate.setCurrentIndex(2)
+        panel.movieFormat.setCurrentIndex(1)
+        self.assertTrue(panel.movieSummary.text.startswith("1200 frames"), panel.movieSummary.text)
+        panel.movieFormat.setCurrentIndex(2)
+        camera = layoutThreeDWidget().threeDView().cameraNode().GetCamera()
+        pose = lambda: camera.GetPosition() + camera.GetFocalPoint() + camera.GetViewUp() + (camera.GetParallelScale(),)
+        for path in ("horizontal", "vertical", "cinematic"):
+            before = pose()
+            positions = []
+            tag = camera.AddObserver("ModifiedEvent", lambda *_: positions.append(camera.GetPosition()))
+            panel.updateState()
+            maker.cameraPath = path
+            maker.cameraDuration = 1.0
+            maker.cameraFrameRate = 10.0
+            maker.start(panel.views.view())
+            self.assertTrue(maker.waitForFinished(120000))
+            camera.RemoveObserver(tag)
+            for value, reference in zip(pose(), before):
+                self.assertAlmostEqual(value, reference, places=5, msg=path)
+            self.assertGreaterEqual(len(set(positions)), 9, path)
+            self.assertEqual(len(self.files(panel.result.path)), 10, path)
+            self.assertFalse(panel.views.view().mrmlViewNode().GetAttribute("SlicerAstro.Recording"))
+
+        # with FFmpeg: the files, complete
+        if maker.findFFmpeg():
+            wb.setActiveView("Red")
+            for index, start in ((0, b"ftyp"), (1, b"GIF89a")):
+                panel.movieFormat.setCurrentIndex(index)
+                panel.firstSlice.value = 11
+                panel.lastSlice.value = 13
+                self.movie(panel)
+                with open(panel.result.path, "rb") as file:
+                    self.assertIn(start, file.read(12))
+        self.assertFalse([name for name in self.files(folder) if name.endswith(".part")])
+
+    def test_ExportMovieStopped(self):
+        """Export tab: a movie cancelled, or without its data, its view or its
+        scene: no file is left, the views are as they were, the reason is in
+        the page."""
+        volume = self.cube()
+        wb, panel, folder = self.openExport(1)
+        maker = panel.movieMaker
+        panel.movieFormat.setCurrentIndex(2)
+        panel.movieWidth.setCurrentIndex(3)
+        wb.setActiveView("Red")
+        self.process()
+        sliceNode = slicer.app.layoutManager().sliceWidget("Red").mrmlSliceNode()
+        offset = sliceNode.GetSliceOffset()
+
+        def begin():
+            panel.movieButton.pushButton().click()
+            self.assertTrue(maker.running)
+            self.waitUntil(lambda: sliceNode.GetSliceOffset() != offset or not maker.running)
+            self.assertTrue(maker.running)
+
+        # Cancel, and another movie at once
+        begin()
+        self.assertFalse(panel.movieFormat.enabled)
+        maker.cancel()
+        self.assertFalse(maker.running)
+        self.assertAlmostEqual(sliceNode.GetSliceOffset(), offset)
+        self.assertEqual(self.files(folder), [])
+        panel.firstSlice.value = 11
+        panel.lastSlice.value = 13
+        self.movie(panel)
+        self.assertEqual(len(self.files(panel.result.path)), 3)
+        self.assertTrue(panel.movieFormat.enabled)
+        shutil.rmtree(panel.result.path)
+
+        # another view clicked meanwhile: chosen at the end
+        begin()
+        wb.setActiveView("Green")
+        self.assertEqual(panel.views.key, "Red")
+        maker.cancel()
+        self.process()
+        self.assertEqual(panel.views.key, "Green")
+        wb.setActiveView("Red")
+        self.process()
+
+        # the scene closed: the reason, and the views of the new scene are not
+        # changed
+        begin()
+        slicer.mrmlScene.Clear(0)
+        self.process()
+        self.assertFalse(maker.running)
+        self.assertTrue(panel.message.isVisibleTo(panel))
+        self.assertIn("scene", panel.message.text)
+        self.assertEqual(self.files(folder), [])
+        wb.enter()
+        self.process()
+
+        # no data: nothing to press
+        for key in ("Red", wb.threeDKey()):
+            wb.setActiveView(key)
+            panel.refresh()
+            self.assertFalse(panel.movieButton.enabled, key)
+            self.assertFalse(maker.start(panel.views.view()), key)
+
+    def test_ExportMask(self):
+        """Export tab: the segments as GLB and OBJ: names, colours, shape and
+        orientation, hidden segments, no file replaced."""
+        import json
+        import struct
+        import numpy as np
+        volume = self.cube()
+        wb, panel, folder = self.openExport(2)
+        mask = panel.maskNode()
+        self.assertFalse(panel.maskButton.enabled)
+        shape = volume.GetImageData().GetDimensions()[::-1]
+        segmentation = mask.GetSegmentation()
+        colors = {"East source": (1.0, 0.0, 0.0), "Second": (0.0, 1.0, 0.0)}
+        middle = [size // 2 for size in shape]
+        for number, (name, color) in enumerate(colors.items()):
+            segmentation.AddEmptySegment(name, name, color)
+            values = np.zeros(shape, dtype=np.uint8)
+            # (the first one towards the first columns, the East)
+            column = middle[2] - 20 + 30 * number
+            values[middle[0] - 3:middle[0] + 3, middle[1] - 5:middle[1] + 5, column - 5:column + 5] = 1
+            slicer.util.updateSegmentBinaryLabelmapFromArray(values, mask, name, volume)
+        self.process()
+        panel.refresh()
+        self.assertTrue(panel.maskButton.enabled)
+        self.assertTrue(panel.maskSummary.text.startswith("2 segments"), panel.maskSummary.text)
+
+        def glb(path):
+            with open(path, "rb") as file:
+                content = file.read()
+            magic, version, length, size, kind = struct.unpack("<4sIII4s", content[:20])
+            self.assertEqual((magic, version, length, kind), (b"glTF", 2, len(content), b"JSON"))
+            return json.loads(content[20:20 + size])
+
+        panel.maskFormat.setCurrentIndex(0)
+        panel.maskButton.pushButton().click()
+        document = glb(panel.result.path)
+        self.assertEqual([mesh["name"] for mesh in document["meshes"]], list(colors))
+        for material, color in zip(document["materials"], colors.values()):
+            self.assertEqual(tuple(material["pbrMetallicRoughness"]["baseColorFactor"][:3]), color)
+        # the East on the left of the viewer, about the size of the segments
+        boxes = [document["accessors"][mesh["primitives"][0]["attributes"]["POSITION"]] for mesh in document["meshes"]]
+        self.assertLess(boxes[0]["max"][0], boxes[1]["min"][0])
+        spacing = volume.GetSpacing()
+        for box in boxes:
+            self.assertAlmostEqual(1000 * (box["max"][0] - box["min"][0]) / spacing[0], 10, delta=2)
+            self.assertAlmostEqual(1000 * (box["max"][1] - box["min"][1]) / spacing[1], 10, delta=2)
+
+        # hidden: a segment, the mask; or all of them
+        display = mask.GetDisplayNode()
+        display.SetSegmentVisibility("Second", False)
+        panel.refresh()
+        panel.maskButton.pushButton().click()
+        self.assertEqual([mesh["name"] for mesh in glb(panel.result.path)["meshes"]], ["East source"])
+        display.SetVisibility(False)
+        panel.refresh()
+        self.assertFalse(panel.maskButton.enabled)
+        self.assertIn("hidden", panel.maskSummary.text)
+        panel.maskSegments.setCurrentIndex(1)
+        self.assertTrue(panel.maskSummary.text.startswith("2 segments"), panel.maskSummary.text)
+
+        # OBJ: the colours in a file beside it; a file that has its name stays
+        name = os.path.splitext(self.files(folder)[0])[0]
+        with open(os.path.join(folder, name + ".mtl"), "w") as file:
+            file.write("mine")
+        panel.maskFormat.setCurrentIndex(1)
+        panel.maskButton.pushButton().click()
+        with open(os.path.join(folder, name + ".mtl")) as file:
+            self.assertEqual(file.read(), "mine")
+        with open(panel.result.path) as file:
+            lines = file.read().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("o ")], ["o East_source", "o Second"])
+        library = next(line.split(None, 1)[1] for line in lines if line.startswith("mtllib"))
+        with open(os.path.join(folder, library)) as file:
+            self.assertEqual(file.read().count("newmtl"), 2)
+        points = sum(line.startswith("v ") for line in lines)
+        faces = [int(corner.split("//")[0]) for line in lines if line.startswith("f ") for corner in line.split()[1:]]
+        self.assertEqual((min(faces), max(faces)), (1, points))
 
     def test_Figures(self):
         """The camera button of the 2D and 3D views: the size and the format of
@@ -3503,7 +3878,8 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             # the buttons of the bars: the same options, a click is a file
             count = len(os.listdir(folder))
             for objectName in ("ViewFigure_Red", "View3DFigure"):
-                button = slicer.util.findChild(slicer.util.mainWindow(), objectName)
+                button = next(button for button in slicer.util.findChildren(slicer.util.mainWindow(), name=objectName)
+                              if button.isVisible())
                 button.click()
                 self.assertTrue(button.figureMaker().waitForFiles(60000))
                 self.process()
@@ -3966,6 +4342,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
                         button.click()
                         self.wait(0.3)
                         check(f"Mask effect {button.objectName}", dock)
+            elif name == "Export":
+                for index in range(3):
+                    inspector.exportPanel.kind.setCurrentIndex(index)
+                    self.wait(0.5)
+                    check(f"Export page {index}", dock)
             else:
                 check("tab " + name, dock)
         check("window", window)
