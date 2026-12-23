@@ -16,6 +16,9 @@
 
 ==============================================================================*/
 
+// STD includes
+#include <algorithm>
+
 // Qt includes
 #include <QBoxLayout>
 #include <QAbstractItemModel>
@@ -56,7 +59,12 @@ qSlicerAstroSegmentsTableStyler::qSlicerAstroSegmentsTableStyler(qMRMLSegmentsTa
   tableView->setProperty("astroRole", "segments");
   tableView->setShowGrid(false);
   tableView->setFrameShape(QFrame::NoFrame);
-  tableView->verticalHeader()->setDefaultSectionSize(30);
+  // The rows are all of the same height (see updateRows) and only the visible
+  // ones give the width of the columns: Slicer's table measures all the rows
+  // at each signal of a segment, e.g. seconds to hide the 400 segments of a
+  // mask (the time grows with the square of the segments).
+  tableView->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  tableView->horizontalHeader()->setResizeContentsPrecision(0);
   // the menu of a segment (right-click) also from a button on the row
   qSlicerAstroRowMenuButton::attach(tableView);
   QAbstractItemModel* model = tableView->model();
@@ -88,13 +96,21 @@ qSlicerAstroSegmentsTableStyler* qSlicerAstroSegmentsTableStyler::styleTable(qMR
 //-----------------------------------------------------------------------------
 void qSlicerAstroSegmentsTableStyler::scheduleUpdate()
 {
-  // after the table has set Slicer's icons on its buttons
+  // after the table has set Slicer's icons on its buttons; the table signals
+  // each segment, one update of the rows follows all of them (with an update
+  // for each signal the time would grow with the square of the segments)
+  if (this->UpdateScheduled)
+    {
+    return;
+    }
+  this->UpdateScheduled = true;
   QTimer::singleShot(0, this, SLOT(updateRows()));
 }
 
 //-----------------------------------------------------------------------------
 void qSlicerAstroSegmentsTableStyler::updateRows()
 {
+  this->UpdateScheduled = false;
   QTableView* tableView = this->Table ? this->Table->tableWidget() : nullptr;
   QAbstractItemModel* model = tableView ? tableView->model() : nullptr;
   if (!model || !this->Table->model())
@@ -104,6 +120,8 @@ void qSlicerAstroSegmentsTableStyler::updateRows()
   qSlicerAstroTheme* theme = qSlicerAstroTheme::instance();
   const int visibilityColumn = this->Table->model()->visibilityColumn();
   const int colorColumn = this->Table->model()->colorColumn();
+  const QIcon shownIcon = theme->icon("eye", "muted");
+  const QIcon hiddenIcon = theme->icon("eyeOff", "subtle");
   for (int row = 0; row < model->rowCount(); row++)
     {
     // the eye of the theme
@@ -112,7 +130,7 @@ void qSlicerAstroSegmentsTableStyler::updateRows()
     if (eye)
       {
       const bool visible = visibilityIndex.data(qMRMLSegmentsModel::VisibilityRole).toInt() != 0;
-      eye->setIcon(theme->icon(visible ? "eye" : "eyeOff", visible ? "muted" : "subtle"));
+      eye->setIcon(visible ? shownIcon : hiddenIcon);
       eye->setIconSize(QSize(16, 16));
       eye->setToolTip(visible ? tr("Hide the segment") : tr("Show the segment"));
       }
@@ -129,6 +147,19 @@ void qSlicerAstroSegmentsTableStyler::updateRows()
       QObject::connect(swatch, &QToolButton::clicked, this, [this, segmentID]() { this->editSegment(segmentID); });
       }
     }
+  // the height of one row for all, as measured by the header for each of them
+  // (sizeHintForRow is public in the base class only)
+  if (model->rowCount() > 0)
+    {
+    QHeaderView* rows = tableView->verticalHeader();
+    const int height = std::max(static_cast<QAbstractItemView*>(tableView)->sizeHintForRow(0),
+                                rows->sectionSizeHint(0));
+    if (height != rows->defaultSectionSize())
+      {
+      rows->setDefaultSectionSize(height);
+      }
+    }
+  emit rowsUpdated();
 }
 
 //-----------------------------------------------------------------------------

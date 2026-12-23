@@ -48,12 +48,14 @@ public:
 signals:
   /// A segment was changed with the segment dialog
   void segmentEdited(const QString& segmentID);
+  /// The rows have the look of SlicerAstro (after updateRows())
+  void rowsUpdated();
 
 public slots:
-  /// The icons of the rows after the table set Slicer's ones
+  /// The icons of the rows after the table set Slicer's ones: scheduleUpdate()
+  /// makes one update for all the changes signalled until then
   void scheduleUpdate();
   void updateRows();
-  /// The segment dialog of SlicerAstro for a segment of the table
   /// The name, type and colour of a segment edited inline, under the list
   /// (segmentEdited() when applied); false if the segment is not found
   bool editSegment(const QString& segmentID);
@@ -65,6 +67,7 @@ public slots:
 protected:
   qMRMLSegmentsTableView* Table{nullptr};
   QPointer<qSlicerAstroSegmentEditor> Editor;
+  bool UpdateScheduled{false};
 };
 
 #endif

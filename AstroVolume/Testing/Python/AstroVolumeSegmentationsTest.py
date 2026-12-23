@@ -539,6 +539,16 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         np.testing.assert_array_equal(segmentMask(otherMask, "Source", other), masks["Source"])
         self.assertEqual(section.segmentCount(), 1)
 
+        # one update of the look of the rows after many changed segments
+        styler = slicer.util.findChild(table, "AstroSegmentsTableStyler")
+        slicer.app.processEvents()
+        updates = []
+        styler.connect("rowsUpdated()", lambda: updates.append(1))
+        for _ in range(20):
+            styler.scheduleUpdate()
+        slicer.app.processEvents()
+        self.assertEqual(len(updates), 1)
+
         # the menu of a segment (right-click) also from the button of its row
         # (shown on the row under the mouse); the row is selected first
         tableView = table.tableWidget()

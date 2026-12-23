@@ -1807,6 +1807,13 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(inspector.stack.currentWidget().isAncestorOf(masks))
         # the copy to other data is hidden for now
         self.assertTrue(slicer.util.findChild(masks, "MasksCopyRow").isHidden())
+        # the list does not measure all its rows at each signal of a segment
+        # (seconds to hide a mask of many sources): rows of one height
+        table = slicer.util.findChild(masks, "MasksTable").tableWidget()
+        rows = table.verticalHeader()
+        self.assertEqual(rows.sectionResizeMode(0), qt.QHeaderView.Fixed)
+        self.assertEqual(table.horizontalHeader().resizeContentsPrecision(), 0)
+        self.assertEqual({table.rowHeight(row) for row in range(table.model().rowCount())}, {rows.sectionSizeHint(0)})
         slicer.util.findChild(masks, "MasksEdit").click()
         self.process(20)
         self.assertTrue(masks.isEditing())
