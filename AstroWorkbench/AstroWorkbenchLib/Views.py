@@ -87,8 +87,9 @@ def viewIcon(name):
 
 class ElidedLabel(qt.QLabel):
     """A label of one line that never widens its view: drawn elided ("...")
-    in the width it gets. Its tooltip is made from its own state: the full
-    text when elided, then the explanation given with setExplanation(). The
+    in the width it gets, or in shorter words given with setVersions(). Its
+    tooltip is made from its own state: the full text when elided, then the
+    explanation given with setExplanation(). The
     tooltip is never read back: the application rewrites plain tooltips as
     rich text (word wrap of CTK's tooltip trapper), so the widget's tooltip
     is not the string set."""
@@ -100,9 +101,42 @@ class ElidedLabel(qt.QLabel):
         self.explanation = ""
         self.elided = False
         self.shownToolTip = ""
+        self.versions = []
+        self.name = ""
+
+    def setVersions(self, versions, name=""):
+        """The text in several versions, from the full one to the shortest:
+        the first that fits is shown. If none does, the name (the part of the
+        text that is recognized when cut) is elided in the shortest version
+        that has it, or the version without it is shown."""
+        self.versions = list(versions)
+        self.name = name
+        self.text = self.versions[0]
+        self.update()
 
     def elidedText(self):
-        return self.fontMetrics().elidedText(self.text, qt.Qt.ElideMiddle, max(0, self.contentsRect().width()))
+        return self.textForWidth(max(0, self.contentsRect().width()))
+
+    def textForWidth(self, width):
+        """The text shown in a width (pixels)."""
+        metrics = self.fontMetrics()
+
+        def widthOf(text):
+            return metrics.horizontalAdvance(text)
+        if not self.versions or self.versions[0] != self.text:
+            return metrics.elidedText(self.text, qt.Qt.ElideMiddle, width)
+        named = [version for version in self.versions if self.name and self.name in version]
+        for version in named or self.versions:
+            if metrics.elidedText(version, qt.Qt.ElideRight, width) == version:
+                return version
+        if named:
+            left = width - widthOf(named[-1].replace(self.name, "", 1))
+            # (a few letters of the name at least)
+            if left >= widthOf(self.name[:4] + "\u2026"):
+                text = named[-1].replace(self.name, metrics.elidedText(self.name, qt.Qt.ElideRight, left), 1)
+                if metrics.elidedText(text, qt.Qt.ElideRight, width) == text:
+                    return text
+        return metrics.elidedText(self.versions[-1], qt.Qt.ElideRight, width)
 
     def setExplanation(self, explanation):
         """Text shown in the tooltip under the full text ("" for none)."""
@@ -452,12 +486,13 @@ class SliceViewBar(ViewBar):
                 # a product (e.g. a smoothed copy): its name, so that the
                 # views can be told apart
                 if volume is not self.workbench.activeVolume():
-                    self.detail.text = f"{volume.GetName()} · {self.detail.text}"
+                    self.detail.setVersions([f"{volume.GetName()} · {self.detail.text}", self.detail.text],
+                                            volume.GetName())
             else:
                 self.detail.text = volume.GetName()
         elif Astro.dimensions(volume) >= 3:
             self.tag.text = "PV"
-            self.detail.text = f"{orientation} · {volume.GetName()}"
+            self.detail.setVersions([f"{orientation} · {volume.GetName()}", orientation], volume.GetName())
         else:
             self.tag.text = volume.GetName()
             self.detail.text = Astro.displayUnit(Astro.attribute(volume, "BUNIT", ""))
@@ -603,12 +638,18 @@ class ThreeDViewBar(ViewBar):
     def volumeMapper(self):
         """The GPU ray casting mapper of the cube in this view, if any."""
         volume = self.shownVolume()
-        if volume is None:
+        image = volume.GetImageData() if volume is not None else None
+        if image is None or not self.isRenderedHere():
             return None
-        manager = self.threeDWidget.threeDView().displayableManagerByClassName(
-            "vtkMRMLVolumeRenderingDisplayableManager")
-        mapper = manager.GetVolumeMapper(volume) if manager is not None else None
-        return mapper if hasattr(mapper, "GetOutOfCoreActive") else None
+        # what is drawn now: the displayable manager may not know yet a cube
+        # just shown (it reports an error for the volumes that it does not draw)
+        props = self.threeDWidget.threeDView().renderWindow().GetRenderers().GetFirstRenderer().GetVolumes()
+        for index in range(props.GetNumberOfItems()):
+            prop = props.GetItemAsObject(index)
+            mapper = prop.GetMapper()
+            if prop.GetVisibility() and hasattr(mapper, "GetOutOfCoreActive") and mapper.GetInput() is image:
+                return mapper
+        return None
 
     def renderingStateOf(self, mapper):
         """(text, tooltip) of a cube rendered out of core, empty otherwise."""
@@ -698,24 +739,36 @@ class ThreeDViewBar(ViewBar):
         logic = slicer.modules.volumerendering.logic()
         return logic.GetFirstVolumeRenderingDisplayNode(volume)
 
+    def isRenderedHere(self):
+        """True if the cube of the bar is drawn in this view: with several 3D
+        views, a cube can be shown in some of them only."""
+        displayNode = self.renderingDisplayNode()
+        return displayNode is not None and bool(displayNode.GetVisibility()) and \
+            displayNode.IsDisplayableInView(self.viewNode.GetID())
+
     def refresh(self, caller=None, event=None):
         volume = self.shownVolume()
         displayNode = self.renderingDisplayNode()
-        details = [volume.GetName()] if volume is not None else ["no data"]
+        rendered = self.isRenderedHere()
+        name = volume.GetName() if volume is not None else "no data"
         presetNode = volume.GetPresetNode() if volume is not None else None
-        if displayNode is not None and presetNode is not None:
-            details.append(presetNode.GetName())
+        preset = presetNode.GetName() if displayNode is not None and presetNode is not None else ""
         state, stateToolTip = self.renderingState
-        if state and displayNode is not None and displayNode.GetVisibility():
-            details.append(state)
-        else:
-            stateToolTip = ""
-        self.detail.text = " · ".join(details)
+        if not state or not rendered:
+            state, stateToolTip = "", ""
+        # in a narrow view: without the preset, then the state in fewer words,
+        # then the name elided; the state (e.g. the resolution drawn) is
+        # always readable
+        versions = [[name, preset, state], [name, state]]
+        if state:
+            shortState = state.replace(" resolution", "").replace("preparing bricks", "bricks")
+            versions += [[name, shortState], [shortState]]
+        self.detail.setVersions([" · ".join(part for part in version if part) for version in versions], name)
         # the state explained in the tooltip, under the full text
         self.detail.setExplanation(stateToolTip)
         self.updateProgressRing()
         self.visibilityButton.blockSignals(True)
-        self.visibilityButton.checked = displayNode is not None and bool(displayNode.GetVisibility())
+        self.visibilityButton.checked = rendered
         self.visibilityButton.setIcon(viewIcon("eye" if self.visibilityButton.checked else "eyeOff"))
         self.visibilityButton.blockSignals(False)
         layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
@@ -728,6 +781,9 @@ class ThreeDViewBar(ViewBar):
         (marked on the display node, see ViewVisibility.viewsShowing)."""
         displayNode = self.renderingDisplayNode()
         if displayNode is not None:
+            if visible and not displayNode.IsDisplayableInView(self.viewNode.GetID()):
+                # shown only in other 3D views until now
+                self.workbench.visibility.renderInView(self.shownVolume(), self.viewNode.GetID())
             if visible:
                 displayNode.RemoveAttribute(HIDDEN_BY_EYE)
             else:

@@ -909,6 +909,30 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         # a new preparation (lower progress) starts a new estimate
         self.assertIsNone(remaining.update(0.05))
 
+        # the label of the bar in a narrow view: the state is always readable
+        from AstroWorkbenchLib.Views import ElidedLabel
+
+        label = ElidedLabel()
+        versions = ["Survey_v1.2 · Surface · bricks, full to 1/2 resolution", "Survey_v1.2 · bricks, full to 1/2 resolution",
+                    "Survey_v1.2 · bricks, full to 1/2", "bricks, full to 1/2"]
+        label.setVersions(versions, "Survey_v1.2")
+        self.assertEqual(label.text, versions[0])
+        metrics = label.fontMetrics()
+
+        def fitting(text):
+            return next(width for width in range(1, 2000)
+                        if metrics.elidedText(text, qt.Qt.ElideRight, width) == text)
+        for version, longer in zip(versions[:3], [None] + versions[:2]):
+            self.assertEqual(label.textForWidth(fitting(version)), version)
+            if longer:
+                self.assertEqual(label.textForWidth(fitting(longer) - 1), version)
+        text = label.textForWidth(fitting(versions[2]) - 5)
+        self.assertRegex(text, "^Surv.*\u2026 · bricks, full to 1/2$")
+        self.assertEqual(label.textForWidth(fitting(versions[3])), versions[3])
+        # another text set: the versions are not used any more
+        label.text = "no data"
+        self.assertEqual(label.textForWidth(2000), "no data")
+
         # the ring of the 3D view bar: shown while the bricks of the shown
         # cube are prepared, with the part done and the time left
         mapper = Mapper()
@@ -1898,6 +1922,56 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         bar.visibilityButton.click()
         self.process(20)
         self.assertTrue(rendering.GetVisibility())
+
+    def test_TwoThreeDViews(self):
+        """Two 3D views (a layout of Slicer): the bar of each one tells what
+        its own view shows; the eye shows the cube there too."""
+        volume = self.cube()
+        workbench().enter()
+        self.process(30)
+        layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
+        arrangement = layoutNode.GetViewArrangement()
+        errors = []
+        command = lambda caller, event: errors.append(event)
+        managers = []
+        try:
+            layoutNode.SetViewArrangement(slicer.vtkMRMLLayoutNode.SlicerLayoutDual3DView)
+            self.process(30)
+            bars = [bar for bar in workbench().views.bars.values() if hasattr(bar, "volumeMapper")]
+            self.assertGreaterEqual(len(bars), 2)
+            first, second = bars[:2]
+            for bar in (first, second):
+                manager = bar.threeDWidget.threeDView().displayableManagerByClassName(
+                    "vtkMRMLVolumeRenderingDisplayableManager")
+                managers.append((manager, manager.AddObserver("ErrorEvent", command)))
+            viewIDs = [bar.viewNode.GetID() for bar in (first, second)]
+            workbench().visibility.renderInView(volume, viewIDs[0])
+            rendering = first.renderingDisplayNode()
+            rendering.SetViewNodeIDs(viewIDs[:1])
+            workbench().visibility.update()
+            self.process(20)
+            for bar, shown in ((first, True), (second, False)):
+                self.assertEqual(rendering.IsDisplayableInView(bar.viewNode.GetID()), shown)
+                bar.threeDWidget.threeDView().forceRender()
+                bar.refresh()
+                self.assertEqual(bar.isRenderedHere(), shown)
+                self.assertEqual(bar.visibilityButton.checked, shown)
+            self.assertIsNone(second.volumeMapper())
+            # a view that does not draw the cube is not asked for its mapper
+            self.assertEqual(errors, [])
+
+            second.visibilityButton.click()
+            self.process(20)
+            for bar in (first, second):
+                self.assertTrue(rendering.IsDisplayableInView(bar.viewNode.GetID()))
+                self.assertTrue(bar.isRenderedHere())
+                self.assertTrue(bar.visibilityButton.checked)
+            self.assertEqual(errors, [])
+        finally:
+            for manager, tag in managers:
+                manager.RemoveObserver(tag)
+            layoutNode.SetViewArrangement(arrangement)
+            self.process(20)
 
     def test_HeaderTools(self):
         """Placement tools: clicked again, placement ends; placement ended in
