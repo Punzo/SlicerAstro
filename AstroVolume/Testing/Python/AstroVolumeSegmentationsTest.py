@@ -192,6 +192,34 @@ class AstroVolumeSegmentationsTestTest(ScriptedLoadableModuleTest):
         self.assertIs(self.logic.GetContoursSegmentationForVolume(volumeNode, False), contoursNode)
         self.delayDisplay("Test passed")
 
+    def test_HasNonEmptySegments(self):
+        """Segments that share a label map: empty, unless a voxel has the
+        label of one of them (the first voxel, the last one, any segment)."""
+        self.delayDisplay("Empty segments")
+        hasVoxels = slicer.vtkSlicerAstroVolumeLogic.HasNonEmptySegments
+        self.assertFalse(hasVoxels(None))
+        segmentationNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSegmentationNode", "empty")
+        self.assertFalse(hasVoxels(segmentationNode))
+        labelmap = slicer.vtkOrientedImageData()
+        labelmap.SetDimensions(4, 5, 6)
+        labelmap.AllocateScalars(vtk.VTK_SHORT, 1)
+        labelmap.GetPointData().GetScalars().Fill(0)
+        for label in (3, 7):
+            segment = slicer.vtkSegment()
+            segment.SetLabelValue(label)
+            segment.AddRepresentation("Binary labelmap", labelmap)
+            segmentationNode.GetSegmentation().AddSegment(segment, f"Source_{label}")
+        self.assertIs(segmentationNode.GetSegmentation().GetNthSegment(1).GetRepresentation("Binary labelmap"), labelmap)
+        self.assertFalse(hasVoxels(segmentationNode))
+        scalars = labelmap.GetPointData().GetScalars()
+        for voxel in (0, 60, scalars.GetNumberOfTuples() - 1):
+            for label, expected in ((3, True), (7, True), (5, False)):
+                scalars.SetValue(voxel, label)
+                self.assertEqual(hasVoxels(segmentationNode), expected, (voxel, label))
+            scalars.SetValue(voxel, 0)
+        self.assertFalse(hasVoxels(segmentationNode))
+        self.delayDisplay("Test passed")
+
     def test_LoadedMaskReplacesEmptyMask(self):
         """The mask of a cube loaded after the cube replaces the empty automatic mask."""
         import AstroSampleData

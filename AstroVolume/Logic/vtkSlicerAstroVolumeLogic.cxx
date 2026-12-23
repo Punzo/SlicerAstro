@@ -103,6 +103,7 @@
 #include <vtkImageThreshold.h>
 #include <vtkDoubleArray.h>
 #include <cctype>
+#include <map>
 #include <set>
 #include <vtkStringArray.h>
 #include <vtksys/SystemTools.hxx>
@@ -9684,13 +9685,14 @@ void vtkSlicerAstroVolumeLogic::SetContoursSmooth2D(vtkMRMLSegmentationNode* seg
 //----------------------------------------------------------------------------
 namespace
 {
+/// A voxel with one of the labels (compared with the labels only where the
+/// value changes: most of the voxels are the background)
 template <typename T>
-bool ContainsLabel(const T* values, vtkIdType numberOfValues, int label)
+bool ContainsLabels(const T* values, vtkIdType numberOfValues, const std::set<double>& labels)
 {
-  const T labelValue = static_cast<T>(label);
   for (vtkIdType index = 0; index < numberOfValues; ++index)
     {
-    if (values[index] == labelValue)
+    if ((index == 0 || values[index] != values[index - 1]) && labels.count(static_cast<double>(values[index])))
       {
       return true;
       }
@@ -9711,6 +9713,9 @@ bool vtkSlicerAstroVolumeLogic::HasNonEmptySegments(vtkMRMLSegmentationNode* seg
   const char* surfaceName = vtkSegmentationConverter::GetSegmentationClosedSurfaceRepresentationName();
   std::vector<std::string> segmentIDs;
   segmentation->GetSegmentIDs(segmentIDs);
+  // the segments share their labelmaps: each one is read once, for the labels
+  // of all its segments
+  std::map<vtkDataArray*, std::set<double>> labelsOfScalars;
   for (const std::string& segmentID : segmentIDs)
     {
     vtkSegment* segment = segmentation->GetSegment(segmentID);
@@ -9722,21 +9727,25 @@ bool vtkSlicerAstroVolumeLogic::HasNonEmptySegments(vtkMRMLSegmentationNode* seg
     vtkDataArray* scalars = labelmap && labelmap->GetPointData() ? labelmap->GetPointData()->GetScalars() : nullptr;
     if (scalars && scalars->GetNumberOfTuples() > 0)
       {
-      const vtkIdType numberOfValues = scalars->GetNumberOfTuples() * scalars->GetNumberOfComponents();
-      bool found = false;
-      switch (scalars->GetDataType())
-        {
-        vtkTemplateMacro(found = ContainsLabel(static_cast<const VTK_TT*>(scalars->GetVoidPointer(0)),
-                                               numberOfValues, segment->GetLabelValue()));
-        }
-      if (found)
-        {
-        return true;
-        }
+      labelsOfScalars[scalars].insert(segment->GetLabelValue());
       continue;
       }
     vtkPolyData* surface = vtkPolyData::SafeDownCast(segment->GetRepresentation(surfaceName));
     if (surface && surface->GetNumberOfPoints() > 0)
+      {
+      return true;
+      }
+    }
+  for (const auto& [scalars, labels] : labelsOfScalars)
+    {
+    const vtkIdType numberOfValues = scalars->GetNumberOfTuples() * scalars->GetNumberOfComponents();
+    bool found = false;
+    switch (scalars->GetDataType())
+      {
+      vtkTemplateMacro(found = ContainsLabels(static_cast<const VTK_TT*>(scalars->GetVoidPointer(0)),
+                                              numberOfValues, labels));
+      }
+    if (found)
       {
       return true;
       }
