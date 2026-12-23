@@ -89,7 +89,7 @@ class AstroMaskingSelfTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         for test in (self.test_BlankInsideBox, self.test_BlankOutsideBoxNaN, self.test_CropBox,
                      self.test_BlankWithMask, self.test_CropWithMask, self.test_BoxOutsideCube,
-                     self.test_MaskDoubleSharedLayer):
+                     self.test_MaskDoubleSharedLayer, self.test_MaskShownAgain):
             self.setUp()
             test()
 
@@ -169,6 +169,40 @@ class AstroMaskingSelfTestTest(ScriptedLoadableModuleTest):
     #
     # tests
     #
+
+    def test_MaskShownAgain(self):
+        """The mask is hidden while the panel shows the box, and shown again as
+        it was, also a segment hidden by the user, with the mask as region and
+        when the panel is left."""
+        volumeNode, _ = self.cube()
+        mask = np.zeros(self.SHAPE, bool)
+        mask[3:8, 5:12, 6:15] = True
+        segmentationNode, shown = self.maskSegmentation(volumeNode, mask)
+        hidden = segmentationNode.GetSegmentation().AddEmptySegment("Hidden", "Hidden")
+        display = segmentationNode.GetDisplayNode()
+        display.SetSegmentVisibility(hidden, False)
+
+        def visible():
+            return [display.GetSegmentVisibility(segmentID) for segmentID in (shown, hidden)]
+
+        widget, parametersNode = self.openModule(volumeNode)
+        self.selectSegment(widget, segmentationNode, shown)
+        self.assertEqual(visible(), [True, False])
+        region = slicer.util.findChild(widget, "RegionButton")
+        region.setCurrentIndex(0)
+        slicer.app.processEvents()
+        self.assertEqual(visible(), [False, False])
+        region.setCurrentIndex(1)
+        slicer.app.processEvents()
+        self.assertEqual(visible(), [True, False])
+        region.setCurrentIndex(0)
+        slicer.app.processEvents()
+        # (the panel is used: still hidden)
+        parametersNode.Modified()
+        self.assertEqual(visible(), [False, False])
+        slicer.util.mainWindow().moduleSelector().selectModule("AstroVolume")
+        self.assertEqual(visible(), [True, False])
+        self.delayDisplay("Test passed")
 
     def test_BlankInsideBox(self):
         volumeNode, data = self.cube()

@@ -103,7 +103,14 @@
 #include <vtkMRMLVolumeNode.h>
 #include <vtkMRMLVolumeRenderingDisplayNode.h>
 
+// VTK includes
+#include <vtkWeakPointer.h>
+
+// STD includes
 #include <chrono>
+#include <string>
+#include <utility>
+#include <vector>
 
 //-----------------------------------------------------------------------------
 /// \ingroup SlicerAstro_QtModules_AstroMasking
@@ -133,6 +140,10 @@ public:
   void updateResult();
   /// The stacks have the height of the page shown
   static void fitStack(QStackedWidget* stack);
+  /// The mask hidden while the panel shows the box or a result, and as it was
+  /// before: the segments shown by the user
+  void hideMask();
+  void restoreMask();
 
   // Panel
   qSlicerAstroPanelHeader* Header{nullptr};
@@ -161,6 +172,10 @@ public:
   vtkSmartPointer<vtkMRMLSelectionNode> selectionNode;
   vtkSmartPointer<vtkMRMLSegmentEditorNode> segmentEditorNode;
 
+  /// The mask hidden by the panel, and its segments that were visible
+  vtkWeakPointer<vtkMRMLSegmentationNode> HiddenMask;
+  std::vector<std::string> HiddenSegmentIDs;
+
   bool FitROI = true;
   bool CancelRequested = false;
 };
@@ -182,6 +197,58 @@ qSlicerAstroMaskingModuleWidgetPrivate::qSlicerAstroMaskingModuleWidgetPrivate(q
 //-----------------------------------------------------------------------------
 qSlicerAstroMaskingModuleWidgetPrivate::~qSlicerAstroMaskingModuleWidgetPrivate()
 {
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMaskingModuleWidgetPrivate::hideMask()
+{
+  vtkMRMLSegmentationNode* mask = this->segmentEditorNode ? this->segmentEditorNode->GetSegmentationNode() : nullptr;
+  if (mask == this->HiddenMask)
+    {
+    return;
+    }
+  this->restoreMask();
+  vtkMRMLSegmentationDisplayNode* display = mask ?
+    vtkMRMLSegmentationDisplayNode::SafeDownCast(mask->GetDisplayNode()) : nullptr;
+  if (!display)
+    {
+    return;
+    }
+  this->HiddenMask = mask;
+  std::vector<std::string> segmentIDs;
+  mask->GetSegmentation()->GetSegmentIDs(segmentIDs);
+  for (const std::string& segmentID : segmentIDs)
+    {
+    if (display->GetSegmentVisibility(segmentID))
+      {
+      this->HiddenSegmentIDs.push_back(segmentID);
+      }
+    }
+  display->SetAllSegmentsVisibility(false);
+}
+
+//-----------------------------------------------------------------------------
+void qSlicerAstroMaskingModuleWidgetPrivate::restoreMask()
+{
+  vtkMRMLSegmentationNode* mask = this->HiddenMask;
+  const std::vector<std::string> segmentIDs = std::move(this->HiddenSegmentIDs);
+  this->HiddenMask = nullptr;
+  this->HiddenSegmentIDs.clear();
+  vtkMRMLSegmentationDisplayNode* display = mask && mask->GetScene() ?
+    vtkMRMLSegmentationDisplayNode::SafeDownCast(mask->GetDisplayNode()) : nullptr;
+  if (!display)
+    {
+    return;
+    }
+  MRMLNodeModifyBlocker blocker(display);
+  for (const std::string& segmentID : segmentIDs)
+    {
+    // (not those removed meanwhile)
+    if (mask->GetSegmentation()->GetSegment(segmentID))
+      {
+      display->SetSegmentVisibility(segmentID, true);
+      }
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -586,6 +653,8 @@ void qSlicerAstroMaskingModuleWidget::exit()
 {
   this->Superclass::exit();
 
+  Q_D(qSlicerAstroMaskingModuleWidget);
+  d->restoreMask();
   this->onROIVisibilityChanged(false);
 }
 
@@ -1169,19 +1238,14 @@ void qSlicerAstroMaskingModuleWidget::onMRMLAstroMaskingParametersNodeModified()
   qSlicerAstroMaskingModuleWidgetPrivate::fitStack(d->RegionStack);
   // the box is shown while the panel is in use, in box mode
   this->onROIVisibilityChanged(!maskMode && this->isEntered() && d->ROIVisibleButton->isChecked());
-  vtkMRMLSegmentationNode* currentSegmentationNode = d->segmentEditorNode ?
-    d->segmentEditorNode->GetSegmentationNode() : nullptr;
-  if (currentSegmentationNode && this->isEntered())
+  // and the mask is hidden meanwhile
+  if (this->isEntered() && !maskMode)
     {
-    for (int ii = 0; ii < currentSegmentationNode->GetNumberOfDisplayNodes(); ii++)
-      {
-      vtkMRMLSegmentationDisplayNode *segmentationDisplayNode =
-        vtkMRMLSegmentationDisplayNode::SafeDownCast(currentSegmentationNode->GetNthDisplayNode(ii));
-      if (segmentationDisplayNode)
-        {
-        segmentationDisplayNode->SetAllSegmentsVisibility(maskMode);
-        }
-      }
+    d->hideMask();
+    }
+  else
+    {
+    d->restoreMask();
     }
 
   const bool blank = d->parametersNode->GetOperation() && !strcmp(d->parametersNode->GetOperation(), "Blank");
@@ -1283,10 +1347,9 @@ void qSlicerAstroMaskingModuleWidget::onApply()
 
   if (!(strcmp(d->parametersNode->GetMode(), "Segmentation")))
     {
+    // (what is missing is written in the panel: not an error of the log)
     if (!this->setMaskSegmentFromSelection())
       {
-      qCritical() <<"qSlicerAstroMaskingModuleWidget::on Apply : "
-                    "setMaskSegmentFromSelection failed!";
       d->parametersNode->SetStatus(0);
       return;
       }
@@ -1437,25 +1500,10 @@ void qSlicerAstroMaskingModuleWidget::finishOperation(bool success, vtkMRMLAstro
   d->parametersNode->SetStatus(0);
   d->FitROI = true;
 
-  if (!(strcmp(d->parametersNode->GetMode(), "Segmentation")))
+  // the result is shown without the mask, until the panel is used again
+  if (this->isEntered())
     {
-    if (d->segmentEditorNode)
-      {
-      vtkMRMLSegmentationNode* currentSegmentationNode = d->segmentEditorNode->GetSegmentationNode();
-      if (currentSegmentationNode && this->isEntered())
-        {
-        for (int ii = 0; ii < currentSegmentationNode->GetNumberOfDisplayNodes(); ii++)
-          {
-          vtkMRMLSegmentationDisplayNode *SegmentationDisplayNode =
-            vtkMRMLSegmentationDisplayNode::SafeDownCast(currentSegmentationNode->GetNthDisplayNode(ii));
-          if (!SegmentationDisplayNode)
-            {
-            continue;
-            }
-          SegmentationDisplayNode->SetAllSegmentsVisibility(false);
-          }
-        }
-      }
+    d->hideMask();
     }
 }
 
