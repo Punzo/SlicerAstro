@@ -34,6 +34,7 @@
 #include "qSlicerAstroFigureMaker.h"
 #include "qSlicerAstroFigureOptions.h"
 #include "qSlicerAstroSegmentedButton.h"
+#include "qSlicerAstroSwitch.h"
 #include "qSlicerAstroTheme.h"
 #include "qSlicerAstroValueField.h"
 
@@ -92,7 +93,7 @@ qSlicerAstroFigureOptions::qSlicerAstroFigureOptions(QWidget* parent)
   this->QualityField->setSingleStep(5.);
   this->QualityField->setFixedWidth(150);
 
-  this->WhiteCheckBox = new QCheckBox(tr("White"), parent);
+  this->WhiteCheckBox = new qSlicerAstroSwitch(tr("White"), parent);
   this->WhiteCheckBox->setObjectName("FigureWhiteCheckBox");
 
   for (const char* name : {"Folder", "Format", "Width", "Resolution", "Quality", "Background"})
@@ -166,7 +167,7 @@ QString qSlicerAstroFigureOptions::title(const QString& name) const
 {
   return name == "Folder" ? tr("Folder") : name == "Format" ? tr("Format") : name == "Width" ? tr("Width") :
     name == "Resolution" ? tr("Resolution") : name == "Quality" ? tr("JPEG quality") :
-    name == "Background" ? tr("Background of the 3D views") : QString();
+    name == "Background" ? tr("White background") : QString();
 }
 
 //-----------------------------------------------------------------------------
@@ -177,7 +178,7 @@ QString qSlicerAstroFigureOptions::description(const QString& name) const
     name == "Width" ? tr("The view is drawn at this size, with labels of 8 points in print.") :
     name == "Resolution" ? tr("Pixels per inch at this width (300 for print).") :
     name == "Quality" ? tr("Higher: larger files, sharper lines and labels.") :
-    name == "Background" ? tr("White, with black axes, for print; otherwise as on the screen.") : QString();
+    name == "Background" ? tr("The 3D views on white, with black axes, for print; otherwise as on the screen.") : QString();
 }
 
 //-----------------------------------------------------------------------------

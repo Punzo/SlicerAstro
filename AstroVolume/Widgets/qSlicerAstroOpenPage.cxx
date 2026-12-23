@@ -64,6 +64,7 @@
 #include "qSlicerAstroOpenPage.h"
 #include "qSlicerAstroPackagePage.h"
 #include "qSlicerAstroSubCubeWidget.h"
+#include "qSlicerAstroSwitch.h"
 #include "qSlicerAstroTheme.h"
 
 namespace
@@ -560,7 +561,7 @@ qSlicerAstroOpenPage::qSlicerAstroOpenPage(QWidget* parent)
   filesLayout->addWidget(d->View, 1);
   filesLayout->addWidget(d->PartCard);
   this->contentLayout()->addLayout(filesLayout, 1);
-  QCheckBox* showAll = new QCheckBox(tr("Show all the files"), this);
+  QCheckBox* showAll = new qSlicerAstroSwitch(tr("Show all the files"), this);
   showAll->setObjectName("AstroOpenShowAll");
   showAll->setToolTip(tr("Also the files SlicerAstro does not recognise by their name"));
   this->contentLayout()->addWidget(showAll);

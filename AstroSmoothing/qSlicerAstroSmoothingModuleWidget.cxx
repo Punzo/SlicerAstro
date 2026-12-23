@@ -61,6 +61,7 @@
 #include <qSlicerAstroResultCard.h>
 #include <qSlicerAstroRunButton.h>
 #include <qSlicerAstroSegmentedButton.h>
+#include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroToggleCard.h>
 #include <qSlicerAstroValueField.h>
@@ -290,7 +291,7 @@ void qSlicerAstroSmoothingModuleWidgetPrivate::init()
   this->KernelTitle = Overline(qSlicerAstroSmoothingModuleWidget::tr("Kernel FWHM"), kernel);
   kernelHeader->addWidget(this->KernelTitle);
   kernelHeader->addStretch(1);
-  this->LinkCheckBox = new QCheckBox(qSlicerAstroSmoothingModuleWidget::tr("Same on all axes"), kernel);
+  this->LinkCheckBox = new qSlicerAstroSwitch(qSlicerAstroSmoothingModuleWidget::tr("Same on all axes"), kernel);
   this->LinkCheckBox->setObjectName("LinkCheckBox");
   this->LinkCheckBox->setToolTip(qSlicerAstroSmoothingModuleWidget::tr("Change the three values together."));
   kernelHeader->addWidget(this->LinkCheckBox);
@@ -408,7 +409,7 @@ void qSlicerAstroSmoothingModuleWidgetPrivate::init()
   gradientLayout->addWidget(this->KField);
   gradientLayout->addWidget(this->TimeStepField);
   this->AdvancedSection->contentLayout()->addWidget(this->GradientRow);
-  this->AutoRunCheckBox = new QCheckBox(qSlicerAstroSmoothingModuleWidget::tr("Run on change"), advancedParent);
+  this->AutoRunCheckBox = new qSlicerAstroSwitch(qSlicerAstroSmoothingModuleWidget::tr("Run on change"), advancedParent);
   this->AutoRunCheckBox->setObjectName("AutoRunCheckBox");
   this->AutoRunCheckBox->setToolTip(qSlicerAstroSmoothingModuleWidget::tr(
     "Smooth again when a parameter changes (for quick tests on small data)."));

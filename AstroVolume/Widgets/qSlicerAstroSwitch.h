@@ -28,9 +28,10 @@ class QVariantAnimation;
 
 /// \ingroup SlicerAstro_QtModules_AstroVolume_Widgets
 /// On/off switch (a check box drawn as a track with a sliding knob, in the
-/// colours of the theme): settings that take effect at once (an archive
-/// searched or not, connect when a hub starts). A QCheckBox: checked,
-/// toggled() and the text as usual.
+/// colours of the theme): settings and modes that take effect at once (an
+/// archive searched or not, connect when a hub starts). The options of a form,
+/// used when its button is pressed (Run, Download, Sign in), are check boxes.
+/// A QCheckBox: checked, toggled() and the text as usual.
 class Q_SLICERASTRO_QTMODULES_ASTROVOLUME_WIDGETS_EXPORT qSlicerAstroSwitch : public QCheckBox
 {
   Q_OBJECT

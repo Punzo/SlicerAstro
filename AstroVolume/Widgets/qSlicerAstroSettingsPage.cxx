@@ -60,6 +60,7 @@
 #include "qSlicerAstroFigureOptions.h"
 #include "qSlicerAstroMessageWidget.h"
 #include "qSlicerAstroSegmentedButton.h"
+#include "qSlicerAstroSwitch.h"
 #include "qSlicerAstroSettingsPage.h"
 #include "qSlicerAstroTheme.h"
 #include "qSlicerAstroValueField.h"
@@ -164,6 +165,16 @@ void ApplyWCSAxes(const char* viewClass, bool visible)
 }
 
 //-----------------------------------------------------------------------------
+/// The switch of a row, whose title and description say what it does (the name
+/// for the screen readers)
+QCheckBox* NewSwitch(const QString& name, QWidget* parent)
+{
+  QCheckBox* field = new qSlicerAstroSwitch(parent);
+  field->setAccessibleName(name);
+  return field;
+}
+
+//-----------------------------------------------------------------------------
 /// A field of a folder: the path and a button to choose it
 QWidget* FolderField(QLineEdit*& edit, QPushButton*& choose, const QString& name, QWidget* parent)
 {
@@ -238,13 +249,13 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   // WCS axes
   QWidget* axes = this->addCard(Tr("WCS axes"), "wcsAxes", Tr("The button of the axes in the bar of a view changes "
                                                              "that view only."));
-  d->WCSAxes2DCheckBox = new QCheckBox(Tr("Show the axes"), this);
+  d->WCSAxes2DCheckBox = NewSwitch(Tr("Show the axes"), this);
   d->WCSAxes2DCheckBox->setObjectName("SettingsWCSAxes2DCheckBox");
-  this->addRow(axes, Tr("2D views"), Tr("Coordinates along the borders of the slices, and the compass."),
+  this->addRow(axes, Tr("2D views"), Tr("Show the coordinates along the borders of the slices, and the compass."),
                d->WCSAxes2DCheckBox);
-  d->WCSAxes3DCheckBox = new QCheckBox(Tr("Show the axes"), this);
+  d->WCSAxes3DCheckBox = NewSwitch(Tr("Show the axes"), this);
   d->WCSAxes3DCheckBox->setObjectName("SettingsWCSAxes3DCheckBox");
-  this->addRow(axes, Tr("3D views"), Tr("Coordinates and a grid on the box of the cube."), d->WCSAxes3DCheckBox);
+  this->addRow(axes, Tr("3D views"), Tr("Show the coordinates and a grid on the box of the cube."), d->WCSAxes3DCheckBox);
 
   // 3D views
   QWidget* views = this->addCard(Tr("3D views"), "cube3d");
@@ -313,18 +324,18 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   d->VRBackendButton->addButton("SteamVR", Tr("OpenVR through SteamVR (HTC Vive, Valve Index)."));
   this->addRow(vr, Tr("Backend"), Tr("How the headset is reached. Used the next time virtual reality starts."),
                d->VRBackendButton);
-  d->VRHandsCheckBox = new QCheckBox(Tr("Use the hands"), this);
+  d->VRHandsCheckBox = NewSwitch(Tr("Use the hands"), this);
   d->VRHandsCheckBox->setObjectName("SettingsVRHandsCheckBox");
   this->addRow(vr, Tr("Hand gestures"), Tr("With the controllers put down: the left palm towards you shows the "
                                             "panel, the right index finger presses it, a right pinch paints or "
                                             "measures; fists take, move, turn and zoom the data."),
                d->VRHandsCheckBox);
-  d->VRHintsCheckBox = new QCheckBox(Tr("Show the hints"), this);
+  d->VRHintsCheckBox = NewSwitch(Tr("Show the hints"), this);
   d->VRHintsCheckBox->setObjectName("SettingsVRHintsCheckBox");
   this->addRow(vr, Tr("Hints"), Tr("Cards beside the controllers or the hands in the headset: what each button "
                                     "or gesture does. Turn them off once the controls are learnt."),
                d->VRHintsCheckBox);
-  d->VRMusicCheckBox = new QCheckBox(Tr("Play music"), this);
+  d->VRMusicCheckBox = NewSwitch(Tr("Play music"), this);
   d->VRMusicCheckBox->setObjectName("SettingsVRMusicCheckBox");
 #if defined(Slicer_BUILD_MULTIMEDIA_SUPPORT) && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   this->addRow(vr, Tr("Music"), Tr("Holst's \"Venus, the Bringer of Peace\" (The Planets) while in the "
@@ -335,7 +346,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
   this->addRow(vr, Tr("Music"), Tr("Not in this build: 3D Slicer was built without Qt 6 Multimedia."),
                d->VRMusicCheckBox);
 #endif
-  d->VRPassthroughCheckBox = new QCheckBox(Tr("Show the room"), this);
+  d->VRPassthroughCheckBox = NewSwitch(Tr("Show the room"), this);
   d->VRPassthroughCheckBox->setObjectName("SettingsVRPassthroughCheckBox");
   this->addRow(vr, Tr("Passthrough"), Tr("The cameras of the headset show the room around the data in place of "
                                           "the Milky Way (OpenXR headsets with passthrough, such as the Meta "
@@ -350,7 +361,7 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
 
   // files
   QWidget* files = this->addCard(Tr("Files"), "folder");
-  d->CompressedCheckBox = new QCheckBox(Tr("Compressed"), this);
+  d->CompressedCheckBox = NewSwitch(Tr("Compressed"), this);
   d->CompressedCheckBox->setObjectName("SettingsCompressedCheckBox");
   this->addRow(files, Tr("Save new data as .fits.gz"), Tr("Smaller files, slower to save and load. Loaded files "
                                                           "keep their own format."), d->CompressedCheckBox);
@@ -380,6 +391,10 @@ qSlicerAstroSettingsPage::qSlicerAstroSettingsPage(QWidget* parent)
     {
     this->addRow(figures, figureOptions->title(name), figureOptions->description(name), figureOptions->control(name));
     }
+  // (the title says it here, as in the other rows with a switch)
+  QCheckBox* white = qobject_cast<QCheckBox*>(figureOptions->control("Background"));
+  white->setText(QString());
+  white->setAccessibleName(figureOptions->title("Background"));
 
   // sky search
   QWidget* sky = this->addCard(Tr("Sky search"), "globe");

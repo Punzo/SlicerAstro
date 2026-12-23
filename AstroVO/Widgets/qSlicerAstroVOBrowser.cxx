@@ -115,7 +115,6 @@
 #include <qSlicerAstroSettingsPage.h>
 #include <qSlicerAstroSlidingSelection.h>
 #include <qSlicerAstroSegmentedButton.h>
-#include <qSlicerAstroSwitch.h>
 #include <qSlicerAstroTheme.h>
 #include <qSlicerAstroValueField.h>
 
@@ -2916,7 +2915,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   signInFields->addRow(userLabel, this->SignInUser);
   signInFields->addRow(passwordLabel, this->SignInPassword);
   signIn->addLayout(signInFields);
-  this->SignInRemember = new qSlicerAstroSwitch(Tr("Remember the password (keyring of the system)"), this->SignInForm);
+  this->SignInRemember = new QCheckBox(Tr("Remember the password (keyring of the system)"), this->SignInForm);
   this->SignInRemember->setObjectName("AstroVOSignInRemember");
   this->SignInRemember->setChecked(true);
   this->SignInRemember->setToolTip(Tr("Kept by the system (e.g. Keychain, Windows Credential Manager, Secret "
@@ -3141,7 +3140,7 @@ QWidget* qSlicerAstroVOBrowserPrivate::createDetails()
   this->CutoutRadiusField->setUnit("arcmin");
   this->CutoutRadiusField->setDecimals(1);
   this->CutoutRadiusField->setRange(0.1, 600.);
-  this->CutoutSpectralCheckBox = new qSlicerAstroSwitch(Tr("Spectral range"), this->CutoutFrame);
+  this->CutoutSpectralCheckBox = new QCheckBox(Tr("Spectral range"), this->CutoutFrame);
   this->CutoutSpectralCheckBox->setObjectName("AstroVOCutoutSpectralCheckBox");
   this->CutoutMinimumField = new qSlicerAstroValueField(this->CutoutFrame);
   this->CutoutMinimumField->setObjectName("AstroVOCutoutMinimumField");
