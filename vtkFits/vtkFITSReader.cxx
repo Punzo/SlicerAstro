@@ -410,6 +410,37 @@ struct CompressedHeaders
 };
 
 //----------------------------------------------------------------------------
+/// The value of a FITS card (KEYWORD = value / comment) as text, a string
+/// without its quotes: two quotes in it are one, and it may have a slash
+std::string CardValue(const std::string& card)
+{
+  std::string value;
+  const size_t start = card.find_first_not_of(' ', 10);
+  if (start != std::string::npos && card[start] == '\'')
+    {
+    for (size_t position = start + 1; position < card.size(); position++)
+      {
+      if (card[position] == '\'')
+        {
+        if (position + 1 >= card.size() || card[position + 1] != '\'')
+          {
+          break;
+          }
+        position++;
+        }
+      value += card[position];
+      }
+    }
+  else if (start != std::string::npos)
+    {
+    value = card.substr(start, card.find('/', start) - start);
+    }
+  value.erase(0, value.find_first_not_of(' '));
+  value.erase(value.find_last_not_of(' ') + 1);
+  return value;
+}
+
+//----------------------------------------------------------------------------
 /// Reads the headers of the HDUs of a stream, up to lastHDU (see
 /// CompressedHeaders::Has): the data between them are skipped. Not Complete:
 /// more HDUs may follow, or it was stopped by progress.
@@ -450,15 +481,7 @@ void ReadHeaders(Stream& file, int lastHDU, const FITSFileProgress& progress, Co
           {
           continue;
           }
-        std::string value = card.substr(10);
-        const size_t slash = value.find('/', value.find('\'') != std::string::npos ? value.rfind('\'') : 0);
-        if (slash != std::string::npos)
-          {
-          value = value.substr(0, slash);
-          }
-        value.erase(std::remove(value.begin(), value.end(), '\''), value.end());
-        value.erase(0, value.find_first_not_of(' '));
-        value.erase(value.find_last_not_of(' ') + 1);
+        const std::string value = CardValue(card);
         key.erase(key.find_last_not_of(' ') + 1);
         cards[key] = value;
         }

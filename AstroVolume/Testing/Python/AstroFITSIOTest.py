@@ -870,6 +870,19 @@ class AstroFITSIOTestTest(ScriptedLoadableModuleTest):
             shape = " x ".join(str(size) for size in reversed(data.shape))
             self.assertTrue(descriptions.GetValue(0).startswith(shape), descriptions.GetValue(0))
 
+        # a slash and a quote in a name, and in the comment of its card: the
+        # compressed file (read without CFITSIO) gives the same name
+        position = content.index(b"EXTNAME ", content.index(b"EXTNAME ") + 1)
+        card = b"EXTNAME = 'NGC 1/2''s map' / the observer's name".ljust(80)
+        named = content[:position] + card + content[position + 80:]
+        for fileName in ("named.fits", "named.fits.gz"):
+            path = os.path.join(self.directory, fileName)
+            with (gzip.open if path.endswith(".gz") else open)(path, "wb") as f:
+                f.write(named)
+            names = vtk.vtkStringArray()
+            self.assertEqual(vtkFITSReader.GetImageHDUs(path, None, names, None), 2, path)
+            self.assertEqual(names.GetValue(1), "NGC 1/2's map", path)
+
         def load(path, **options):
             loaded = vtk.vtkCollection()
             properties = {"fileName": path}
