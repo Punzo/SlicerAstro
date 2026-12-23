@@ -527,6 +527,8 @@ def readout(volume, ras):
     displayNode = volume.GetDisplayNode()
     if displayNode is None or not displayNode.IsA("vtkMRMLAstroVolumeDisplayNode"):
         return None
+    if attribute(volume, "DATAMODEL") == "PVDIAGRAM":
+        return _pvDiagramReadout(volume, ijkFloat, ijk)
     world = [0.0, 0.0, 0.0]
     # display coordinates (display options of the coordinates)
     displayNode.GetDisplaySpace(ijkFloat, world)
@@ -545,6 +547,34 @@ def readout(volume, ras):
     }
     if dimensions(volume) >= 3:
         result["velocity"] = displayNode.GetDisplayStringFromValueZ(world[2], noPrevious, output, 2)
+    return result
+
+
+def _pvDiagramReadout(volume, ijkFloat, ijk):
+    """Offset along the path, spectral value and value of a PV diagram: its
+    rows are the channels of its cube, with the values shown for the cube (as
+    the axes of the views)."""
+    noPrevious = [-1.0, -1.0, -1.0]
+    offset = (ijkFloat[0] + 1.0 - floatAttribute(volume, "CRPIX1")) * floatAttribute(volume, "CDELT1")
+    result = {
+        "ra": formatAngle(offset) if math.isfinite(offset) else "",
+        "dec": "",
+        "longitudeName": "offset",
+        "latitudeName": "",
+        "velocity": "",
+        "value": volume.GetImageData().GetScalarComponentAsDouble(ijk[0], ijk[1], ijk[2], 0),
+        "unit": attribute(volume, "BUNIT", ""),
+        "ijk": ijk,
+    }
+    cube = volume.GetPVDiagramCube()
+    displayNode = cube.GetDisplayNode() if cube is not None else None
+    if displayNode is not None:
+        world = [0.0, 0.0, 0.0]
+        # the centre of the field (channelVelocities)
+        centre = [float(attribute(cube, "NAXIS1", "1")) * 0.5, float(attribute(cube, "NAXIS2", "1")) * 0.5,
+                  ijkFloat[1]]
+        if displayNode.GetDisplaySpace(centre, world):
+            result["velocity"] = displayNode.GetDisplayStringFromValueZ(world[2], noPrevious, [0.0, 0.0, 0.0], 2)
     return result
 
 

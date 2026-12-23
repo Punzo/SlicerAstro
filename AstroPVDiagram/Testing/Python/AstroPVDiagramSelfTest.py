@@ -150,6 +150,71 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         same = np.allclose(computed, expected, atol=1e-6 * scale, equal_nan=True)
         self.assertTrue(same, "%s: max abs diff %g" % (message, np.nanmax(np.abs(computed - expected))))
 
+    @staticmethod
+    def spectralLabels(sliceName="Yellow"):
+        """Labels of the vertical axis of a slice view showing a PV diagram:
+        (value in the SI unit of its type, position from the bottom)"""
+        sliceView = slicer.app.layoutManager().sliceWidget(sliceName).sliceView()
+        sliceView.forceRender()
+        managers = vtk.vtkCollection()
+        sliceView.getDisplayableManagers(managers)
+        labels = []
+        for index in range(managers.GetNumberOfItems()):
+            manager = managers.GetItemAsObject(index)
+            if manager.GetClassName() != "vtkMRMLAstroTwoDAxesDisplayableManager":
+                continue
+            actors = manager.vtkMarkerRenderer().GetActors2D()
+            actors.InitTraversal()
+            for _ in range(actors.GetNumberOfItems()):
+                actor = actors.GetNextActor2D()
+                if not actor.IsA("vtkTextActor") or not actor.GetVisibility():
+                    continue
+                for unit, factor in (("km/s", 1.0e3), ("MHz", 1.0e6)):
+                    if actor.GetInput().endswith(unit):
+                        labels.append((float(actor.GetInput().split()[0]) * factor, unit, actor.GetPosition()[1]))
+        return labels
+
+    def assertSpectralAxisOfCube(self, cube, pvDiagram):
+        """The rows of the PV diagram (shown in the Yellow view) have the
+        values the cube shows, whatever the coordinates chosen for it, on the
+        axis of the view and under the cursor."""
+        from AstroWorkbenchLib import Astro
+        astroLogic = slicer.modules.astrovolume.logic()
+        display = cube.GetDisplayNode()
+        dims = cube.GetImageData().GetDimensions()
+
+        def value(row):
+            world = [0.0, 0.0, 0.0]
+            self.assertTrue(display.GetDisplaySpace([dims[0] * 0.5, dims[1] * 0.5, row], world))
+            return world[2]
+
+        ijkToRAS = vtk.vtkMatrix4x4()
+        pvDiagram.GetIJKToRASMatrix(ijkToRAS)
+        position = ijkToRAS.MultiplyPoint([2.0, 30.0, 0.0, 1.0])[:3]
+        xyToIJK = slicer.app.layoutManager().sliceWidget("Yellow").sliceLogic().GetBackgroundLayer().GetXYToIJKTransform()
+        for option, expectedUnit in ((display.SpectralAxisAsInFile, "MHz"), (display.SpectralAxisRadioVelocity, "km/s"),
+                                     (display.SpectralAxisOpticalVelocity, "km/s"),
+                                     (display.SpectralAxisFrequency, "MHz")):
+            astroLogic.SetDisplaySpectralAxis(cube, option)
+            slicer.app.processEvents()
+            labels = self.spectralLabels()
+            self.assertGreaterEqual(len(labels), 2, option)
+            for shown, unit, y in labels:
+                self.assertEqual(unit, expectedUnit)
+                row = xyToIJK.TransformDoublePoint([0.0, y, 0.0])[1]
+                # (the labels are placed on whole pixels of the view)
+                pixel = abs(xyToIJK.TransformDoublePoint([0.0, y + 1.0, 0.0])[1] - row)
+                self.assertLess(abs(value(row) - shown), abs(value(row + 1.0) - value(row)) * (1.1 * pixel + 0.01),
+                                f"{shown} {unit}")
+            readout = Astro.readout(pvDiagram, position)
+            self.assertEqual(readout["longitudeName"], "offset")
+            self.assertEqual(readout["dec"], "")
+            self.assertIn(expectedUnit, readout["velocity"])
+            factor = 1.0e6 if expectedUnit == "MHz" else 1.0e3
+            self.assertAlmostEqual(float(readout["velocity"].split()[0]), value(30.0) / factor, delta=0.06)
+        astroLogic.SetDisplaySpectralAxis(cube, display.SpectralAxisAsInFile)
+        slicer.app.processEvents()
+
     def test_AstroPVDiagramSelfTest(self):
         import AstroSampleData
 
@@ -202,6 +267,11 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         dims = momentMap.GetImageData().GetDimensions()
         for i, j in self.controlPointsIJ(path, momentMap):
             self.assertTrue(-1e-6 <= i <= dims[0] - 1 + 1e-6 and -1e-6 <= j <= dims[1] - 1 + 1e-6)
+
+        # its rows show the coordinates chosen for the cube
+        self.assertEqual(outputVolume.GetPVDiagramCube(), volumeNode)
+        self.assertIsNone(volumeNode.GetPVDiagramCube())
+        self.assertSpectralAxisOfCube(volumeNode, outputVolume)
 
         # offset step (degrees) = length of the path on the sky / (columns - 1)
         length = 0.0

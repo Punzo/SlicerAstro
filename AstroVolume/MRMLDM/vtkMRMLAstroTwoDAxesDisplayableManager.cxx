@@ -146,7 +146,9 @@ public:
   /// slice composite node, volumes and display nodes of the slice layers)
   bool InputsChanged();
   /// Axes of a PV diagram (DATAMODEL PVDIAGRAM): offset along the line
-  /// (horizontal) and velocity (vertical). Returns false if not drawn.
+  /// (horizontal) and spectral axis (vertical), as shown for its cube (the
+  /// coordinates chosen for the cube: velocity, frequency, their reference
+  /// frame). Returns false if not drawn.
   bool UpdatePVDiagramAxes(vtkMRMLSliceLayerLogic* sliceLayerLogic,
                            vtkMRMLAstroVolumeDisplayNode* displayNode,
                            vtkMRMLAstroVolumeNode* pvDiagramVolume,
@@ -376,7 +378,7 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::HideSlicerRuler()
 namespace
 {
 /// Spectral axis of a PV diagram (axis 2 of its header: the channels of the
-/// cube): rows (IJK, from 0) <-> velocity (WCS units, e.g. m/s)
+/// cube): velocity (WCS units, e.g. m/s) of the rows (IJK, from 0)
 class PVDiagramSpectralAxis
 {
 public:
@@ -432,17 +434,6 @@ public:
       return false;
       }
     velocity = world[0];
-    return true;
-    }
-  bool VelocityToRow(double velocity, double& row)
-    {
-    double world[1] = {velocity}, imgcrd[1] = {0.}, phi[1] = {0.}, theta[1] = {0.}, pixel[1] = {0.};
-    int stat[1] = {0};
-    if (!this->Valid || wcss2p(&this->WCS, 1, 1, world, phi, theta, imgcrd, pixel, stat))
-      {
-      return false;
-      }
-    row = pixel[0] - 1.;
     return true;
     }
 private:
@@ -623,147 +614,6 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::FinishTicks(int rulerT
 }
 
 //---------------------------------------------------------------------------
-bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
-  vtkMRMLSliceLayerLogic* sliceLayerLogic, vtkMRMLAstroVolumeDisplayNode* displayNode,
-  vtkMRMLAstroVolumeNode* pvDiagramVolume, int viewWidthPixel, int viewHeightPixel,
-  int majorTickMin, int majorTickMax, int minorTickMin, int minorTickMax,
-  int rulerType, int fontSize)
-{
-  if (!sliceLayerLogic || !displayNode || !pvDiagramVolume)
-    {
-    return false;
-    }
-
-  // Horizontal: offset along the line (degrees), CDELT1 per pixel
-  const char* cdelt1Attribute = pvDiagramVolume->GetAttribute("SlicerAstro.CDELT1");
-  const char* crpix1Attribute = pvDiagramVolume->GetAttribute("SlicerAstro.CRPIX1");
-  const double cdelt1 = cdelt1Attribute ? StringToDouble(cdelt1Attribute) : 0.;
-  const double crpix1 = crpix1Attribute ? StringToDouble(crpix1Attribute) : 1.;
-  if (cdelt1 <= 0.)
-    {
-    return false;
-    }
-
-  // Vertical: velocity of the rows (the channels of the cube), from the
-  // spectral axis of the PV diagram header (axis 2), with WCSLIB (exact also
-  // for non-linear axes, e.g. VOPT-F2W)
-  PVDiagramSpectralAxis spectralAxis(pvDiagramVolume);
-  if (!spectralAxis.IsValid())
-    {
-    return false;
-    }
-
-  vtkGeneralTransform* xyToIJK = sliceLayerLogic->GetXYToIJKTransform();
-  vtkAbstractTransform* ijkToXY = xyToIJK->GetInverse();
-
-  double xyz[3] = {0., 0., 0.}, ijkA[3] = {0., 0., 0.}, ijkB[3] = {0., 0., 0.}, ijkC[3] = {0., 0., 0.};
-  xyToIJK->TransformPoint(xyz, ijkA);
-  xyz[0] = viewWidthPixel;
-  xyToIJK->TransformPoint(xyz, ijkB);
-  xyz[0] = 0.;
-  xyz[1] = viewHeightPixel;
-  xyToIJK->TransformPoint(xyz, ijkC);
-
-  // offsets at the left and right sides of the view
-  const double offsetA = (ijkA[0] + 1. - crpix1) * cdelt1;
-  const double offsetB = (ijkB[0] + 1. - crpix1) * cdelt1;
-  // velocities at the bottom and top sides of the view
-  double velocityA = 0., velocityC = 0.;
-  if (!spectralAxis.RowToVelocity(ijkA[1], velocityA) || !spectralAxis.RowToVelocity(ijkC[1], velocityC))
-    {
-    return false;
-    }
-
-  int numberOfPointsHorizontal = std::max(5, static_cast<int>(viewWidthPixel / (150. * this->PixelScale)) + 1);
-  int numberOfPointsVertical = std::max(5, static_cast<int>(viewHeightPixel / (150. * this->PixelScale)) + 1);
-  // the most ticks whose labels do not touch each other
-  double offsetStep = 0., firstOffset = 0.;
-  AxisLabels offsetLabels;
-  for (int requested = numberOfPointsHorizontal; requested > 0; requested--)
-    {
-    numberOfPointsHorizontal = requested;
-    offsetStep = displayNode->GetWcsTickStepAxisY(fabs(offsetB - offsetA), &numberOfPointsHorizontal);
-    firstOffset = displayNode->GetFirstWcsTickAxisY(offsetA, offsetB, offsetStep);
-    offsetLabels.clear();
-    for (int i = 0; i < numberOfPointsHorizontal && offsetStep > 0.; i++)
-      {
-      const double offset = firstOffset + offsetStep * i;
-      double ijk[3] = {offset / cdelt1 + crpix1 - 1., ijkA[1], 0.}, xy[3] = {0., 0., 0.};
-      ijkToXY->TransformPoint(ijk, xy);
-      const std::string label = FormatAngularOffset(offset, offsetStep);
-      const double half = std::max(30. * this->PixelScale, this->GetLabelWidth(label, fontSize) / 2. + 4. * this->PixelScale);
-      if (xy[0] >= half && xy[0] <= viewWidthPixel - half)
-        {
-        offsetLabels.emplace_back(xy[0], label);
-        }
-      }
-    if (this->DoLabelsFit(offsetLabels, fontSize))
-      {
-      break;
-      }
-    }
-  const double velocityStep = displayNode->GetWcsTickStepAxisZ(fabs(velocityC - velocityA), &numberOfPointsVertical);
-  const double firstVelocity = displayNode->GetFirstWcsTickAxisZ(velocityA, velocityC, velocityStep);
-  if (!(offsetStep > 0.) || !(velocityStep > 0.))
-    {
-    return false;
-    }
-
-  const double rowA = ijkA[1];
-  const double columnA = ijkA[0];
-
-  // major tick and three minor ticks per step
-  for (int i = 0; i < numberOfPointsHorizontal; i++)
-    {
-    const double offset = firstOffset + offsetStep * i;
-    for (int quarter = 0; quarter < 4; quarter++)
-      {
-      double ijk[3] = {(offset + offsetStep * quarter / 4.) / cdelt1 + crpix1 - 1., rowA, 0.};
-      double xy[3] = {0., 0., 0.};
-      ijkToXY->TransformPoint(ijk, xy);
-      this->AddTick(xy[0], quarter == 0 ? majorTickMin : minorTickMin,
-                    xy[0], quarter == 0 ? majorTickMax : minorTickMax);
-      }
-    }
-  for (const std::pair<double, std::string>& label : offsetLabels)
-    {
-    this->AddAxisLabel(label.second, static_cast<int>(label.first), static_cast<int>(15 * this->PixelScale), fontSize, true);
-    }
-
-  double fields[3] = {0., -1., 0.};
-  for (int i = 0; i < numberOfPointsVertical; i++)
-    {
-    const double velocity = firstVelocity + velocityStep * i;
-    double labelY = -1.;
-    for (int quarter = 0; quarter < 4; quarter++)
-      {
-      double row = 0.;
-      if (!spectralAxis.VelocityToRow(velocity + velocityStep * quarter / 4., row))
-        {
-        continue;
-        }
-      double ijk[3] = {columnA, row, 0.}, xy[3] = {0., 0., 0.};
-      ijkToXY->TransformPoint(ijk, xy);
-      if (quarter == 0)
-        {
-        labelY = xy[1];
-        }
-      this->AddTick(quarter == 0 ? majorTickMin : minorTickMin, xy[1],
-                    quarter == 0 ? majorTickMax : minorTickMax, xy[1]);
-      }
-    if (labelY < 50. * this->PixelScale || labelY > viewHeightPixel - fontSize * this->PixelScale / 2.)
-      {
-      continue;
-      }
-    std::string label = displayNode->GetTickLabel(2, velocity, velocityStep, fields);
-    this->AddAxisLabel(label, static_cast<int>(20 * this->PixelScale), static_cast<int>(labelY), fontSize, false);
-    }
-
-  this->FinishTicks(rulerType);
-  return true;
-}
-
-//---------------------------------------------------------------------------
 namespace
 {
 //---------------------------------------------------------------------------
@@ -866,6 +716,181 @@ bool ValueRange(const SideSamples& side, double& minimum, double& maximum)
   return maximum > minimum;
 }
 
+} // end of anonymous namespace
+
+//---------------------------------------------------------------------------
+bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
+  vtkMRMLSliceLayerLogic* sliceLayerLogic, vtkMRMLAstroVolumeDisplayNode* displayNode,
+  vtkMRMLAstroVolumeNode* pvDiagramVolume, int viewWidthPixel, int viewHeightPixel,
+  int majorTickMin, int majorTickMax, int minorTickMin, int minorTickMax,
+  int rulerType, int fontSize)
+{
+  if (!sliceLayerLogic || !displayNode || !pvDiagramVolume)
+    {
+    return false;
+    }
+
+  // Horizontal: offset along the line (degrees), CDELT1 per pixel
+  const char* cdelt1Attribute = pvDiagramVolume->GetAttribute("SlicerAstro.CDELT1");
+  const char* crpix1Attribute = pvDiagramVolume->GetAttribute("SlicerAstro.CRPIX1");
+  const double cdelt1 = cdelt1Attribute ? StringToDouble(cdelt1Attribute) : 0.;
+  const double crpix1 = crpix1Attribute ? StringToDouble(crpix1Attribute) : 1.;
+  if (cdelt1 <= 0.)
+    {
+    return false;
+    }
+
+  vtkGeneralTransform* xyToIJK = sliceLayerLogic->GetXYToIJKTransform();
+  vtkAbstractTransform* ijkToXY = xyToIJK->GetInverse();
+
+  double xyz[3] = {0., 0., 0.}, ijkA[3] = {0., 0., 0.}, ijkB[3] = {0., 0., 0.};
+  xyToIJK->TransformPoint(xyz, ijkA);
+  xyz[0] = viewWidthPixel;
+  xyToIJK->TransformPoint(xyz, ijkB);
+
+  // offsets at the left and right sides of the view
+  const double offsetA = (ijkA[0] + 1. - crpix1) * cdelt1;
+  const double offsetB = (ijkB[0] + 1. - crpix1) * cdelt1;
+
+  // Vertical: the rows are the channels of the cube. Their values are those
+  // shown for the cube, at the centre of the field, as in the other views and
+  // in the channel scrubber: its spectral axis and reference frame (display
+  // options of the coordinates). A PV diagram without its cube (e.g. loaded
+  // from a file): the spectral axis of its header.
+  vtkMRMLAstroVolumeNode* cube = pvDiagramVolume->GetPVDiagramCube();
+  vtkMRMLAstroVolumeDisplayNode* cubeDisplay = cube ? cube->GetAstroVolumeDisplayNode() : nullptr;
+  SideSamples spectral;
+  std::vector<double> pixels;
+  const int numberOfSamples = static_cast<int>(viewHeightPixel / SIDE_SAMPLING_PIXELS) + 2;
+  const double centre[2] = {
+    cube && cube->GetImageData() ? cube->GetImageData()->GetDimensions()[0] * 0.5 : 0.,
+    cube && cube->GetImageData() ? cube->GetImageData()->GetDimensions()[1] * 0.5 : 0.};
+  for (int sample = 0; sample < numberOfSamples; sample++)
+    {
+    const double position = std::min(sample * SIDE_SAMPLING_PIXELS, static_cast<double>(viewHeightPixel));
+    double xy[3] = {0., position, 0.}, ijk[3] = {0., 0., 0.};
+    xyToIJK->TransformPoint(xy, ijk);
+    spectral.Positions.push_back(position);
+    // FITS pixel coordinates (from 1) of the channel in the cube
+    pixels.insert(pixels.end(), {centre[0] + 1., centre[1] + 1., ijk[1] + 1., 1.});
+    }
+  std::vector<double> world(numberOfSamples * 4, 0.);
+  std::vector<int> stat(numberOfSamples, 0);
+  vtkMRMLAstroVolumeDisplayNode* spectralDisplay = displayNode;
+  if (cubeDisplay && !cubeDisplay->GetDisplaySpectralType().empty() &&
+      cubeDisplay->GetDisplayWorld(numberOfSamples, pixels.data(), world.data(), stat.data()))
+    {
+    spectralDisplay = cubeDisplay;
+    for (int sample = 0; sample < numberOfSamples; sample++)
+      {
+      spectral.Values.push_back(stat[sample] ? std::numeric_limits<double>::quiet_NaN() : world[sample * 4 + 2]);
+      }
+    }
+  else
+    {
+    PVDiagramSpectralAxis spectralAxis(pvDiagramVolume);
+    if (!spectralAxis.IsValid())
+      {
+      return false;
+      }
+    for (int sample = 0; sample < numberOfSamples; sample++)
+      {
+      double value = 0.;
+      spectral.Values.push_back(spectralAxis.RowToVelocity(pixels[sample * 4 + 2] - 1., value) ?
+                                value : std::numeric_limits<double>::quiet_NaN());
+      }
+    }
+  double minimum = 0., maximum = 0.;
+  if (!ValueRange(spectral, minimum, maximum))
+    {
+    return false;
+    }
+
+  int numberOfPointsHorizontal = std::max(5, static_cast<int>(viewWidthPixel / (150. * this->PixelScale)) + 1);
+  int numberOfPointsVertical = std::max(5, static_cast<int>(viewHeightPixel / (150. * this->PixelScale)) + 1);
+  // the most ticks whose labels do not touch each other
+  double offsetStep = 0., firstOffset = 0.;
+  AxisLabels offsetLabels;
+  for (int requested = numberOfPointsHorizontal; requested > 0; requested--)
+    {
+    numberOfPointsHorizontal = requested;
+    offsetStep = displayNode->GetWcsTickStepAxisY(fabs(offsetB - offsetA), &numberOfPointsHorizontal);
+    firstOffset = displayNode->GetFirstWcsTickAxisY(offsetA, offsetB, offsetStep);
+    offsetLabels.clear();
+    for (int i = 0; i < numberOfPointsHorizontal && offsetStep > 0.; i++)
+      {
+      const double offset = firstOffset + offsetStep * i;
+      double ijk[3] = {offset / cdelt1 + crpix1 - 1., ijkA[1], 0.}, xy[3] = {0., 0., 0.};
+      ijkToXY->TransformPoint(ijk, xy);
+      const std::string label = FormatAngularOffset(offset, offsetStep);
+      const double half = std::max(30. * this->PixelScale, this->GetLabelWidth(label, fontSize) / 2. + 4. * this->PixelScale);
+      if (xy[0] >= half && xy[0] <= viewWidthPixel - half)
+        {
+        offsetLabels.emplace_back(xy[0], label);
+        }
+      }
+    if (this->DoLabelsFit(offsetLabels, fontSize))
+      {
+      break;
+      }
+    }
+  const double spectralStep = spectralDisplay->GetWcsTickStepAxisZ(maximum - minimum, &numberOfPointsVertical);
+  const double firstValue = spectralDisplay->GetFirstWcsTickAxisZ(minimum, maximum, spectralStep);
+  if (!(offsetStep > 0.) || !(spectralStep > 0.) || (maximum - minimum) / spectralStep > 1000.)
+    {
+    return false;
+    }
+
+  const double rowA = ijkA[1];
+
+  // major tick and three minor ticks per step
+  for (int i = 0; i < numberOfPointsHorizontal; i++)
+    {
+    const double offset = firstOffset + offsetStep * i;
+    for (int quarter = 0; quarter < 4; quarter++)
+      {
+      double ijk[3] = {(offset + offsetStep * quarter / 4.) / cdelt1 + crpix1 - 1., rowA, 0.};
+      double xy[3] = {0., 0., 0.};
+      ijkToXY->TransformPoint(ijk, xy);
+      this->AddTick(xy[0], quarter == 0 ? majorTickMin : minorTickMin,
+                    xy[0], quarter == 0 ? majorTickMax : minorTickMax);
+      }
+    }
+  for (const std::pair<double, std::string>& label : offsetLabels)
+    {
+    this->AddAxisLabel(label.second, static_cast<int>(label.first), static_cast<int>(15 * this->PixelScale), fontSize, true);
+    }
+
+  double fields[3] = {0., -1., 0.};
+  std::vector<double> crossings;
+  for (int tick = 0; firstValue + spectralStep * tick <= maximum + spectralStep; tick++)
+    {
+    const double value = firstValue + spectralStep * tick;
+    for (int quarter = 0; quarter < 4; quarter++)
+      {
+      FindCrossings(spectral, value + spectralStep * quarter / 4., crossings);
+      for (double position : crossings)
+        {
+        this->AddTick(quarter == 0 ? majorTickMin : minorTickMin, position,
+                      quarter == 0 ? majorTickMax : minorTickMax, position);
+        // labels away from the corners of the view
+        if (quarter == 0 && position >= 50. * this->PixelScale &&
+            position <= viewHeightPixel - fontSize * this->PixelScale / 2.)
+          {
+          this->AddAxisLabel(spectralDisplay->GetTickLabel(2, value, spectralStep, fields),
+                             static_cast<int>(20 * this->PixelScale), static_cast<int>(position), fontSize, false);
+          }
+        }
+      }
+    }
+
+  this->FinishTicks(rulerType);
+  return true;
+}
+
+//---------------------------------------------------------------------------
+namespace
+{
 /// Coordinate along a side of the view: a world axis (0: longitude, 1:
 /// latitude, 2: spectral) or the angular offset from the center of the side
 const int ANGULAR_OFFSET = -1;
@@ -1163,6 +1188,12 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::InputsChanged()
       vtkMRMLDisplayNode* displayNode = volumeNode ? volumeNode->GetDisplayNode() : nullptr;
       inputTimes.push_back(volumeNode ? volumeNode->GetMTime() : 0);
       inputTimes.push_back(displayNode ? displayNode->GetMTime() : 0);
+      // a PV diagram shows the spectral axis of its cube
+      vtkMRMLAstroVolumeNode* astroVolume = vtkMRMLAstroVolumeNode::SafeDownCast(volumeNode);
+      vtkMRMLAstroVolumeNode* cube = astroVolume ? astroVolume->GetPVDiagramCube() : nullptr;
+      vtkMRMLDisplayNode* cubeDisplay = cube ? cube->GetDisplayNode() : nullptr;
+      inputTimes.push_back(cube ? cube->GetMTime() : 0);
+      inputTimes.push_back(cubeDisplay ? cubeDisplay->GetMTime() : 0);
       }
     }
   if (inputTimes == this->InputTimes)

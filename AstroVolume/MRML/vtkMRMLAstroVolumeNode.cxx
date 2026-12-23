@@ -213,6 +213,27 @@ vtkMRMLAstroVolumeDisplayNode* vtkMRMLAstroVolumeNode::GetAstroVolumeDisplayNode
 }
 
 //---------------------------------------------------------------------------
+vtkMRMLAstroVolumeNode* vtkMRMLAstroVolumeNode::GetPVDiagramCube()
+{
+  const char* dataModel = this->GetAttribute("SlicerAstro.DATAMODEL");
+  if (!this->GetScene() || !dataModel || strcmp(dataModel, "PVDIAGRAM") != 0)
+    {
+    return nullptr;
+    }
+  std::vector<vtkMRMLNode*> referencingNodes;
+  this->GetScene()->GetReferencingNodes(this, referencingNodes);
+  for (vtkMRMLNode* node : referencingNodes)
+    {
+    vtkMRMLAstroVolumeNode* cube = vtkMRMLAstroVolumeNode::SafeDownCast(node);
+    if (cube && cube->GetNodeReference(GetPVDiagramReferenceRole()) == this)
+      {
+      return cube;
+      }
+    }
+  return nullptr;
+}
+
+//---------------------------------------------------------------------------
 vtkMRMLVolumeRenderingDisplayNode *vtkMRMLAstroVolumeNode::GetAstroVolumeRenderingDisplayNode()
 {  
   return vtkMRMLVolumeRenderingDisplayNode::SafeDownCast(this->GetNthDisplayNode(this->GetNumberOfDisplayNodes() - 1));

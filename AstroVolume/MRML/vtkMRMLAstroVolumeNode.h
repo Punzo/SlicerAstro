@@ -219,6 +219,14 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
   /// two axes)
   bool HasBeam();
 
+  /// Node reference role of a cube to its PV diagram
+  static const char* GetPVDiagramReferenceRole() { return "SlicerAstroPVDiagram"; }
+
+  /// The cube of a PV diagram: the rows of the diagram are the channels of
+  /// this cube. nullptr if the volume is not the PV diagram of a cube of the
+  /// scene (e.g. a PV diagram loaded from a file).
+  vtkMRMLAstroVolumeNode* GetPVDiagramCube();
+
   /// The volume whose beam a slice view shows: the background volume if it
   /// has a beam, otherwise the foreground volume; nullptr if none has one.
   /// The one rule of the beam button of the slice views (classic controller

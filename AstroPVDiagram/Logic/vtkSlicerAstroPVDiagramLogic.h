@@ -79,7 +79,7 @@ public:
   static const char* GetPathName() { return "PVDiagramLine"; }
 
   /// Node reference role of a cube to its PV diagram
-  static const char* GetPVDiagramReferenceRole() { return "SlicerAstroPVDiagram"; }
+  static const char* GetPVDiagramReferenceRole();
 
   /// Node reference role of the 2nd moment map in the parameter node
   static const char* GetSecondMomentMapReferenceRole();

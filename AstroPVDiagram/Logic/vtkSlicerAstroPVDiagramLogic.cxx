@@ -421,6 +421,12 @@ const char* vtkSlicerAstroPVDiagramLogic::GetSecondMomentMapReferenceRole()
 }
 
 //----------------------------------------------------------------------------
+const char* vtkSlicerAstroPVDiagramLogic::GetPVDiagramReferenceRole()
+{
+  return vtkMRMLAstroVolumeNode::GetPVDiagramReferenceRole();
+}
+
+//----------------------------------------------------------------------------
 vtkMRMLAstroVolumeNode* vtkSlicerAstroPVDiagramLogic::GetPVDiagram(vtkMRMLAstroVolumeNode* cube)
 {
   vtkMRMLAstroVolumeNode* pvDiagram = cube ?
