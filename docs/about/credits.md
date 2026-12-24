@@ -4,7 +4,8 @@ The same information is in the application, in **About** (`F1`), **Credits**.
 
 ## Authors
 
-**Davide Punzo** and **Thijs van der Hulst**, Kapteyn Astronomical Institute, University of Groningen.
+**Davide Punzo** ([punzodavide@hotmail.it](mailto:punzodavide@hotmail.it)) and **Thijs van der Hulst**, Kapteyn Astronomical
+Institute, University of Groningen.
 
 ## Funding
 
