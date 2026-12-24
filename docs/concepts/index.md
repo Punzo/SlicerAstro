@@ -1,21 +1,26 @@
 # Concepts
 
-A radio telescope, or an integral-field spectrograph, does not take a picture of a galaxy. It
-measures the intensity of a spectral line at each position on the sky and at each velocity:
+A radio interferometer or an integral-field spectrograph measures the intensity of a spectral line at each position on
+the sky and at each velocity:
 
 $$
 I = I(\alpha, \delta, v).
 $$
 
-Two of the three coordinates are the sky and the third is a velocity, so a cube is not a picture of the galaxy in space. It
-mixes the geometry of the gas with its motion. A structure that is coherent in the cube, a rotating disk, a tail pulled out
-by a companion, a filament, is seen at once in three dimensions. What it is, and how it moves, needs a model.
+Two of these coordinates are positions on the sky, the third is a velocity. A cube is therefore not a picture of the
+galaxy in space: its 3D view mixes the morphology, the kinematics and the geometry of the gas ([Punzo et al.
+2015](https://arxiv.org/abs/1505.06976)).
 
-The analysis of a cube goes from the numbers $I$ to these structures, and from the structures to masses, velocities and
-orbits.
+Most of the gas of a spiral galaxy is in a regularly rotating disk. Around it there can be gas that does not follow
+this rotation: tidal tails, filaments and extraplanar gas. It is often faint, and it is important to understand how
+galaxies gain and lose their gas.
 
-These pages explain the ideas behind each step, once and in general. The tutorials show the steps
-in practice, and the other sections describe the window and the methods in detail.
+The disk and these structures are coherent in position and velocity, so a 3D view shows them at once. What they are
+and how they move is found with measurements and with a model. The analysis of a cube follows this path: from the
+voxels to the structures, and from the structures to masses, velocities and orbits.
+
+These pages explain the ideas behind each step. The [tutorials](../tutorials/index.md) show the steps in practice, and
+the other sections describe the window and the methods in detail.
 
 ::::{grid} 1 1 2 2
 :gutter: 3
@@ -51,9 +56,8 @@ Moment maps, spectra, position-velocity slices and models.
 :::
 ::::
 
-The pictures in these pages are computed from one model: a rotating gas disk, inclined by 60°,
-observed with a Gaussian beam and with noise. You can compare them, because they all show the same
-galaxy.
+All the pictures in these pages show the same galaxy, so that you can compare them. It is a model: a rotating gas disk
+with an inclination of 60°, observed with a Gaussian beam and with noise.
 
 ```{toctree}
 :hidden:
