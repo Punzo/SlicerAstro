@@ -69,4 +69,7 @@ extension chosen.
 A part cannot be read from a DSS image: its plate solution describes the
 whole image.
 
+A cube that fits in RAM but not in the memory of the graphics card can be opened
+whole: see [Large cubes in 3D](../user_guide/large_cubes_3d.md).
+
 Back to the [tutorials](index.md).
