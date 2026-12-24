@@ -1,98 +1,86 @@
 # Getting started
 
-This page covers the first minutes with SlicerAstro: opening data, reading
-the views and finding the tools. The [tutorials](../tutorials/index.md) then
-go step by step through an analysis of the WEIN069 data cube.
+This page takes you from an empty window to a first result, in about ten minutes. You need
+SlicerAstro [installed](installation.md), and no data of your own.
 
-## Start
+## 1. Open data
 
-Start the SlicerAstro application (see [Installation](installation.md)). It
-opens on the **Home** page of the [AstroWorkbench](workbench.md):
+SlicerAstro starts on the **Home** page:
 
-![The Home page of the AstroWorkbench](../images/workbench_home.webp)
+![The Home page of SlicerAstro](../images/workbench_home.webp)
 
-- **Open data** opens FITS files: images and cubes (`.fits`, `.fit`, `.fts`,
-  gzip-compressed `.fits.gz`, tile-compressed `.fz`), FITS masks (e.g.
-  SoFiA), SoFiA catalogues, packages (tar, zip) and saved scenes. Files can
-  also be dropped on the window.
-- **Scenes** lists the saved scenes.
-- **Search the sky** searches the archives of the Virtual Observatory (see
-  [AstroVO](modules/astrovo.md)).
-- **Sample data** loads a sample with one click. It is downloaded once, then
-  cached (see [Sample data](sample_data.md)).
+For this page, click **WEIN069** under **Sample data**: a data cube of neutral hydrogen (HI)
+with a group of galaxies and a tidal tail.
 
-In 3D Slicer with the SlicerAstro extension, open the Workbench with
-`Ctrl+Shift+W` (or the **Astro Workbench** module, category *Astronomy*).
+To open your own files, click **Open data** or drop them on the window. SlicerAstro reads:
 
-## The data in the views
+- images and cubes in FITS format (`.fits`, `.fits.gz`, `.fz`);
+- masks in FITS format, for example from SoFiA, and SoFiA source catalogues;
+- saved SlicerAstro scenes.
 
-Click **WEIN069** in the sample data. It is an HI cube of a galaxy group with
-a tidal tail. The Workbench shows it at once:
+You can also [search the sky](modules/astrovo.md): the archives of the Virtual Observatory,
+from inside SlicerAstro.
 
-![WEIN069 in the AstroWorkbench](../images/workbench_overview.webp)
+## 2. Look at the views
 
-- the **channel map** (XY, top left): the sky plane at one channel, with the
-  world coordinates (WCS) along its borders, the compass and a scale bar;
-- the **3D view**: the volume rendering of the cube, with surfaces at 3σ, 7σ
-  and 15σ of the noise;
-- two **position-velocity** views: the cube cut along right ascension (XZ,
-  bottom left) and along declination (ZY, bottom right);
-- the **channel scrubber** below the views: the integrated spectrum of the
-  cube. Click or drag on it, or press `Space`, to move through the channels;
-- the **status bar** at the bottom: the data under the cursor (the dataset
-  or a product shown in its place), right ascension, declination, frequency
-  or velocity, value and the segment of a mask shown there.
+![WEIN069 in SlicerAstro, here with the mask of its sources in colour](../images/workbench_overview.webp)
 
-The **Datasets** list on the left shows each dataset with a preview and its
-products (masks, catalogues, moment maps, smoothed cubes). A click on a card
-shows the dataset in all the views, a click on a product shows it in place
-of the dataset, and a card or a product dragged onto a view is shown in that
-view only ([tutorial](../tutorials/datasets_and_views.md)). The **inspector**
-on the right has tabs for the dataset: **Inspect** (facts and header),
-**2D Display** (colours), **3D Display** (rendering), **Contours**, **Mask**,
-**Sources**, **Measure**, **Process** (the analysis steps) and **Model**
-(3DBarolo).
+| Where | What you see |
+| --- | --- |
+| Top left (**XY**) | One channel of the cube: a map of the sky, with its coordinates |
+| Top right (**3D**) | The whole cube, with surfaces at 3, 7 and 15 times the noise (σ) |
+| Bottom (**XZ** and **ZY**) | Position-velocity cuts, along right ascension and declination |
+| Below the views | The integrated spectrum: click on it to go to a channel |
+| Left | Your **datasets**, and what you made from them |
+| Right | The **inspector**: information and tools for the selected dataset |
+| Bottom line | Coordinates and value under the mouse |
 
-## Navigate
+## 3. Move through the cube
 
-| In a slice view | |
-|---|---|
-| mouse wheel, `←` `→` | previous or next channel |
-| `Ctrl`+wheel, right-drag | zoom |
-| middle-drag, `Shift`+left-drag | pan |
-| `r` | reset zoom and pan |
-| double-click | maximize the view, or back to the layout |
+| To | In a 2D view | In the 3D view |
+| --- | --- | --- |
+| Change channel | mouse wheel, or `←` `→` | |
+| Rotate | | drag with the left button |
+| Zoom | drag with the right button, or `Ctrl` + wheel | the same |
+| Move | drag with the middle button, or `Shift` + left button | the same |
+| Reset the view | `r` | |
 
-| In the 3D view | |
-|---|---|
-| left-drag | rotate |
-| right-drag, `Ctrl`+wheel | zoom |
-| middle-drag, `Shift`+left-drag | pan |
+Press `Space` to play all the channels as a movie. Double-click on a view to enlarge it, and
+again to go back.
 
-All the shortcuts are in **About › Shortcuts** (`F1`) and in
-[Shortcuts](workbench.md#shortcuts). The [AstroWorkbench](workbench.md) page
-describes each part of the interface.
+## 4. Make your first maps
 
-## A typical analysis of an HI data cube
+1. In the inspector, open the **Process** tab and click **Moments**.
+2. Click **Compute 3 maps**. SlicerAstro makes the maps of the total intensity (moment 0), of
+   the velocity (moment 1) and of the velocity dispersion (moment 2).
+3. The maps appear in the views, and in the **Datasets** list below their cube. A click on the
+   cube shows it again.
 
-1. Load the cube, and its SoFiA mask and catalogue if you have them
-   ([tutorial](../tutorials/first_cube.md)).
-2. **Process › Smooth**: smooth the cube to bring out faint emission.
-3. **Mask**: edit the mask of the sources (Segment Editor, Cloud Lasso)
-   ([tutorial](../tutorials/sources_and_masks.md)).
-4. **Process › Moments**: the total intensity (moment 0), velocity field
-   (moment 1) and velocity dispersion (moment 2) maps
-   ([tutorial](../tutorials/moments_and_profiles.md)).
-5. **Process › Profiles**: the integrated spectrum, with W50, W20, systemic
-   velocity and flux.
-6. **Process › PV slice** and **PV diagram**: position-velocity diagrams.
-7. **Model**: a tilted-ring model of the kinematics with 3DBarolo
-   ([tutorial](../tutorials/kinematics.md)).
-8. **Process › Reproject**: overlay the data on images at other wavelengths,
-   or combine several observations
-   ([tutorial](../tutorials/reproject.md)).
-9. **Scenes**: save the scene with a picture of the views.
+![The three moment maps of WEIN069, made inside the mask of its sources](../images/workbench_moments.webp)
 
-Each step is also a module of the **Astronomy** category (see
-[Modules](modules/index.md)), and all of them can be run from Python (see
-[Python scripting](scripting.md)).
+The maps depend on the voxels that are used: those above a threshold, or those inside a mask
+as in the picture. The tutorial [Moment maps and spectra](../tutorials/moments_and_profiles.md)
+explains how to choose.
+
+## 5. Save your work
+
+- **A picture:** the camera button in the bar of a view. Size, format and resolution are in
+  the [Export tab](workbench.md#export), which also makes movies.
+- **Everything:** the **Scenes** page saves the data, the results and the views, to continue
+  another day.
+
+## What do you want to do next?
+
+| Goal | Tutorial |
+| --- | --- |
+| Learn the basics, step by step | [A first look at a data cube](../tutorials/first_cube.md) |
+| Find faint emission, make and edit masks | [Sources, masks and measurements](../tutorials/sources_and_masks.md) |
+| Measure fluxes, velocities and line widths | [Moment maps and spectra](../tutorials/moments_and_profiles.md) |
+| Model a rotating galaxy | [Kinematics](../tutorials/kinematics.md) |
+| Compare with images at other wavelengths | [Contours](../tutorials/contours.md) and [Reprojection](../tutorials/reproject.md) |
+| Work with cubes larger than your computer | [Large cubes](../tutorials/large_cubes.md) or [a server](web.md) |
+| See the data in virtual reality | [AstroVR](../tutorials/astrovr.md) |
+| Automate the analysis | [Python scripting](scripting.md) |
+
+The [AstroWorkbench](workbench.md) page describes every part of the window. All the
+shortcuts are in SlicerAstro: press `F1`.

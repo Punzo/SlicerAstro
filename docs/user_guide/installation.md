@@ -1,103 +1,91 @@
 # Installation
 
-The **SlicerAstro application** is the recommended way to use SlicerAstro.
-It is 3D Slicer with SlicerAstro built in. It opens on the
-[AstroWorkbench](workbench.md), contains everything it needs and works
-offline. The SlicerAstro extension of 3D Slicer is also available. It is
-meant for users who already work in 3D Slicer, and it is not the preferred
-way to install SlicerAstro.
+There are three ways to use SlicerAstro. If you are not sure, take the first one.
 
-## The SlicerAstro application (recommended)
+| | Best for | Go to |
+| --- | --- | --- |
+| **Application** (recommended) | Your own computer: Linux, Windows or macOS. Nothing else to install. | [Install the application](#install-the-application) |
+| **Server** | Data cubes that are too large to download. You use SlicerAstro in a web browser. | [SlicerAstro on a server](web.md) |
+| **3D Slicer extension** | People who already work with 3D Slicer. | [SlicerAstro in 3D Slicer](extension.md) |
+
+## Check your computer
+
+| | What you need |
+| --- | --- |
+| **System** | Linux with glibc 2.35 or newer (e.g. Ubuntu 22.04, Debian 12), 64-bit Windows, or macOS 15 or newer (Apple silicon or Intel) |
+| **Disk** | About 1.5 GB for the application, plus your data |
+| **Memory (RAM)** | More than the size of your largest cube: about 1.4 times to view it, about 1.9 times to edit its mask ([details](large_cubes_3d.md#how-much-ram-you-need)) |
+| **Graphics card** | Any recent card. A cube can be larger than the memory of the card. Without a card the 3D view works, but it is slow. |
+| **Virtual reality** | Linux or Windows, and a headset ([setup](virtual_reality.md)). Not available on macOS. |
+
+## Install the application
 
 Download the package for your system from the
-[releases of SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp/releases):
+[download page](https://www.davidepunzo.com/SlicerAstroApp/), then follow the steps for
+your system. No administrator rights are needed.
 
 ::::{tab-set}
 
 :::{tab-item} Linux
-Extract the `.tar.gz` archive and run `SlicerAstro` in the extracted folder.
+1. Extract the `.tar.gz` file where you want to keep the application.
+2. Open the extracted folder and run `SlicerAstro`.
 
-At its first start, SlicerAstro adds itself to the applications of the
-desktop (`~/.local/share/applications/slicerastro.desktop`, with its icon).
-It is then in the applications list and in the dock (e.g. Ubuntu). The
-entry points to the copy that was started last.
+After the first start, SlicerAstro is also in the applications list of your desktop.
 :::
 
 :::{tab-item} Windows
-Run the installer. It installs SlicerAstro for the current user, so no
-administrator rights are needed.
-
-The package is not signed. At the first start, Windows SmartScreen shows
-"Windows protected your PC": choose *More info* > *Run anyway*.
+1. Run the installer (`.exe`).
+2. Start SlicerAstro from the Start menu.
+3. The first time, Windows may show *Windows protected your PC*. Click **More info**, then
+   **Run anyway**.
 :::
 
 :::{tab-item} macOS
-Open the `.dmg` and drag SlicerAstro into *Applications*.
+1. Open the `.dmg` file and drag SlicerAstro into **Applications**.
+2. Open SlicerAstro. macOS says that it could not verify the application. Click **Done**.
+3. Open **System Settings › Privacy & Security**. Beside the message about SlicerAstro, click
+   **Open Anyway**, and confirm with your password.
 
-The package is not notarized by Apple (it has no Apple Developer ID), so
-macOS does not open it at the first start ("Apple could not verify
-“SlicerAstro” is free of malware"). Allow it once:
-
-- macOS 15 (Sequoia) and later: click *Done*, then in *System Settings* >
-  *Privacy & Security* click *Open Anyway* beside the message about
-  SlicerAstro, and confirm with *Open Anyway* (your password).
-- macOS 14 and earlier: right-click (or Ctrl-click) the application, choose
-  *Open*, then *Open* again.
-
-Or remove the quarantine of the download in the Terminal:
-`xattr -dr com.apple.quarantine /Applications/SlicerAstro*.app`
+You do this only once. If the application still does not open, see
+[Troubleshooting](troubleshooting.md#slicerastro-does-not-open-on-macos).
 :::
 
 ::::
 
-The application contains:
+:::{admonition} Why does my system show a warning?
+:class: note
+Windows and macOS warn about every application without a paid developer certificate, and
+SlicerAstro does not have one. The source code is public, and all the packages are built
+from it on GitHub.
+:::
 
-- the SlicerAstro modules, the AstroWorkbench and the 3D Slicer modules they
-  use (no medical modules, no Extensions Manager);
-- the libraries of SlicerAstro: CFITSIO, WCSLIB, ERFA, FFTW and 3DBarolo;
-- the Python packages astropy, pyvo and astroquery (the
-  [sky search](modules/astrovo.md) of the Virtual Observatory);
-- virtual reality on Linux and Windows (see [Virtual reality](virtual_reality.md)).
+## Check that it works
 
-Nothing else has to be installed. SlicerAstro opens on the
-[Home page](workbench.md#home) of the AstroWorkbench. Continue with
-[Getting started](getting_started.md) or the
-[first tutorial](../tutorials/first_cube.md).
+SlicerAstro opens on its **Home** page. Under **Sample data**, click **WEIN069**. After a
+short download you see a galaxy group in neutral hydrogen, in 2D and in 3D:
 
-## In the web browser
+![WEIN069 in SlicerAstro, here with the mask and the catalogue of its sources](../images/workbench_overview.webp)
 
-The SlicerAstro application is also a Docker image that runs SlicerAstro on a
-Linux machine (yours, or a private server) or in GitHub Codespaces, and shows
-it in the web browser: see [SlicerAstro in the web browser](web.md).
+(In the picture, the sources are coloured by the sample **WEIN069_MASK**.)
 
-## The 3D Slicer extension (not recommended)
+You are ready: continue with [Getting started](getting_started.md).
 
-If you already work in 3D Slicer, you can add SlicerAstro to it as an
-extension:
+## Update or remove
 
-1. Install the [3D Slicer](https://download.slicer.org) Preview release
-   (SlicerAstro 2.0 is developed with 3D Slicer 5.13).
-2. Open the **Extensions Manager** (toolbar icon, or *View > Extensions
-   Manager*), search for **SlicerAstro** and click **Install**.
-3. Restart 3D Slicer. The SlicerAstro modules are in the **Astronomy**
-   category of the module selector, and `Ctrl+Shift+W` opens the
-   AstroWorkbench.
+**To update**, install the new package as above. Your settings are kept. Your saved scenes
+are in `SlicerAstro/Scenes` in your home folder and are not touched.
 
-The extension depends on the release cycle of 3D Slicer and on the
-extensions built for it. It runs in the interface of 3D Slicer, with the
-medical modules alongside. For a headset, also install
-**SlicerVirtualReality** from the Extensions Manager. Prefer
-the application unless you need SlicerAstro together with other 3D Slicer
-extensions.
+**To remove** SlicerAstro, delete its folder (Linux), uninstall it in the Windows settings,
+or move it from **Applications** to the Trash (macOS).
 
-## Platforms
+## What is in the application
 
-SlicerAstro is built for Linux, Windows and macOS. It is developed and tested
-on Linux, with Qt 5 and Qt 6 builds of 3D Slicer. Virtual reality is not
-available on macOS.
+- All the [SlicerAstro modules](modules/index.md) and the
+  [AstroWorkbench](workbench.md), the main window.
+- The software they use: 3D Slicer, CFITSIO, WCSLIB, ERFA, FFTW, 3DBarolo and FFmpeg.
+- Python, with astropy, pyvo and astroquery.
 
-## Building from source
+After the installation SlicerAstro works offline. The network is needed only for the
+sample data and for the [sky search](modules/astrovo.md).
 
-See the [developer guide](../developer_guide/build.md), and
-[BUILD.md](https://github.com/Punzo/SlicerAstroApp/blob/main/BUILD.md) of
-SlicerAstroApp for the application.
+To build SlicerAstro yourself, see the [developer guide](../developer_guide/build.md).
