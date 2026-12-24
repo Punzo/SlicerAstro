@@ -45,6 +45,18 @@ IMAGES_WIDTH = {
 # the top one)
 TRIM_BOTTOM = {"workbench_datasets", "workbench_cards", "workbench_inspector_display", "workbench_inspector_rendering"}
 
+# figures of several 3D views: (panels per row, the top and the bottom
+# of the part kept of each view as fractions, [(raw name, title)])
+PANELS = {
+    "large_cubes_levels": (3, (0.0, 0.86), [
+        ("levels_whole", "Standard rendering"), ("levels_0", "Bricks, full resolution"),
+        ("levels_1", "1/2 resolution"), ("levels_2", "1/4 resolution"),
+        ("levels_3", "1/8 resolution"), ("levels_4", "1/16 resolution")]),
+    "large_cubes_mask": (2, (0.1, 0.82), [
+        ("bricksmask_cube", "The cube"), ("bricksmask_opaque", "The mask, opaque"),
+        ("bricksmask_half", "The mask at 50% opacity"), ("bricksmask_erased", "A part of a source erased")]),
+}
+
 # the parts of the Workbench, numbered on the overview
 PARTS = ["header", "rail", "datasets", "views", "scrubber", "inspector", "status"]
 ACCENT = "#f5b84a"
@@ -63,6 +75,11 @@ def magick(*args):
 
 def width(path):
     return int(subprocess.run(["magick", "identify", "-format", "%w", path], check=True,
+                              capture_output=True, text=True).stdout)
+
+
+def height(path):
+    return int(subprocess.run(["magick", "identify", "-format", "%h", path], check=True,
                               capture_output=True, text=True).stdout)
 
 
@@ -99,7 +116,31 @@ def annotate(source, target):
            "-define", "webp:method=6", target)
 
 
+def panels(target, perRow, keep, views):
+    """The views side by side, each one with its title."""
+    sources = [os.path.join(RAW, name + ".png") for name, _ in views]
+    if not all(os.path.exists(source) for source in sources):
+        print("missing", ", ".join(source for source in sources if not os.path.exists(source)))
+        return
+    size = 1600 // perRow
+    rows = []
+    for first in range(0, len(views), perRow):
+        row = []
+        for source, (_, title) in list(zip(sources, views))[first:first + perRow]:
+            scale = (size - 12) / width(source)
+            top, bottom = (round(fraction * height(source) * scale) for fraction in keep)
+            row += ["(", source, "-resize", f"{size - 12}x",
+                    "-crop", f"{size - 12}x{bottom - top}+0+{top}", "+repage",
+                    "-font", "DejaVu-Sans", "-pointsize", "24", "-fill", ACCENT,
+                    "-gravity", "NorthWest", "-annotate", "+16+12", title,
+                    "-bordercolor", "#25304a", "-border", "2", "-bordercolor", "#0b0f19", "-border", "4", ")"]
+        rows += ["(", *row, "+append", ")"]
+    magick(*rows, "-append", "-quality", "86", "-define", "webp:method=6", target)
+
+
 os.makedirs(IMAGES, exist_ok=True)
+for name, (perRow, keep, views) in PANELS.items():
+    panels(os.path.join(IMAGES, name + ".webp"), perRow, keep, views)
 for name, size in IMAGES_WIDTH.items():
     source = os.path.join(RAW, name + ".png")
     if not os.path.exists(source):

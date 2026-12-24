@@ -1,34 +1,36 @@
 # AstroPVSlice
 
-Interactive position-velocity (PV) slice: a straight line on the sky defines
-a slice through the cube along the line and the spectral axis.
+A position-velocity (PV) slice cuts the cube along a straight line on the sky. It shows all the velocities along the line, without
+the average that a velocity field makes ([From voxels to physics](../../concepts/products.md#position-velocity-slices)).
 
-## The line
+![A PV slice through the galaxies of WEIN069](../../images/workbench_pvslice.webp)
 
-The line is drawn on the moment-0 map of the cube, in the panel preview
-(north up) and in the red view. The map is the moment-0 map of the cube
-shared by the modules (`<cube>_mom0`): the one made by AstroMomentMaps, or
-one computed when there is none (voxels above twice the noise, all the
-channels).
+## Place the line
 
-- Drag an end of the line to turn or stretch it, its centre to move it
-  (in the preview or in the red view).
-- **RA**, **Dec**: centre of the line (degrees; also shown in
-  sexagesimal). **PA**: position angle at the centre, from North towards
-  East (0–180°). **Length**: arcminutes. The ends are placed on the great
-  circle through the centre with that position angle.
-- **Centre on peak**: the line through the brightest pixel of the map (same
-  angle and length).
-- **Major axis**: the line through the intensity-weighted centre of the
-  pixels above 20% of the peak, along the axis of their largest second
-  moment (same length).
+The line is drawn on the moment-0 map of the cube, in the panel and in the red view. The map is the one made by
+[AstroMomentMaps](astromomentmaps.md); if there is none, it is computed from the voxels above 2σ.
 
-## Views
+| | |
+|---|---|
+| **Drag an end** | turns and stretches the line |
+| **Drag the centre** | moves it |
+| **RA, Dec, PA, Length** | the exact values; PA is counted from north towards east, 0–180° |
+| **Centre on peak** | puts the line on the brightest pixel of the map |
+| **Major axis** | puts the line through the centre of the emission, along its longest direction |
 
-The yellow view shows the PV slice: the angular offset along the line and
-the velocity. The **3D view** buttons point the camera of the 3D view along
-the velocity axis (*Sky*, north up), along the line (*Along line*: the PV
-plane edge-on) or perpendicular to the PV plane (*Face-on*, velocity up).
+The ends of the line are on the great circle through its centre. **Major axis** takes the emission connected to the
+centre of the line (above 5% of the peak of the map), and in it the pixels above 20% of its own peak: their intensity-weighted centre, and the axis of their largest second moment. In a galaxy with a companion or a tail, check the result
+by eye.
 
-The line is drawn on the map and in 3D. It is not drawn in the position-velocity views, whose plane
-contains it.
+## Read the slice
+
+The yellow view has the angular offset along the line on one axis and the velocity on the other. The **3D view** buttons turn the
+camera of the 3D view to the same slice:
+
+| | |
+|---|---|
+| **Sky** | along the velocity axis, north up |
+| **Along line** | the plane of the slice, seen from its edge |
+| **Face-on** | the plane of the slice, seen from the front, velocity up |
+
+For a curved structure use [AstroPVDiagram](astropvdiagram.md). Tutorial: [Kinematics](../../tutorials/kinematics.md).

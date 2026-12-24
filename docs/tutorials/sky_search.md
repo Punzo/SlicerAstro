@@ -1,4 +1,4 @@
-# 9. The Antennae in the Virtual Observatory
+# The Antennae in the Virtual Observatory
 
 In this tutorial you find and open data of the archives of the Virtual
 Observatory from the **Sky** page: the CO(2-1) cube of the Antennae galaxies
@@ -24,7 +24,7 @@ search bar is on top:
 
 Under it, four tabs: **Results**, **Activity** (the jobs), **Archives** (the
 archives searched) and **SAMP** (the other applications, see
-[tutorial 10](samp.md)). **Data** in the rail brings the views back.
+[TOPCAT and Aladin with SAMP](samp.md)). **Data** in the rail brings the views back.
 
 ## CO cubes from ALMA
 
@@ -129,4 +129,4 @@ shows the VO folder, where the searches and the retrieved data are kept.
 
 ![The archives](../images/sky_archives.webp)
 
-Back to the [tutorials](index.md).
+Next: [Reprojection and mosaics](reproject.md).

@@ -27,4 +27,4 @@ The exact overlap of the reprojection is the code of astropy reproject
 (T. Robitaille et al.), derived from Montage (J. Good, Caltech/IPAC), both
 BSD-3; their notices are in `vtkAstroReproject/ThirdParty/overlap`. The rest
 of the reprojection is written for SlicerAstro (see
-[AstroReproject](../user_guide/modules/astroreproject.md#why-a-new-implementation)).
+[AstroReproject](../user_guide/modules/astroreproject/implementation.md)).

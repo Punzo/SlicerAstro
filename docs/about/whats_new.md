@@ -43,14 +43,14 @@ Qt 6) and comes as an application of its own.
 
 - WCS axes exact on the sky (also rotated data and PV slices), the beam on
   the sky, faster interaction.
-- [WCS axes in the 3D views](../user_guide/coordinates.md#the-axes), with a
-  grid behind the data; [colour bars](../user_guide/workbench.md#colour-bar)
+- [WCS axes in the 3D views](../user_guide/coordinates/axes.md), with a
+  grid behind the data; [colour bars](../user_guide/workbench/views.md#colour-bar)
   in the 2D and 3D views.
-- [Export](../user_guide/workbench.md#export): figures for articles, movies of
+- [Export](../user_guide/workbench/export.md): figures for articles, movies of
   the channels and of the 3D views, masks as 3D models (GLB, OBJ).
-- [Two 3D views](../user_guide/workbench.md#two-3d-views) side by side, to
+- [Two 3D views](../user_guide/workbench/views.md#two-3d-views) side by side, to
   compare two cubes.
-- [Contours](../user_guide/workbench.md#contours) of a dataset over another
+- [Contours](../user_guide/workbench/inspector.md#contours) of a dataset over another
   one, matched by the WCS, e.g. HI over an optical image.
 - 3D colour functions with readable names, colour-blind safe surfaces,
   magma and viridis; their curves, projection and light editable.
@@ -61,7 +61,7 @@ Qt 6) and comes as an application of its own.
   a part of it), copied to other volumes; the Cloud Lasso; an astronomical
   terminology of the segments. Masks of hundreds of sources stay fast, and
   take 1 byte per voxel up to 255 sources.
-- [Mask editing](../user_guide/workbench.md#mask) in the Workbench, with the
+- [Mask editing](../user_guide/workbench/selection.md#mask) in the Workbench, with the
   tools of 3D Slicer (paint, draw, islands, level tracing, threshold), undo and
   redo.
 - [Measurements on the sky](../user_guide/measurements.md): separations,

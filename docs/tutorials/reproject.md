@@ -1,6 +1,6 @@
-# 8. Reprojection and mosaics
+# Reprojection and mosaics
 
-In this tutorial you put data on new grids with **Process › Reproject**:
+Two datasets can be compared voxel by voxel only on the same grid. In this tutorial you put data on new grids with **Process › Reproject**:
 WEIN069 in Galactic coordinates with channels twice as wide, then a mosaic
 of the two ALMA CO fields of the Antennae galaxies. The module page
 [AstroReproject](../user_guide/modules/astroreproject.md) describes every
@@ -105,4 +105,4 @@ Contours of a dataset over another one on a different grid
 ([Contours](contours.md)) use the same engine: the source is reprojected on
 the grid of the dataset shown.
 
-Back to the [tutorials](index.md).
+Next: [A part of a large cube](large_cubes.md).

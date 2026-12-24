@@ -1,73 +1,56 @@
 # AstroModeling
 
-Tilted-ring models of the kinematics of disk galaxies with
-[3DBarolo](https://bbarolo.readthedocs.io) (Di Teodoro & Fraternali 2015):
-the model is fitted directly on the data cube, with the beam of the data.
+A cube shows where the gas is on the sky and how fast it moves along the line of sight. It does not show the geometry of the
+disk, nor its rotation. AstroModeling finds them with a tilted-ring model, fitted by
+[3DBarolo](https://bbarolo.readthedocs.io) (Di Teodoro & Fraternali 2015).
 
-3DBarolo and FFTW are distributed under the GPL-2 (the rest of SlicerAstro
-is BSD 3-Clause, see [Licence](../../about/license.md)). In the 3D Slicer
-extension the panel asks once to accept the GPL-2 before the first
-operation (**Accept and continue**); SlicerAstroApp does not ask.
+![The rings, the cube computed from them, the data and the difference](../../images/scheme_rings.svg)
 
-## Setup
+3DBarolo compares the model with the **cube**, not with the velocity field. The model has the beam of the data, so *beam
+smearing* is included. What the model assumes, and where it stops being unique, is in
+[From voxels to physics](../../concepts/products.md#models-of-the-rotation).
 
-- **Galaxy**: *Find source* (3DBarolo searches the largest source in the
-  cube; the search parameters are in *Advanced*) or *Mask*: a segment of the
-  mask of the cube (e.g. a SoFiA source), the first one if none is selected.
-  The fit and the normalization of the model use its voxels.
-- **Automatic** / **Manual**: in Automatic mode 3DBarolo estimates the
-  initial parameters ("auto"); in Manual mode the values of the panel are
-  used ("auto" values are still estimated). **Estimate** runs the estimate
-  of 3DBarolo and shows its values in Manual mode, to be edited.
-- **Beam**: the beam of the data (FITS header). Without one, the beam is
-  estimated from the noise (highlighted: check it), used for the model and
-  saved with the data; it can be edited here or in the Info section.
-- **Rings**: number and width (arcsec).
-- **Geometry and kinematics**: centre, systemic velocity (optical),
-  rotation velocity, dispersion, inclination, position angle, scale height;
-  **free** marks the parameters fitted by 3DBarolo.
-- **Advanced**: radial and vertical velocities, vertical gradient of the
-  rotation (dV/dz, ZCYL), column density, distance, ranges of the fitted
-  parameters, layer profile, clouds, tolerance, spectral resolution, first
-  ring, weight of the blank pixels, residuals function, azimuthal weight,
-  side, normalization (none, local, azimuthal), second stage with its
-  regularization, asymmetric drift, normalized cube, errors, redshift,
-  emission lines, and the source search.
+## From the data to the rotation curve
 
-## Operations
+1. **Galaxy.** Choose which emission is modelled: **Find source** takes the largest source that 3DBarolo finds, **Mask** takes a
+   segment of the mask.
+2. **Estimate.** 3DBarolo proposes the centre, the systemic velocity, the inclination, the position angle and the rings. Check
+   them: a fit that starts far from the solution can stop at a wrong one.
+3. **Free parameters.** Mark with **free** what is fitted. The rotation velocity and the inclination are partly degenerate: if the
+   inclination is known, for example from an optical image, keep it fixed.
+4. **Fit.** It runs in the background and can be cancelled. **Create model** makes the cube of the parameters as they are, without
+   a fit.
+5. **Compare.** Before you use the rotation curve, put the contours of the model over the data, channel by channel, and look at the
+   emission outside the model.
 
-**Create model** (the model of the parameters, no fit) and **Fit** run in the
-background: the views and the other panels stay usable, the button shows
-the progress and **Cancel** stops the operation (a fit at its next
-iteration). One operation runs at a time. The output of 3DBarolo is in the
-*3DBarolo log* and in the application log. Each operation makes the model
-cube (`<cube>_model_N`) and the residual cube (`<cube>_maskedByModel_N`: the
-data outside the model) and replaces those of the previous operation; a
-failed or cancelled operation leaves none.
+Tutorial: [Kinematics](../../tutorials/kinematics.md#a-tilted-ring-model-with-3dbarolo).
+
+## Parameters
+
+| | |
+|---|---|
+| **Beam** | from the header. If there is none it is estimated from the noise and highlighted: check it |
+| **Rings** | number and width, in arcsec. Rings narrower than the beam are not independent |
+| **Geometry** | centre, inclination, position angle, scale height |
+| **Kinematics** | systemic velocity (optical), rotation velocity, dispersion |
+| **Advanced** | the other parameters of 3DBarolo: radial and vertical motions, normalisation, weights, side, errors, second stage, asymmetric drift, source search |
+
+In **Automatic** mode 3DBarolo estimates the starting values; in **Manual** mode it uses those of the panel.
 
 ## Results
 
-- **Rings**: the plot of a parameter of the rings against the radius
-  (rotation curve, dispersion, inclination, ...; move the mouse over a ring
-  for its values), also in a plot view of the layout, and the table of the
-  rings. The table can be edited or pasted into (Ctrl+V); **Calculate
-  model** makes the model of the rings of the table. The table can be saved
-  as CSV.
-- **Display**: the contours of the data and of the model at a contour level
-  (in units of the noise of the data) in the 2D views, the model and its
-  region in 3D.
-- **PV slices**: the yellow view along the major axis and the green view
-  along the minor axis, through the centre of the rings (mean position
-  angle), with the points of the rotation curve: for each ring, the two
-  points where it crosses the slice, at the velocity of the model there.
-  *Major axis* and *Minor axis* rotate the slices about the velocity axis.
-  The orientations are absolute: a saved scene shows the same slices and
-  points when it is loaded again.
-- The model and residual cubes can be shown in place of the data or
-  deleted.
+- **Rings**: a plot of each parameter against the radius, and a table. The table can be edited or pasted, and saved as CSV;
+  **Calculate model** makes the cube of the edited rings.
+- **PV slices**: the yellow view is along the major axis and the green view along the minor axis, through the centre of the
+  rings. The points are the velocities of the model.
+- **Display**: contours of the data and of the model in 2D, the model in 3D.
+- **Cube**: the model, `<cube>_model_N`. A new fit replaces it. The
+  output of 3DBarolo is in the *3DBarolo log*.
 
-In classic Slicer the results use a layout with a plot view; in the
-AstroWorkbench (Model tab) the layout of the Workbench is kept.
+## Licence
+
+3DBarolo and FFTW have the GPL-2 licence, the rest of SlicerAstro the BSD 3-Clause ([Licence](../../about/license.md)). The
+extension of 3D Slicer asks once to accept the GPL-2 before the first model; SlicerAstroApp does not ask.
 
 ## Scripting
 

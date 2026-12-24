@@ -1120,6 +1120,94 @@ def shot_bricks():
             os.remove(path)
 
 
+def bricksDrawn(mapper, seconds=90):
+    """The cube of the 3D view rendered from bricks, sharp."""
+    begin = time.time()
+    while (not mapper.GetOutOfCoreActive() or mapper.GetOutOfCoreBuilding()
+           or mapper.GetOutOfCoreRefinementPending()):
+        if time.time() - begin > seconds:
+            raise RuntimeError("the bricks were not drawn")
+        render(0.1)
+    render(0.5)
+
+
+def bricksView(wb, *names):
+    """One 3D view with the cube, without the letters of the axes."""
+    layoutManager = slicer.app.layoutManager()
+    layoutManager.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+    nodes = openDataset(wb, *names)
+    threeDView().mrmlViewNode().SetAxisLabelsVisible(False)
+    return nodes[0], wb.views.bars.get(threeDKey()).volumeMapper()
+
+
+def shot_levels():
+    """NGC2403 rendered whole, and from bricks at each level of detail (the
+    panels of large_cubes_levels)."""
+    wb = fresh()
+    _, mapper = bricksView(wb, "NGC2403")
+    # orthographic: a voxel has the same size on the screen near and far, so
+    # one level is drawn at a time
+    threeDView().mrmlViewNode().SetRenderMode(slicer.vtkMRMLViewNode.Orthographic)
+    wait(0.5)
+    zoom3D(1.0, azimuth=30, elevation=25)
+    threeDView().cameraNode().GetCamera().Zoom(1.5)
+    render(2.0)
+    save("levels_whole", threeDView())
+    mapper.SetOutOfCoreMode(mapper.OutOfCoreOn)
+    # small bricks: a cube of this size has all the levels
+    mapper.SetOutOfCoreBrickSize(32)
+    wanted, error = 0, 1.0
+    while wanted < 5 and error < 1000.0:
+        mapper.SetOutOfCoreMaximumScreenSpaceError(error)
+        bricksDrawn(mapper)
+        levels = (mapper.GetOutOfCoreFinestDrawnLevel(), mapper.GetOutOfCoreCoarsestDrawnLevel())
+        print(f"ASTRO-LEVEL error {error:.2f} levels {levels}")
+        if levels == (wanted, wanted):
+            save(f"levels_{wanted}", threeDView())
+            wanted += 1
+        error *= 2.0  # one level
+    mapper.SetOutOfCoreMaximumScreenSpaceError(1.0)
+    if wanted < 5:
+        raise RuntimeError(f"level {wanted} was not drawn alone")
+
+
+def shot_bricksmask():
+    """WEIN069 rendered from bricks with its mask: opaque, at half opacity,
+    and with a part of a source erased (the panels of large_cubes_mask)."""
+    wb = fresh()
+    cube, mapper = bricksView(wb, "WEIN069", "WEIN069_MASK")
+    mask = theMask(cube)
+    display = mask.GetDisplayNode()
+    for markups in slicer.util.getNodesByClass("vtkMRMLMarkupsNode"):
+        markups.GetDisplayNode().SetVisibility(False)
+    display.SetVisibility(False)
+    zoom3D(1.7, azimuth=30, elevation=35)
+    render(0.5)
+    mapper.SetOutOfCoreMode(mapper.OutOfCoreOn)
+    bricksDrawn(mapper)
+    save("bricksmask_cube", threeDView())
+    display.SetVisibility(True)
+    display.SetOpacity3D(1.0)
+    render(2.0)
+    save("bricksmask_opaque", threeDView())
+    display.SetOpacity3D(0.5)
+    render(2.0)
+    save("bricksmask_half", threeDView())
+    # the largest source: the half of it on one side erased
+    segmentation = mask.GetSegmentation()
+    arrays = {i: slicer.util.arrayFromSegmentBinaryLabelmap(mask, i, cube)
+              for i in segmentation.GetSegmentIDs()}
+    largest = max(arrays, key=lambda i: arrays[i].sum())
+    array = arrays[largest].copy()
+    columns = np.nonzero(array.any(axis=(0, 1)))[0]
+    array[:, :, :int(columns.mean())] = 0
+    slicer.util.updateSegmentBinaryLabelmapFromArray(array, mask, largest, cube)
+    render(2.0)
+    if not mapper.GetOutOfCoreActive():
+        raise RuntimeError("the cube is not rendered from bricks")
+    save("bricksmask_erased", threeDView())
+
+
 def shot_about():
     """About SlicerAstro (F1): the shortcuts."""
     fresh()
@@ -1298,7 +1386,10 @@ def shot_vrbutton():
     openDataset(wb, "WEIN069")
     arrange(wb)
     render(2.0)
-    bar = wb.views.bars["3D0"]
+    bar = wb.views.bars[threeDKey()]
+    if not bar.isVisible():
+        # (never laid out: its picture would be 100 pixels wide)
+        raise RuntimeError("the bar of the 3D view is hidden")
     button = bar.vrButton
     pixmap = bar.grab()
     ratio = pixmap.devicePixelRatio()
@@ -1307,10 +1398,11 @@ def shot_vrbutton():
     pen = qt.QPen(qt.QColor("#f5b84a"))
     pen.setWidthF(2.0)
     painter.setPen(pen)
-    origin = button.mapTo(bar, qt.QPoint(0, 0))
-    margin = 3
-    painter.drawEllipse(qt.QRectF(origin.x() - margin, origin.y() - margin,
-                                  button.width + 2 * margin, button.height + 2 * margin))
+    # a circle around the button, whole inside the bar
+    center = button.mapTo(bar, button.rect.center())
+    radius = min(button.height / 2 + 3, center.y() - 0.5, bar.height - center.y() - 1.5)
+    painter.drawEllipse(qt.QRectF(center.x() + 0.5 - radius, center.y() + 0.5 - radius,
+                                  2 * radius, 2 * radius))
     painter.end()
     path = os.path.join(OUT, "workbench_vr_button.png")
     pixmap.save(path)
@@ -1713,7 +1805,7 @@ def shot_samp():
 
 
 SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_cloudlasso, shot_sources, shot_measure, shot_measurements, shot_moments, shot_profiles,
-         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_figures, shot_light, shot_bricks, shot_about, shot_subcube, shot_vr, shot_vrmask,
+         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_figures, shot_light, shot_bricks, shot_levels, shot_bricksmask, shot_about, shot_subcube, shot_vr, shot_vrmask,
          shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_two3dviews, shot_reprojectgalactic,
          shot_reprojectmosaic, shot_skysearch, shot_skycutout, shot_skyimages, shot_skypages, shot_samp]
 

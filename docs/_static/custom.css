@@ -1,11 +1,61 @@
-/* The theme keeps every cell of a table on one line: long tables are cut at
-   the right border of the page. */
-.wy-table-responsive table td,
-.wy-table-responsive table th {
-    white-space: normal;
+/* The look of SlicerAstro (the colours are in conf.py). */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400; font-display: swap; src: url("AtkinsonHyperlegibleNext-Regular.ttf"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 500; font-display: swap; src: url("AtkinsonHyperlegibleNext-Medium.ttf"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 600; font-display: swap; src: url("AtkinsonHyperlegibleNext-SemiBold.ttf"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 700; font-display: swap; src: url("AtkinsonHyperlegibleNext-Bold.ttf"); }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; font-weight: 400; font-display: swap; src: url("AtkinsonHyperlegibleMono-Regular.ttf"); }
+
+/* Room for the diagrams and the pictures of the window. */
+@media (min-width: 82em) {
+    .content { width: min(54em, calc(100vw - 38.5em)); }
+    .sidebar-drawer { width: calc(50% - 27em); min-width: 16em; }
 }
 
-/* (options of a command, one per line) */
-.wy-table-responsive table td:first-child code.literal {
-    white-space: nowrap;
+article h1 { font-weight: 700; letter-spacing: -0.01em; }
+article h2 { margin-top: 2.4rem; font-weight: 600; }
+article h3 { margin-top: 1.8rem; font-weight: 600; }
+
+article img { border-radius: 10px; }
+article p > img:only-child { display: block; margin: 1.2rem auto; }
+
+/* Tables: the full width, long texts on more lines. */
+table.docutils { width: 100%; border: 1px solid var(--color-background-border); border-radius: 10px;
+                 border-collapse: separate; border-spacing: 0; overflow: hidden; box-shadow: none; }
+table.docutils th { font-weight: 600; text-align: left; }
+table.docutils td, table.docutils th { padding: 0.45rem 0.8rem; }
+table.docutils td:first-child code.literal { white-space: nowrap; }
+
+code.literal { border: 1px solid var(--color-background-border); border-radius: 5px; padding: 0.08em 0.35em; }
+div.highlight { border-radius: 10px; }
+
+.sd-card { border-radius: 12px; transition: border-color 0.15s; box-shadow: none !important; }
+.sd-card:hover { border-color: var(--color-brand-primary); }
+.sd-card-title { font-weight: 600; }
+
+.sidebar-brand-text { font-weight: 600; }
+.sidebar-tree .caption, .sidebar-tree .caption-text { letter-spacing: 0.04em; }
+
+/* The icons of SlicerAstro: {icon}`name` in a text, {tile}`name kind` in a card. */
+.astro-ui { --astro-kind: var(--color-brand-primary); }
+.astro-data { --astro-kind: var(--color-brand-content); }
+.astro-logic { --astro-kind: var(--astro-ok); }
+.astro-base { --astro-kind: var(--color-foreground-muted); }
+.astro-icon svg { width: 1.2em; height: 1.2em; vertical-align: -0.24em; }
+.astro-tile { display: inline-flex; align-items: center; justify-content: center; width: 2.6rem; height: 2.6rem;
+              border-radius: 10px; color: var(--astro-kind); background: color-mix(in srgb, var(--astro-kind) 15%, transparent); }
+.astro-tile svg { width: 1.6rem; height: 1.6rem; }
+.sd-card-title .astro-tile { margin-right: 0.7rem; flex: none; }
+.sd-card-title:has(.astro-tile) { display: flex; align-items: center; line-height: 1.25; }
+.sd-card-title:has(.astro-tile) p { display: contents; }
+.sd-card-body .sd-card-text { color: var(--color-foreground-secondary); }
+
+/* :::{div} panel-row: the text of a tab on the left, the picture of its panel (the last paragraph) on the right. */
+@media (min-width: 46em) {
+    .panel-row { display: grid; align-content: start; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr) 21em; column-gap: 2rem; }
+    .panel-row > * { grid-column: 1; margin: 0 0 0.7rem; }
+    .panel-row > p:last-child { grid-column: 2; grid-row: 1 / span 20; margin: 0; }
 }
+.panel-row img { width: 100%; margin: 0.3rem 0 0; border: 1px solid var(--color-background-border); }
+
+/* Tables without titles of the columns. */
+article table.docutils thead:not(:has(th > p:not(:empty))) { display: none; }

@@ -80,9 +80,9 @@ the scripts look for the visible 3D view of the layout instead (the
 ## Make a movie
 
 `slicer.qSlicerAstroMovieMaker` makes the movies of the
-[Export](workbench.md#export) tab of the Workbench: the slices of a slice
+[Export](workbench/export.md) tab of the Workbench: the slices of a slice
 view, or a turn of the camera of a 3D view. The MP4 and GIF files are written
-by [FFmpeg](https://ffmpeg.org) (see [Movies](workbench.md#movies)).
+by [FFmpeg](https://ffmpeg.org) (see [Movies](workbench/export.md#movies)).
 
 This script makes two movies of WEIN069: a turn of the 3D view at the maximum
 rendering quality, and the channel maps from the first channel to the last

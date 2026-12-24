@@ -1,7 +1,8 @@
 # Sample data
 
-The sample data sets are in the **Sample Data** module, category
-**Astronomy**. They are downloaded from the
+The samples are real observations, chosen to try each tool: a group with a tidal tail, regular and edge-on disks, a merger at
+several wavelengths. They are on the **Home** page of the Workbench and, in 3D Slicer, in the module **Sample Data**, category
+**Astronomy**. The first time, they are downloaded from the
 [`SampleData-v2`](https://github.com/Punzo/SlicerAstro/releases/tag/SampleData-v2)
 release of SlicerAstro (checksums are verified) and cached locally.
 

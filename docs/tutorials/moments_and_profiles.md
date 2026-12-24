@@ -1,10 +1,11 @@
-# 4. Moment maps and spectra
+# Moment maps and spectra
 
-In this tutorial you compute the moment maps of the largest galaxy of
-WEIN069 with its SoFiA mask, and the integrated spectrum of the cube.
+A cube has a spectrum at each position. The moment maps reduce it to three numbers: how much gas there is, its mean velocity and
+the width of the line ([From voxels to physics](../concepts/products.md)). In this tutorial you compute them for the largest
+galaxy of WEIN069, with its SoFiA mask, and then the integrated spectrum of the cube.
 
 Load **WEIN069** and **WEIN069_MASK** from the Home page (see
-[the previous tutorial](sources_and_masks.md)).
+[Sources, masks and measurements](sources_and_masks.md)).
 
 ## Moment maps
 
@@ -43,7 +44,8 @@ its **Hide** in the panel, puts the cube back in its view.
 
 The **Spectrum** of the panel shows the profile with its W50 band and W20
 lines, and below it the integrated flux, the peak, the systemic velocity
-(the middle of W50) and W20. **Open in plot view** plots it in the layout
+(the middle of W50) and W20. The file of WEIN069 has no beam, so the flux
+is in the unit of the data and not in Jy km/s. **Open in plot view** plots it in the layout
 with a plot (the fourth layout button of the header), and **CSV** saves it:
 
 ![The integrated spectrum of WEIN069](../images/workbench_profiles.webp)

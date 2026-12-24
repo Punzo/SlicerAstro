@@ -1,4 +1,4 @@
-# 1. A first look at a data cube
+# A first look at a data cube
 
 In this tutorial you load the WEIN069 HI cube, move through its channels, look
 at it in 3D and adjust its colours. It takes about ten minutes.
@@ -14,7 +14,8 @@ at it in 3D and adjust its colours. It takes about ten minutes.
 The card of WEIN069 in **Datasets** shows its size (134 × 70 pixels, 83
 channels), its integrated spectrum, the channel width (0.039 MHz, 8.2 km/s)
 and the line (HI 21 cm). The **Inspect** tab shows the rest of its facts:
-the beam, the noise and the FITS header.
+the noise, the coordinates and the FITS header. The header of this cube has no
+beam.
 
 WEIN069 has a frequency axis, and SlicerAstro shows each dataset as in its
 file: the channels in MHz. To see velocities instead, set **Inspect ›
@@ -61,6 +62,12 @@ disk. Two smaller sources are to the west. The faint blobs around them are
 noise above 3σ: the mask of
 [Sources, masks and measurements](sources_and_masks.md) separates the
 sources from the noise.
+
+:::{important}
+The third axis is the velocity, not the distance. The view shows what is connected in position and velocity, such as the tail
+of the largest galaxy, but not the shape of the galaxies in space:
+[The third axis is velocity](../concepts/visualization.md#the-third-axis-is-velocity).
+:::
 
 ## Change the colours
 

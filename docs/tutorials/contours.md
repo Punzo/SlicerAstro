@@ -1,4 +1,4 @@
-# 5. Contours
+# Contours
 
 In this tutorial you draw contours of a data cube over its own channel maps
 (WEIN069), then the HI of a galaxy over an optical image: the column density
@@ -79,4 +79,4 @@ cube** as the source instead of the map: a **Channel** slider appears, and
 the contours are those of one channel map, e.g. where the gas of one
 velocity lies on the optical disk.
 
-Next: [Kinematics: PV slices and 3DBarolo](kinematics.md).
+Next: [Kinematics](kinematics.md).

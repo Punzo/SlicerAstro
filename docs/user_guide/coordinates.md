@@ -5,6 +5,8 @@ system (WCS): how to convert the index of a voxel to a position on the sky
 and to a velocity, a frequency or a wavelength. This page explains what
 SlicerAstro does with the two.
 
+![The straight grid of the pixels of the file, and the curved lines of right ascension and declination](../images/scheme_grid.svg)
+
 ## The voxels stay on their grid
 
 The 2D and 3D views draw the voxels **as they are in the file**, on their
@@ -14,7 +16,7 @@ file.
 
 Only these use the WCS:
 
-- the **axes** of the slice views and of the 3D views: ticks, numbers and
+- the [**axes**](coordinates/axes.md) of the slice views and of the 3D views: ticks, numbers and
   grid lines;
 - the compass, the beam and the N, S, E and W letters;
 - the values under the cursor, in the status bar;
@@ -35,38 +37,6 @@ What follows from this:
 - Two cubes on different grids do not overlap voxel by voxel, also when they
   show the same field. [Reproject](#a-new-grid-reproject) one of them on the
   grid of the other.
-
-## The axes
-
-![The WCS axes of a channel map and of the 3D view](../images/workbench_axes.webp)
-
-The **WCS axes** button in the bar of a view shows or hides them. In the 3D
-views they are along the edges of the cube, with a grid on the faces behind
-the data. The ticks and the grid are the same from all the sides and at every
-zoom; where an axis is short on the screen only some of the numbers are shown,
-two at least, inclined if they have no other room. When you look at the cube
-from the front, the velocity axis goes away from you: it is a short line at a
-corner of the cube. In a very small view it can be too short for two numbers,
-and it is not drawn: zoom in, or turn the cube a little.
-
-The third axis has the name of its real type, as in the FITS header and in the
-channel scrubber: **FREQ** (frequency), **VRAD** (radio velocity), **VOPT**
-(optical velocity), **VELO** (apparent radial velocity) or **WAVE**
-(wavelength). The axes on the sky are **RA** and **Dec**, or in the other
-frames the FITS names, e.g. **GLON** and **GLAT** for the Galactic longitude
-and latitude (l and b).
-
-The numbers and the names stay beside their edge, outside the cube, while you
-turn it: when you zoom in on a source, they leave the view together with the
-edges, and the grid stays. The buttons of the views are in [The bars of the
-views](workbench.md#the-bars-of-the-views).
-
-With the axes off, letters around the data give the directions: N, S, E and
-W on the sky, and for the third axis **+v** and **-v** (velocity), **+f** and
-**-f** (frequency) or **+w** and **-w** (wavelength), where the values grow
-and where they decrease. North and east are those of the sky frame of the file
-(Galactic north for a file in Galactic coordinates), whatever you choose in
-Inspect.
 
 ## Choose the coordinates in Inspect
 
@@ -107,7 +77,7 @@ v = c (f₀ − f) / f, with f₀ the rest frequency.
 
 Galactic coordinates in Inspect write *l* and *b* on the axes, but the image
 does not turn. To have new voxels, on another grid, use **Reproject** (the
-*Reproject* step of [Process](workbench.md#process)). It computes a new
+*Reproject* step of [Process](workbench/analysis.md#process)). It computes a new
 dataset, and the input stays as it is.
 
 | To | Use |
@@ -121,3 +91,9 @@ dataset, and the input stays as it is.
 See [AstroReproject](modules/astroreproject.md) for its options and
 algorithms, and the tutorial
 [Reprojection and mosaics](../tutorials/reproject.md).
+
+```{toctree}
+:hidden:
+
+coordinates/axes
+```

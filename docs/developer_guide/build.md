@@ -1,7 +1,8 @@
 # Building from source
 
-SlicerAstro is a 3D Slicer extension with a superbuild: the libraries it
-depends on are downloaded and built first.
+SlicerAstro is a 3D Slicer extension with a superbuild: the [libraries it depends on](build/dependencies.md) are downloaded and
+built first. The application SlicerAstroApp has its own
+[build instructions](https://github.com/Punzo/SlicerAstroApp/blob/main/BUILD.md).
 
 ## Requirements
 
@@ -54,24 +55,15 @@ The continuous integration of SlicerAstroApp builds and smoke-tests the image
 for every change. For a release tag (`v*`) it pushes the image to the
 registry and saves it to the file attached to the release.
 
-## Dependencies
-
-| Library | Version | Licence | Use |
-|---|---|---|---|
-| [CFITSIO](https://heasarc.gsfc.nasa.gov/fitsio/) | 4.7.0 + development branch (fork) | NASA (permissive) | FITS files |
-| [bzip2](https://sourceware.org/bzip2/) | the static library of 3D Slicer (otherwise 1.0.8, built by the superbuild) | bzip2 (BSD-style) | `.bz2` files |
-| [WCSLIB](https://www.atnf.csiro.au/people/mcalabre/WCS/) | 8.10 (CMake build in a fork) | LGPL-3 | world coordinates |
-| [ERFA](https://github.com/liberfa/erfa) | 2.0.1 + main branch (CMake build in a fork) | BSD-3 | celestial and spectral reference frames |
-| [FFTW](https://www.fftw.org) | 3.3.11 (source release: the generated codelets are not in git) | GPL-2 | 3DBarolo |
-| [3DBarolo](https://github.com/editeodoro/Bbarolo) | 1.8 (fork with SlicerAstro patches) | GPL-2 | kinematic modelling |
-
-The pinned versions are in `SuperBuild/External_*.cmake`. The workflow
-`.github/workflows/dependencies.yml` builds and tests these libraries on
-Linux, Windows and macOS (see [Continuous integration](continuous_integration.md)).
-
 ## Coding conventions
 
 - C++17, the VTK and 3D Slicer style; explicit types (no `auto` or
   `decltype`).
 - Messages for the user in the 3D Slicer error log; long computations in the
-  background (`vtkSlicerAstroVolumeLogic::RunInBackground`).
+  background (`vtkSlicerAstroVolumeLogic::StartInBackground`).
+
+```{toctree}
+:hidden:
+
+build/dependencies
+```

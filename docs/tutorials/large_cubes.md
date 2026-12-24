@@ -1,4 +1,4 @@
-# 11. A part of a large cube
+# A part of a large cube
 
 Survey cubes can be larger than the memory of the computer, or much larger
 than the source you study. SlicerAstro reads only a part of the file: a box
@@ -42,7 +42,7 @@ SlicerAstro: 349 × 682 pixels and 99 channels of 4.1 km/s.
 
 The part is loaded as **NGC3198_part**, with the coordinates of the file:
 the axes of the views, the cursor readout, the spectrum and every
-measurement are at the right right ascension, declination and velocity.
+measurement are at the correct position and velocity.
 The integrated spectrum on the channel scrubber shows the two horns of the
 rotating disk, and the whole galaxy is in the 3D view.
 
@@ -70,6 +70,6 @@ A part cannot be read from a DSS image: its plate solution describes the
 whole image.
 
 A cube that fits in RAM but not in the memory of the graphics card can be opened
-whole: see [Large cubes in 3D](../user_guide/large_cubes_3d.md).
+whole: see [Large cubes](../user_guide/large_cubes_3d.md).
 
-Back to the [tutorials](index.md).
+Next: [TOPCAT and Aladin with SAMP](samp.md).

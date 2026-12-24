@@ -43,7 +43,7 @@ from inside SlicerAstro.
 | Rotate | | drag with the left button |
 | Zoom | drag with the right button, or `Ctrl` + wheel | the same |
 | Move | drag with the middle button, or `Shift` + left button | the same |
-| Reset the view | `r` | |
+| Reset the view | `r` | `Insert` |
 
 Press `Space` to play all the channels as a movie. Double-click on a view to enlarge it, and
 again to go back.
@@ -65,7 +65,7 @@ explains how to choose.
 ## 5. Save your work
 
 - **A picture:** the camera button in the bar of a view. Size, format and resolution are in
-  the [Export tab](workbench.md#export), which also makes movies.
+  the [Export tab](workbench/export.md), which also makes movies.
 - **Everything:** the **Scenes** page saves the data, the results and the views, to continue
   another day.
 
@@ -78,7 +78,7 @@ explains how to choose.
 | Measure fluxes, velocities and line widths | [Moment maps and spectra](../tutorials/moments_and_profiles.md) |
 | Model a rotating galaxy | [Kinematics](../tutorials/kinematics.md) |
 | Compare with images at other wavelengths | [Contours](../tutorials/contours.md) and [Reprojection](../tutorials/reproject.md) |
-| Work with cubes larger than your computer | [Large cubes](../tutorials/large_cubes.md) or [a server](web.md) |
+| Open a cube that does not fit in the memory | [Large cubes](../tutorials/large_cubes.md) or [a server](web.md) |
 | See the data in virtual reality | [AstroVR](../tutorials/astrovr.md) |
 | Automate the analysis | [Python scripting](scripting.md) |
 

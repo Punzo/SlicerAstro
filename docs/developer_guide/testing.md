@@ -1,19 +1,56 @@
 # Testing
 
-The tests are run with CTest in the build directory of the extension:
+The tests of SlicerAstro compare the results with a reference that is computed independently.
+
+| What | Reference |
+|---|---|
+| moment maps, profiles, statistics | spectral-cube, astropy, radio-beam and casacore |
+| coordinates and headers of real files | astropy |
+| reprojection and mosaics | astropy reproject, casacore, Montage and analytic results |
+| smoothing | scipy |
+| kinematics | published values of NGC 2403 (Fraternali et al. 2002) |
+| the interface | the actions of a user in the application, and what the views show |
+
+## Run the tests
 
 ```bash
 cd inner-build
-ctest -j8 --output-on-failure        # all the tests (about 3 minutes, Debug)
+ctest -j8 --output-on-failure        # all the tests
 ctest -R AstroReproject              # the tests of a module
 ```
 
-- C++ tests of the MRML nodes and of the libraries.
-- Python tests (`*/Testing/Python/*Test.py`) run in 3D Slicer: they load
-  synthetic FITS files or the sample data and compare the results with
-  references (analytic models, numpy/scipy).
+The C++ tests check the MRML nodes and the libraries. The Python tests (`*/Testing/Python/*Test.py`) run in 3D Slicer, on
+synthetic FITS files or on the sample data.
 
-How the tests run in parallel:
+## Data of real instruments
+
+`AstroFITSRealDataTest` reads FITS files of real instruments and archives
+(NVSS, 2MASS, SDSS, HST, Chandra from the `TestingData-v1` release; WSRT,
+VLA, ALMA, VLT/MUSE, DSS and CTIO data of `SampleData-v2`) and compares the
+dimensions, the voxels and the world coordinates with the values of astropy
+(`AstroVolume/Testing/Python/RealData/*.json`, written by
+`RealData/prepare_real_data.py`). `SLICERASTRO_TESTING_DATA_DIR` reads the
+files from a directory instead of downloading them.
+
+## Comparison with other programs
+
+The moment maps, integrated spectra and statistics (with and without input
+masks) are compared with spectral-cube, astropy, radio-beam and casacore by
+the scripts of `AstroVolume/Testing/validation` (results in its README: the
+differences are below 5e-6 of the peak values).
+
+## Tests with a condition
+
+Some tests are run on request or need special hardware:
+
+| Test | Condition |
+|---|---|
+| `AstroFITSIOTest.test_LargeCube` | `SLICERASTRO_LARGE_TESTS=1` (cube of more than 2³¹ voxels, 8.7 GB of memory and disk) |
+| `AstroFITSIOTest.test_Memory` | Linux (peak memory from `/proc`) |
+| `AstroSmoothingSelfTest.test_AstroSmoothingGPU` | OpenGL |
+| `AstroWorkbench.test_OutOfCoreRendering`, `test_SegmentationOverBricks` | SlicerAstroApp, whose VTK renders cubes larger than the graphics card memory (skipped in 3D Slicer). `SLICERASTRO_TEST_OUT_OF_CORE_MB=1024` tests a cube of 2 GB instead of 256 MB |
+
+## How they run in parallel
 
 - **Own displays.** On Linux with Xvfb, the tests with windows (Slicer, Qt
   widgets, OpenGL) run on virtual X displays started for the tests
@@ -45,27 +82,10 @@ How the tests run in parallel:
   SlicerAstroApp: 30 minutes on macOS, whose runners render with Apple's
   software OpenGL).
 
-`AstroFITSRealDataTest` reads FITS files of real instruments and archives
-(NVSS, 2MASS, SDSS, HST, Chandra from the `TestingData-v1` release; WSRT,
-VLA, ALMA, VLT/MUSE, DSS and CTIO data of `SampleData-v2`) and compares the
-dimensions, the voxels and the world coordinates with the values of astropy
-(`AstroVolume/Testing/Python/RealData/*.json`, written by
-`RealData/prepare_real_data.py`). `SLICERASTRO_TESTING_DATA_DIR` reads the
-files from a directory instead of downloading them.
+The same tests run for every change: see [Continuous integration](continuous_integration.md).
 
-Some tests are opt-in or need hardware:
+```{toctree}
+:hidden:
 
-| Test | Condition |
-|---|---|
-| `AstroFITSIOTest.test_LargeCube` | `SLICERASTRO_LARGE_TESTS=1` (cube of more than 2³¹ voxels, 8.7 GB of memory and disk) |
-| `AstroFITSIOTest.test_Memory` | Linux (peak memory from `/proc`) |
-| `AstroSmoothingSelfTest.test_AstroSmoothingGPU` | OpenGL |
-| `AstroWorkbench.test_OutOfCoreRendering`, `test_SegmentationOverBricks` | SlicerAstroApp, whose VTK renders cubes larger than the graphics card memory (skipped in 3D Slicer). `SLICERASTRO_TEST_OUT_OF_CORE_MB=1024` tests a cube of 2 GB instead of 256 MB |
-
-The tests also run in GitHub Actions: see
-[Continuous integration](continuous_integration.md).
-
-The moment maps, integrated spectra and statistics (with and without input
-masks) are compared with spectral-cube, astropy, radio-beam and casacore by
-the scripts of `AstroVolume/Testing/validation` (results in its README: the
-differences are below 5e-6 of the peak values).
+testing/writing_tests
+```

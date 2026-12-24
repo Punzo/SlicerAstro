@@ -14,7 +14,7 @@ There are three ways to use SlicerAstro. If you are not sure, take the first one
 | --- | --- |
 | **System** | Linux with glibc 2.35 or newer (e.g. Ubuntu 22.04, Debian 12), 64-bit Windows, or macOS 15 or newer (Apple silicon or Intel) |
 | **Disk** | About 1.5 GB for the application, plus your data |
-| **Memory (RAM)** | More than the size of your largest cube: about 1.4 times to view it, about 1.9 times to edit its mask ([details](large_cubes_3d.md#how-much-ram-you-need)) |
+| **Memory (RAM)** | More than the size of your largest cube: about 1.4 times to view it, about 1.9 times to edit its mask ([details](large_cubes/memory.md#how-much-ram-you-need)) |
 | **Graphics card** | Any recent card. A cube can be larger than the memory of the card. Without a card the 3D view works, but it is slow. |
 | **Virtual reality** | Linux or Windows, and a headset ([setup](virtual_reality.md)). Not available on macOS. |
 

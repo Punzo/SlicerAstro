@@ -1,29 +1,44 @@
 # AstroProfiles
 
-Integrated spectrum of the data: in each channel the sum of the selected
-voxels. The profile is a 1D volume and a plot.
+The integrated spectrum, or global profile, is the sum over the source in each channel. It gives the flux, the line widths and
+the systemic velocity.
 
-- **Threshold**: the voxels within the threshold range, in the channels of
-  the velocity range (the other channels are blank). Faint emission below the
-  threshold is not included and noise peaks above it are. By default the
-  range is from 3σ (the noise of the data) to the maximum of the data
-  (included), and the velocity range has all the channels, from the centre
-  of the first one to the centre of the last one.
-- **Mask, aperture** (default with a mask): all the voxels in the sky area of
-  the mask segment (its voxels in any channel), in all the channels. The faint
-  emission of the wings is included and the noise averages out: the global
-  profile of a source. A negative baseline in the line-free channels shows a
-  negative bowl of the data around the source (e.g. interferometric data).
-- **Mask, voxels**: the voxels of the mask segment only (0 in the channels
-  without voxels of the mask).
+## Which voxels
 
-A channel without selected voxels is 0; channels without data are blank.
-Data in Jy/beam with a beam (BMAJ, BMIN) give fluxes in Jy (pixel area divided
-by the beam area, pi / (4 ln 2) BMAJ BMIN), whatever the prefix and the
-writing of the unit (mJy/beam, uJy/beam, Jy beam-1, JY/BEAM); data in
-Jy/pixel give their sum in Jy, and data per solid angle (MJy/sr of infrared
-maps, Jy/arcsec²) are multiplied by the solid angle of a pixel. Units that
-can not be converted to Jy without a bandpass or a calibration (counts, ADU,
-erg/s/cm²/Å, magnitudes) and K are not converted. Otherwise the profile is the sum of the
-intensities, in the unit of the data (shown on the plot axis). A profile in Jy
-has BTYPE "Flux Density".
+| | In each channel | Use it for |
+|---|---|---|
+| **Mask, aperture** (default) | all the voxels on the sky area of the mask | the global profile of a source |
+| **Mask, voxels** | only the voxels of the mask | the emission that you selected |
+| **Threshold** | the voxels between two values | data without a mask |
+
+The aperture is the area that the mask covers in any channel. It includes the faint wings of the line, and the noise averages
+out. In data of an interferometer without the short spacings, the channels with extended emission have a *negative bowl* around
+the source, which lowers the flux.
+
+With a threshold, the faint emission is lost and the noise peaks are added. The default range is from 3σ to the maximum of the
+data.
+
+Channels without selected voxels are 0, and channels without data are blank.
+
+## What is measured
+
+| | Definition |
+|---|---|
+| **Flux** | $\sum_k S_k\,\Delta v$ |
+| **W50, W20** | the width at 50% and 20% of the peak, between the two outermost crossings, with a linear interpolation between the channels |
+| **Systemic velocity** | the middle of W50 |
+
+## Units
+
+| Data | Flux density $S$ |
+|---|---|
+| Jy/beam, mJy/beam, ... | the sum, times the area of a pixel over the area of the beam, $\pi\,\theta_\mathrm{maj}\theta_\mathrm{min}/(4\ln 2)$ |
+| Jy/pixel | the sum |
+| MJy/sr, Jy/arcsec² | the sum, times the solid angle of a pixel |
+| K, counts, magnitudes, erg/s/cm²/Å | not converted: the profile is the sum, in the unit of the data |
+
+The beam is needed for data in Jy/beam. If the header does not have it, set it in
+[Inspect](../workbench/inspector.md#inspect).
+
+The profile is a spectrum listed under the cube, and a curve in the plot.
+Tutorial: [Moment maps and spectra](../../tutorials/moments_and_profiles.md).

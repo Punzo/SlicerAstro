@@ -53,7 +53,7 @@ SlicerAstro already takes two steps in this direction:
   You work with it from your web browser.
 - **Multi-resolution 3D rendering.** A cube that does not fit in the memory of the graphics
   card is kept in the RAM of the computer. Each part of it is drawn at the resolution that the
-  view needs. See [Large cubes in 3D](../user_guide/large_cubes_3d.md).
+  view needs. See [Large cubes](../user_guide/large_cubes_3d.md).
 
 The main limit today is the RAM: the cube, or the part of it that you open, must fit in the
 memory of one node. The long-term goal is to remove this limit, for the analysis as well as

@@ -1,4 +1,4 @@
-# 7. WEIN069 in virtual reality
+# WEIN069 in virtual reality
 
 AstroVR shows a 3D view in a virtual reality headset: the cube floats in
 front of you in a crystal ball, under the Milky Way or in your room. You move
@@ -104,10 +104,10 @@ it is there when you take off the headset, ready for the moment maps.
    the values follow.
 
 The line is a markup of the desktop, as the ones of
-[tutorial 3](sources_and_masks.md#measure-on-the-sky): it is in the
+[Measure on the sky](sources_and_masks.md#measure-on-the-sky): it is in the
 **Measure** tab of the inspector when you take off the headset. **Angle**
 measures an angle on the sky, **Curve** a length along a path, **Point**
-marks positions. See [Measuring](../user_guide/virtual_reality.md#measuring)
+marks positions. See [Measuring](../user_guide/virtual_reality/paint_and_measure.md#measuring)
 in the virtual reality guide.
 
-Next: [Reprojection and mosaics](reproject.md).
+Back to the [tutorials](index.md).

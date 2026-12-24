@@ -1,4 +1,4 @@
-# 10. TOPCAT and Aladin with SAMP
+# TOPCAT and Aladin with SAMP
 
 In this tutorial SlicerAstro works with two applications of the Virtual
 Observatory through [SAMP](https://www.ivoa.net/documents/SAMP/): WEIN069
@@ -46,7 +46,7 @@ with its direction and its time.
 
 Any column, or an expression of columns, can be plotted the same way; the
 column names are those of SoFiA (see
-[AstroSofiaCatalog](../user_guide/modules/astrosofiacatalog.md)).
+[AstroSoFiACatalog](../user_guide/modules/astrosofiacatalog.md)).
 
 ![SlicerAstro, Aladin with WEIN069 and its sources, TOPCAT with the plot of the catalogue](../images/samp_screen.webp)
 
@@ -75,4 +75,4 @@ The results of the Sky page can be sent too: a product or a retrieved file
 with its share button (*Send via SAMP*), and the results of a search as a
 table with the button next to the list and cards views.
 
-Next: [A part of a large cube](large_cubes.md).
+Next: [WEIN069 in virtual reality](astrovr.md).

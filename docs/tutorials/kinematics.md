@@ -1,4 +1,4 @@
-# 6. Kinematics: PV slices and 3DBarolo
+# Kinematics
 
 In this tutorial you cut a position-velocity slice through WEIN069, then
 fit a tilted-ring model of the disk of NGC 2403 with 3DBarolo (Di Teodoro &
@@ -25,6 +25,10 @@ curve, twice: rising from the centre on both sides, in opposite directions.
 along a tidal feature.
 
 ## A tilted-ring model with 3DBarolo
+
+The 3D view and the PV slice show the gas in position and velocity. To know how the galaxy rotates, you need a model: it
+separates the rotation from the geometry of the disk
+([From voxels to physics](../concepts/products.md#models-of-the-rotation)).
 
 NGC 2403 is a nearby spiral galaxy with a regular, rotating disk of HI.
 Load **NGC2403** from the Home page: its card becomes the active one.
@@ -69,4 +73,4 @@ table without a fit. On the PV slice along the major axis, the rotation
 curve follows the emission on both sides of the centre; the contours of the
 model over those of the data show where the gas does not follow the disk.
 
-Next: [WEIN069 in virtual reality](astrovr.md).
+Next: [The Antennae in the Virtual Observatory](sky_search.md).
