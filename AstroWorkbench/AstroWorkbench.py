@@ -4259,6 +4259,23 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.assertTrue(rendering.GetVisibility())
         self.assertTrue(rendering.IsDisplayableInView(threeD.mrmlViewNode().GetID()))
 
+        # Look from: each side of the data turns the camera to its own
+        # direction, without a warning in the error log
+        bar = next(b for b in workbench().views.bars.values()
+                   if getattr(b, "threeDWidget", None) is threeD)
+        bar.fillAxesMenu()
+        camera = slicer.modules.cameras.logic().GetViewActiveCameraNode(threeD.mrmlViewNode()).GetCamera()
+        entries = slicer.app.errorLogModel().logEntryCount()
+        directionsSeen = set()
+        for action in bar.axesMenu.actions():
+            action.trigger()
+            self.process()
+            directionsSeen.add(tuple(round(c) for c in camera.GetDirectionOfProjection()))
+        self.assertEqual(len(directionsSeen), 6)
+        newEntries = [slicer.app.errorLogModel().logEntryDescription(i)
+                      for i in range(entries, slicer.app.errorLogModel().logEntryCount())]
+        self.assertFalse([text for text in newEntries if "deprecated" in text])
+
         # developer button: the Python console
         developer = slicer.util.findChild(mainWindow, "DeveloperButton")
         console = mainWindow.findChild("QDockWidget", "PythonConsoleDockWidget")

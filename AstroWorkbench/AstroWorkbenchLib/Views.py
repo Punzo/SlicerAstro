@@ -858,7 +858,7 @@ class ThreeDViewBar(ViewBar):
         for axis, labelIndex in axes:
             label = self.viewNode.GetAxisLabel(labelIndex)
             action = self.axesMenu.addAction(f"From {label}")
-            action.connect("triggered()", lambda a=axis: view.lookFromViewAxis(a))
+            action.connect("triggered()", lambda a=axis: view.lookFromAxis(a))
 
     def setVirtualReality(self, on):
         """This view in the headset (the shown cube in the orb), or
