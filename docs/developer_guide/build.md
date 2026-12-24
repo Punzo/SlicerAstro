@@ -30,6 +30,30 @@ Package it (archive for the Extensions Manager):
 cd inner-build && make package
 ```
 
+## The Docker image for the web browser
+
+The image of [SlicerAstro on a server](../user_guide/web.md) is built from the SlicerAstroApp sources and a Linux package of
+SlicerAstro (`SlicerAstro-<version>-linux-amd64.tar.gz`: from a release, from
+the `SlicerAstro-linux` artifact of a CI run, or built with `make package`,
+see the build instructions of SlicerAstroApp). With the package in
+`<package folder>`, in the SlicerAstroApp source folder:
+
+```bash
+docker build -t slicerastroappweb:<version> \
+  --build-context package=<package folder> \
+  --build-context app=. \
+  Docker/web
+.github/ci/smoke-test-web.sh slicerastroappweb:<version>
+```
+
+The smoke test starts the image, checks the page and its sign in, and runs
+the smoke test of the application in the desktop of the container (modules,
+Python packages, sky search, a FITS cube loaded).
+
+The continuous integration of SlicerAstroApp builds and smoke-tests the image
+for every change. For a release tag (`v*`) it pushes the image to the
+registry and saves it to the file attached to the release.
+
 ## Dependencies
 
 | Library | Version | Licence | Use |

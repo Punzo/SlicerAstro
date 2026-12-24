@@ -60,6 +60,7 @@ Some tests are opt-in or need hardware:
 | `AstroFITSIOTest.test_LargeCube` | `SLICERASTRO_LARGE_TESTS=1` (cube of more than 2³¹ voxels, 8.7 GB of memory and disk) |
 | `AstroFITSIOTest.test_Memory` | Linux (peak memory from `/proc`) |
 | `AstroSmoothingSelfTest.test_AstroSmoothingGPU` | OpenGL |
+| `AstroWorkbench.test_OutOfCoreRendering`, `test_SegmentationOverBricks` | SlicerAstroApp, whose VTK renders cubes larger than the graphics card memory (skipped in 3D Slicer). `SLICERASTRO_TEST_OUT_OF_CORE_MB=1024` tests a cube of 2 GB instead of 256 MB |
 
 The tests also run in GitHub Actions: see
 [Continuous integration](continuous_integration.md).

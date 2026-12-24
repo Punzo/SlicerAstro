@@ -33,7 +33,7 @@ Open the **Mask** tab of the inspector:
   intensities, from 3 times the noise by default (`n` `m` lower or raise
   the minimum, `k` `l` the maximum, `c` turns on or off the update of the
   last lasso when the range changes, `x` switches between fill and erase);
-- **Export** saves the mask as a FITS mask (one integer per source, like
+- **Save as FITS** saves the mask as a FITS mask (one integer per source, like
   SoFiA's).
 
 Try it: choose the segment of the largest galaxy, choose **Erase**, and erase
@@ -59,14 +59,14 @@ Make your own mask of the largest galaxy of WEIN069:
    selected.
 2. Choose the **Cloud Lasso** (the lasso icon among the effects). The
    **Editable intensity range** under **Masking** is the range of the lasso.
-3. In the bar of the 3D view, click **Look from** and choose **From z**: you
-   look along the velocity axis, at the sky as in the channel maps (east on
+3. In the bar of the 3D view, click **Look from** and choose **From +f**: you
+   look along the spectral axis, at the sky as in the channel maps (east on
    the left).
 4. Drag a lasso around the largest galaxy, the one with the tidal tail,
    following its outline. When you release the button, its emission in all
    the channels is added to the segment.
 
-   ![A free-form lasso drawn around the largest galaxy of WEIN069 in the 3D view, seen along the velocity axis](../images/workbench_cloudlasso_3d.webp)
+   ![A free-form lasso drawn around the largest galaxy of WEIN069 in the 3D view, seen along the spectral axis](../images/workbench_cloudlasso_3d.webp)
 
 5. Rotate the 3D view: the segment is the galaxy and its tail in 3D. A few
    small clouds of noise above 3 times the noise are selected too: the
@@ -108,14 +108,15 @@ catalogue.
 
 ## Measure on the sky
 
-Open the **Measure** tab and choose **Distance**. Click the centre of the
-largest galaxy in the channel map, then the centre of the source to the west:
+Open the **Measure** tab and choose **Distance**. In the channel map click the
+brightest emission of the largest galaxy, then the one of the source to the
+west. The line is shown in the channel of its points and in the 3D view:
 
 ![The separation of two sources](../images/workbench_measure.webp)
 
 The line is measured on the sky, with the world coordinates of the cube:
-the **angular separation** of the two points (about 10′ here) and their
-**velocity difference** (the channels of the two points). A click on the
+the **angular separation** of the two points (about 6.5′ here) and their
+**velocity difference** (zero here: both points are in the same channel). A click on the
 measurement in the list shows its values below. **Path** measures a length
 along a curve, **Region** a perimeter and an area, **Angle** an angle on the
 sky.

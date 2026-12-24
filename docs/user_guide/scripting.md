@@ -40,6 +40,9 @@ its WCS:
 :language: python
 ```
 
+In a script, `slicer.util.loadVolume` returns when the cube is loaded; only the
+files opened from the interface are read in the background.
+
 `slicer.util.arrayFromVolume` does not accept the volumes of SlicerAstro
 (`vtkMRMLAstroVolumeNode`): read the array from the image data, as above.
 
@@ -76,22 +79,43 @@ the scripts look for the visible 3D view of the layout instead (the
 
 ## Make a movie
 
-The **Screen Capture** module of 3D Slicer records the views: a turn of the
-3D view, a sweep of the slices (the channels of a cube), and makes a video
-with [ffmpeg](https://ffmpeg.org). Install ffmpeg first (Linux: the `ffmpeg`
-package; macOS: Homebrew), or choose it in the Screen Capture module (on
-Windows it can download it).
+`slicer.qSlicerAstroMovieMaker` makes the movies of the
+[Export](workbench.md#export) tab of the Workbench: the slices of a slice
+view, or a turn of the camera of a 3D view. The MP4 and GIF files are written
+by [FFmpeg](https://ffmpeg.org) (see [Movies](workbench.md#movies)).
 
-This script makes two movies of WEIN069 in `~/SlicerAstro/Movies`: a full
-turn of the 3D view at the maximum rendering quality, and the channel maps
-from the first channel to the last one:
+This script makes two movies of WEIN069: a turn of the 3D view at the maximum
+rendering quality, and the channel maps from the first channel to the last
+one:
 
 ```{literalinclude} ../scripts/make_movies.py
 :language: python
 ```
 
-The same movies can be made without code in the **Screen Capture** module
-(*Utilities* in the module list of 3D Slicer).
+## Save figures and masks
+
+`slicer.qSlicerAstroFigureMaker` saves a view as a figure, with the options of
+the settings; those set here are kept in the settings too:
+
+```python
+figures = slicer.qSlicerAstroFigureMaker()
+figures.format = "pdf"  # "png", "jpg", "tif", "pdf" or "eps"
+figures.widthMillimeters = 88  # one column; 180: two columns; 0: as on the screen
+figures.resolution = 300
+path = figures.saveView(slicer.app.layoutManager().sliceWidget("Red").sliceView())
+figures.waitForFiles()
+```
+
+`slicer.qSlicerAstroModelExporter` exports a mask as a 3D model:
+
+```python
+exporter = slicer.qSlicerAstroModelExporter()
+exporter.format = "glb"  # or "obj"
+path = exporter.exportMask(slicer.util.getNode("WEIN069_mask"))
+```
+
+Both return the path of the new file, in the folder of the figures. The
+figures are written in the background: `waitForFiles` waits for them.
 
 ## Further reading
 

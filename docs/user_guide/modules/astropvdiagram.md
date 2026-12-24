@@ -43,7 +43,9 @@ yellow view.
 - **Axes**: the horizontal axis is the angular offset along the path
   (`CTYPE1 = 'OFFSET'`, `CUNIT1 = 'deg'`; `CDELT1`: the length of the path on the sky, great-circle distances
   between the samples, divided by the number of columns minus one, in
-  degrees); the vertical axis is the spectral axis of the cube.
+  degrees); the vertical axis is the spectral axis of the cube, as chosen in
+  [Inspect](../coordinates.md) for the cube: frequency or velocity, and their
+  reference frame. The file keeps the spectral axis of the cube's data.
 - **Header**: the path (shape, width, sky positions of the points) is
   written as `HISTORY` cards, replaced at each update.
 - The 2D colours of the PV diagram are those of the cube when it is made.

@@ -18,13 +18,15 @@ on Linux, Windows and macOS, against the 3D Slicer Preview of the day.
 
 The tests of SlicerAstro also run on Linux, Windows and macOS (arm64 and
 Intel) in the CI of [SlicerAstroApp](https://github.com/Punzo/SlicerAstroApp),
-in the build tree of the application, in every run: every commit, pull
-request and release (before its packages are published), and on demand
-(`gh workflow run app.yml -R Punzo/SlicerAstroApp`). The test logs, the
-timings of every test and the stacks of the slow tests are the
-`test-logs-<platform>` artifacts of every run. A failed test does not stop a
-release: it is an error in the summary of the run. See *Release* in the
-`BUILD.md` of SlicerAstroApp.
+in the build tree of the application, for every commit and pull request, and
+on demand (`gh workflow run app.yml -R Punzo/SlicerAstroApp`). A release does
+not run them again: the CI of its commit did. The test logs, the timings of
+every test and the stacks of the slow tests are the `test-logs-<platform>`
+artifacts of every run. See *Release* in the `BUILD.md` of SlicerAstroApp.
+
+The same runs test the forks of the application on every platform: the tests
+that Punzo/VTK adds for the rendering of large cubes, and the tests of the
+volume rendering, the segmentations and the segment editor of 3D Slicer.
 
 The two Linux jobs match the configurations of the factory
 ([SlicerPreview dashboard](https://slicer.cdash.org/index.php?project=SlicerPreview)):
@@ -151,9 +153,9 @@ Environment variables of `build-extension.sh`:
   whenever 3D Slicer has Python. They do not depend on
   `Slicer_USE_QtTesting`, which is off in Qt 6 builds of 3D Slicer.
 - **Skipping:** a test that cannot run on the machine (no GPU backend, missing
-  opt-in variable) should return early with a message. Don't raise
-  `unittest.SkipTest`: `runTest()` calls the test methods directly, so the
-  exception fails the test.
+  opt-in variable) calls `self.skipTest(<reason>)`: the runner of SlicerAstro
+  logs it as skipped, and CTest counts it as passed. Read the log to know that a
+  test really ran.
 - **One window application at a time:** the tests with windows (Python tests,
   Qt widget tests, OpenGL tests) share the CTest resource lock
   `SlicerAstroDisplay`, so another application on the same X display does not

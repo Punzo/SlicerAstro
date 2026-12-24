@@ -10,7 +10,8 @@ it there. It takes about ten minutes.
 1. Load **WEIN069** and **WEIN069_MASK** from the Home page. The card of
    WEIN069 lists the mask and the catalogue under it.
 2. **Process › Smooth**: keep the default filter (intensity-driven
-   gradient) and click **Smooth**. `WEIN069_Filtered_Gradient_1` is added.
+   gradient) and click **Smooth**. `WEIN069_Filtered_Gradient_1` is added
+   and takes the place of WEIN069 in the views.
 3. **Process › Moments**: choose **Mask** in **Which voxels** (the SoFiA
    mask, all its segments) and click **Compute 3 maps**. `WEIN069_mom0`, `_mom1`
    and `_mom2` are added, each shown in a slice view.

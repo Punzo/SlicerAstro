@@ -29,3 +29,6 @@ The yellow view shows the PV slice: the angular offset along the line and
 the velocity. The **3D view** buttons point the camera of the 3D view along
 the velocity axis (*Sky*, north up), along the line (*Along line*: the PV
 plane edge-on) or perpendicular to the PV plane (*Face-on*, velocity up).
+
+The line is drawn on the map and in 3D. It is not drawn in the position-velocity views, whose plane
+contains it.

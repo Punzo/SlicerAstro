@@ -7,7 +7,7 @@ Qt 6) and comes as an application of its own.
 
 - **[SlicerAstroApp](../user_guide/installation.md)**: 3D Slicer with
   SlicerAstro built in, for Windows, Linux and macOS, also
-  [in the web browser](../user_guide/web.md) (Docker, GitHub Codespaces).
+  [on a server, in the web browser](../user_guide/web.md) (Docker, GitHub Codespaces).
 - **[AstroWorkbench](../user_guide/workbench.md)**: one window for the
   datasets and their products, the views, the channel scrubber and the
   analysis steps.
@@ -24,7 +24,14 @@ Qt 6) and comes as an application of its own.
 - `.fits.gz` and `.fz` files, cubes of more than 2³¹ voxels, frequency and
   wavelength axes, CO and other lines, 1D spectra; a part of a large file
   read on its own.
-- The coordinates of each dataset shown in its own sky and spectral frame.
+- FITS cubes and masks loaded, and masks exported, in the background, with
+  progress and cancel.
+- An existing FITS file is replaced only when the new one is complete; a
+  truncated file is not loaded, and a message says why.
+- File names with brackets, parentheses or letters that are not ASCII.
+- [Sky and spectral coordinates](../user_guide/coordinates.md) chosen for each
+  dataset (ICRS, FK5, Galactic, ...; frequency, velocity, wavelength): all the
+  views and the axes of the PV diagrams follow them.
 - Corrected GIPSY optical-velocity headers (FREQ-OHEL, FREQ-OLSR) and DSS
   images with an unusable plate solution.
 - `DATAMIN` and `DATAMAX` from the data (those of a header can be stale), and
@@ -36,13 +43,29 @@ Qt 6) and comes as an application of its own.
 
 - WCS axes exact on the sky (also rotated data and PV slices), the beam on
   the sky, faster interaction.
+- [WCS axes in the 3D views](../user_guide/coordinates.md#the-axes), with a
+  grid behind the data; [colour bars](../user_guide/workbench.md#colour-bar)
+  in the 2D and 3D views.
+- [Export](../user_guide/workbench.md#export): figures for articles, movies of
+  the channels and of the 3D views, masks as 3D models (GLB, OBJ).
+- [Two 3D views](../user_guide/workbench.md#two-3d-views) side by side, to
+  compare two cubes.
+- [Contours](../user_guide/workbench.md#contours) of a dataset over another
+  one, matched by the WCS, e.g. HI over an optical image.
 - 3D colour functions with readable names, colour-blind safe surfaces,
   magma and viridis; their curves, projection and light editable.
+- [Cubes larger than the memory of the graphics card](../user_guide/large_cubes_3d.md)
+  in 3D, rendered from the RAM at the resolution of the screen (in
+  SlicerAstroApp).
 - Masks as segmentations, attached to their cube by the WCS (also masks of
   a part of it), copied to other volumes; the Cloud Lasso; an astronomical
-  terminology of the segments.
-- Measurements on the sky: separations, lengths, areas, angles, velocity
-  differences.
+  terminology of the segments. Masks of hundreds of sources stay fast, and
+  take 1 byte per voxel up to 255 sources.
+- [Mask editing](../user_guide/workbench.md#mask) in the Workbench, with the
+  tools of 3D Slicer (paint, draw, islands, level tracing, threshold), undo and
+  redo.
+- [Measurements on the sky](../user_guide/measurements.md): separations,
+  lengths, areas, angles, velocity differences.
 
 ## Analysis
 
@@ -63,6 +86,9 @@ Qt 6) and comes as an application of its own.
   (N − 1) / N (N channels): 1.x used a wrong channel width.
 - Fluxes in Jy use the exact beam area, π / (4 ln 2) BMAJ BMIN (1.x:
   1.13 BMAJ BMIN, 0.27% higher).
+- The noise of cubes with blank voxels is higher: 1.x counted the blank voxels
+  too, and its noise was too low. The 3D colours, the masks and the moment maps
+  start from this value.
 - AstroProfiles: aperture profiles of a mask, empty channels at 0, the
   velocity range applied, Jy only for data with a beam.
 

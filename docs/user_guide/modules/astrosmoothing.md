@@ -16,3 +16,8 @@ Smooths data cubes to bring out faint emission. The filters ignore the blank
 
 *Hardware*: CPU (multithreaded) or GPU (OpenGL). *Generate masks* creates a
 mask of the emission of the smoothed data (in the mask of the input data).
+
+The smoothed data are shown in the views when they are ready: in place of the
+input in the AstroWorkbench (**Hide** on their card in the panel brings the
+input back), beside it in 3D in the module of 3D Slicer. Their noise is
+measured again, as smoothing lowers it.

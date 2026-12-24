@@ -30,8 +30,9 @@ From left to right:
 - the **title** and the name of the active dataset;
 - the **layouts** of the views: one view, three views (channel map,
   position-velocity along declination and 3D), four views, views with a
-  plot (spectra, rotation curves), and the 3D view above three slice views
-  (the channel map and the two position-velocity views). The button of the
+  plot (spectra, rotation curves), the 3D view above three slice views
+  (the channel map and the two position-velocity views), and
+  [two 3D views](#two-3d-views) above three slice views. The button of the
   layout shown is selected, also when another module changed it;
 - the **tools** of the views (one at a time):
 
@@ -101,6 +102,22 @@ FITS data, masks, SoFiA catalogues, pictures and scenes, in the right order
   with the data ticked, and only the files chosen are loaded. Packages
   chosen in the *Add data* dialog of 3D Slicer open the same page.
 
+FITS cubes and masks are read in the background, one file after the other:
+you can keep working on the data already open. Each file has a card in
+**Datasets** with its progress, the time left and **Cancel**. The window
+stops for a moment when a file is added to the scene (about one second for
+a cube of 4 GB). The first of the files opened is then shown in the views,
+unless you chose another dataset meanwhile. If a file cannot be read, its
+card says why. Without the Workbench, the progress, **Cancel** and the errors
+are in the status bar, at the bottom of the window. Scenes, catalogues,
+pictures and data from the Virtual Observatory are loaded at once, and the
+window waits for them.
+
+The *Save data* dialog of 3D Slicer (`Ctrl+S`) and the scenes write a large
+cube or mask with a progress bar and **Cancel**. You can go on when the files
+are complete. A file that exists is replaced only when the new one is
+complete, also if you cancel.
+
 ## Datasets
 
 ![The Datasets list](../images/workbench_datasets.webp)
@@ -134,9 +151,12 @@ datasets by name, object or line.
 
 The **Show** buttons of the result cards in the Process panels do the same
 as a click on the product; they say **Hide** while the product is in a
-view, however it got there, as the dot of its row. Two or three moment maps
-computed are each shown in a slice view (the layout changes to the four
-views if it has fewer slice views). Tutorial:
+view, however it got there, as the dot of its row. The result of a tool is
+shown when it is ready, as with **Show**: a smoothed, cropped, blanked or
+reprojected cube in place of the dataset, one moment map in one view (if you
+have opened other data meanwhile, the views stay on them). Two or three
+moment maps computed are each shown in a slice view (the layout changes to
+the four views if it has fewer slice views). Tutorial:
 [Datasets, products and views](../tutorials/datasets_and_views.md), each
 case on WEIN069.
 
@@ -166,23 +186,86 @@ Slice views:
 | Orientation | sky plane (XY), or position-velocity (XZ, ZY) |
 | Layers | the data shown (background, foreground and its opacity) |
 | Beam | the beam of the data (FWHM ellipse), bottom left |
-| WCS axes | the world coordinates along the borders |
-| Slice in 3D | this slice in the 3D views |
-| Fit | the data fitted to the view |
+| WCS axes | the world coordinates along the borders and, in the views of the sky, a compass (north and east) |
+| Colour bar | the colours of the data with their values (see [Colour bar](#colour-bar)) |
+| 3D | this slice shown in the 3D views |
+| Fit | the data fitted to the view, on the same channel |
+| Camera | this view saved as a figure (see [Figures](#figures)) |
 | Maximize | this view alone, or back to the layout (double-click does the same) |
 
 3D views:
 
 | Button | |
 |---|---|
-| Eye | the volume rendering shown or hidden (the masks stay) |
+| Eye | the volume rendering shown or hidden in this view (the masks stay) |
+| WCS axes | the world coordinates along the edges of the cube, with a grid behind the data |
 | Beam | the 3D resolution element (beam × spectral resolution) |
-| Look from | the data seen from an axis: north, south, east, west, along the velocity |
+| Colour bar | the colours of the volume rendering with their values (see [Colour bar](#colour-bar)) |
+| Look from | the camera turned to a side of the data: north, south, east, west, along the spectral axis |
 | Fit | the camera reset to the data |
+| Camera | this view saved as a figure (see [Figures](#figures)) |
 | Headset | this view in the virtual reality headset (see [Virtual reality](virtual_reality.md)) |
 | Maximize | this view alone, or back to the layout |
 
-The slice views also show a compass (north and east) and a scale bar.
+The voxels are drawn on the grid of the file; only the axes, the grid lines
+and the values under the cursor are converted with the WCS: see
+[Coordinates](coordinates.md).
+
+### Two 3D views
+
+![Two 3D views: the cube and its smoothed copy](../images/workbench_two_3d_views.webp)
+
+The last layout of the header has two 3D views side by side, above the
+channel map and the two position-velocity views. It opens with the active
+cube in both. Use it to:
+
+- **compare two cubes**, e.g. a cube and its smoothed copy: drag the other
+  one from the Datasets drawer onto the second 3D view. Both cubes stay in
+  their views when you click the card of either one; click the card of the
+  active dataset to have it in both again;
+- see **one cube from two sides**: each view has its own camera, eye and
+  Maximize.
+
+### Colour bar
+
+![The colour bars of a channel map and of the 3D view](../images/workbench_axes.webp)
+
+The **Colour bar** button shows the colours of a view with their values, at
+its right side:
+
+- in a slice view, the colours of the shown data between the lowest and the
+  highest value of the [2D Display](#2d-display) tab. Values beyond them have
+  the colour of the end of the bar;
+- in a 3D view, the colour function of the
+  [3D Display](#3d-display) tab, from the first value that is not
+  transparent.
+
+The bar follows the display: change the colours, the limits or the preset and
+it changes too. The values are in the unit of the data (`BUNIT`), with the
+prefix that suits them: a map in Jy/beam with values of a few thousandths
+shows mJy/beam. The bar is drawn over the data; move or zoom the view if it
+covers a source.
+
+### Figures
+
+The **Camera** button saves the view as a figure, with all it shows: axes,
+beam, colour bar and compass. One click writes one file. The name has the
+data, the view, the date and the time, and no file is replaced.
+
+The options are in the settings of SlicerAstro, in **Figures**, and in the
+[Export](#export) tab of the inspector (the same options):
+
+| | |
+|---|---|
+| Folder | where the figures are saved |
+| Format | PNG, JPEG, TIFF, PDF or EPS |
+| Width | 1 column (88 mm) or 2 columns (180 mm) of a journal, or the pixels of the screen |
+| Resolution | pixels per inch at this width (300 for print) |
+| Quality | of the JPEG files |
+| Background | white in the figures of the 3D views |
+
+The view is drawn again at the size of the figure: the data are sharp, and the
+texts have 8 points in print. The files are written in the background.
 
 ## Channel scrubber
 
@@ -201,7 +284,7 @@ integrated spectrum, with the velocity (or frequency) and the channel number.
 
 ## Inspector
 
-The inspector on the right has nine tabs, each with an icon and its name.
+The inspector on the right has ten tabs, each with an icon and its name.
 In a narrow inspector, 2D Display and 3D Display are named 2D and 3D, and
 then only the open tab shows its name (the others their icon, the name in
 the tooltip). All of them work on the active dataset. **Inspect**, **2D
@@ -219,6 +302,7 @@ The facts of the data (size, axes, units, noise), then:
   cube in frequencies (a line of the list, or *Other frequency…* and its
   value), or the line of an optical cube in wavelengths; **Apply** computes
   the velocities with it, and it is saved in the file (`RESTFRQ`).
+  See [Coordinates](coordinates.md).
 - **Beam**: the beam of the data, also to enter or estimate one when the
   header has none.
 - **Header**: the FITS keywords, with a filter.
@@ -280,9 +364,17 @@ The **mask** of the dataset is a segmentation: one segment per source or
 region, e.g. the segments of a SoFiA mask. The tab lists the segments, shows
 or hides each of them, and adds or deletes them. **Edit** opens the Segment
 Editor of 3D Slicer in the tab (with the **Cloud Lasso** of SlicerAstro, and
-**Undo** and **Redo** above the effects); leaving the tab ends the editing.
-**Export** saves the mask as a FITS mask. Tutorial:
+**Undo** and **Redo** above the effects, or the keys `Ctrl+Z` and `y`; `Cmd+Z`
+on macOS); leaving the tab ends the editing.
+**Save as FITS** saves the mask as a FITS mask, in the background. Tutorial:
 [Sources, masks and measurements](../tutorials/sources_and_masks.md).
+
+**Paint** draws in the segment selected in the list. To correct a mask with
+many sources, turn on **Color smudge** in its options: the start of the
+stroke in a slice view then chooses what the brush does. Started on a
+source, it selects and paints that source; started on empty sky, it erases
+the selected one. To draw a new source, turn it off again. It is off by
+default.
 
 Masks are attached to their cube by the WCS, also masks of a part of the
 cube. They are copied to smoothed cubes, cutouts and moment maps.
@@ -362,6 +454,75 @@ major and minor axes, which **Show in views** puts in the yellow and green
 views. Tutorial: [Kinematics: PV slices and 3DBarolo](../tutorials/kinematics.md);
 module: [AstroModeling](modules/astromodeling.md).
 
+### Export
+
+![The Export tab: a movie of the 3D view](../images/workbench_export.webp)
+
+**Export** saves what you see as a picture, as a movie, or as a 3D model of
+the mask. Choose the view at the top, or click it in the layout: it is the
+active view, with the amber border. The files are written in
+the **Folder** at the bottom (the one of the settings), and the last one is
+shown with a button that opens its folder. SlicerAstro can be used while a movie
+is made, a little slower; the export of a mask shows its progress and can be
+cancelled.
+
+#### Picture
+
+**Save picture** does the same as the **Camera** button of the view, with the
+options of [Figures](#figures). The size in pixels is below the button. For an
+article, take *1 column* or *2 columns* at 300 pixels per inch or more, as PDF
+or EPS if the journal asks for them. In these two formats the view is an image
+in the page, at the chosen resolution.
+
+#### Movies
+
+A movie shows all that the view shows: axes, beam, colour bar, masks.
+
+| | |
+|---|---|
+| Format | **MP4** for slides and web pages, **GIF** (fewer colours, larger files), or **Images**: a folder with a PNG file for each frame |
+| Width | HD, Full HD, 4K, or the pixels of the screen |
+
+A movie of a **2D view** goes through its slices, e.g. the channels of the
+cube:
+
+| | |
+|---|---|
+| Slices | the first and the last one |
+| Speed | slices per second |
+
+A movie of a **3D view** moves the camera around the data, from the point of
+view you have now, and ends where it started, so it can play in a loop:
+
+| | |
+|---|---|
+| Camera | **Left to right** or **Up and down**: one full turn. **Cinematic**: a turn that sees the data from above and from below, then a close-up |
+| Duration | seconds: with more, the camera moves slower |
+| Frame rate | 24, 30 or 60 frames per second: with more, the movement is smoother and the movie takes longer to make |
+| Background | white, or as on the screen |
+
+The button shows the progress; press it again to stop. Each frame is drawn at
+the size of the movie, so a 3D movie can take some minutes, most of all in 4K
+or without a graphics card. Do not change the display of the data meanwhile:
+the movie shows it.
+
+MP4 and GIF files are written by [FFmpeg](https://ffmpeg.org), a separate
+program under the GPL licence. SlicerAstroApp includes it. In 3D Slicer, a
+message in the tab tells when it is missing: **Accept and install** downloads
+it. The folder of images does not need it. To use another FFmpeg, choose it in
+the [settings](#settings), in **Movies**.
+
+#### Mask as a 3D model
+
+**Export mask** writes the surfaces of the segments with their colours:
+
+- **GLB** (glTF 2.0), one file, for Blender, PowerPoint and web pages;
+- **OBJ**, with an MTL file for the colours, for nearly all the 3D programs.
+
+**Segments** chooses the segments shown in the 3D views, or all of them. The
+model has the shape of the grid of the cube, as the 3D view. To save the mask
+as FITS, use **Save as FITS** in the [Mask](#mask) tab.
+
 ## Status bar
 
 The status bar shows the right ascension, declination, frequency or velocity
@@ -420,10 +581,23 @@ of the views. Changes apply at once and are kept for the next sessions.
 - **Appearance**: the theme (dark, light, or as the operating system).
 - **Files**: save new data as `.fits.gz`, offer a part of large files, the
   scenes folder.
+- **WCS axes**: whether the 2D views (yes by default) and the 3D views (no by
+  default) show the coordinates. The button of the axes in the bar of a view
+  changes that view only.
 - **3D views**: the renderer (ray casting on the graphics card by default;
   on the processor on a Mac without a graphics card, e.g. a virtual
-  machine, where OpenGL interprets the shaders), the quality (Adaptive, Normal, Maximum), and the size of the largest cube
-  shown in 3D automatically.
+  machine, where OpenGL interprets the shaders), the quality (Adaptive, Normal, Maximum), the
+  **graphics card memory** for the 3D views, and the size of the largest cube shown in 3D
+  automatically. The memory is Automatic by default: the value the graphics driver reports,
+  shown in the row. Set it lower when other programs use the graphics card too: the arrow keys
+  and the wheel go through the powers of 2, from 128 MB (0.125 GB) to the memory of the card
+  (10 GB: 4, 8, 10), and any value can be typed. A cube
+  larger than three quarters of it stays in RAM, and only the bricks needed for the view are
+  sent to the graphics card (see [Large cubes in 3D](large_cubes_3d.md)).
+- **Figures**: the folder, the format and the size of the pictures of the
+  views (see [Figures](#figures)).
+- **Movies**: the FFmpeg program that writes the movies (see
+  [Movies](#movies)). Empty: the one found on the computer.
 - **Sky search**: the folder of the downloaded data, the number of archives
   asked in parallel, the largest download.
 - **Virtual reality**: the backend (OpenXR or OpenVR), the passthrough, the

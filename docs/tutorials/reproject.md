@@ -38,8 +38,9 @@ declination.
    with less noise (the default **Automatic** channel resampling averages
    the channels that overlap).
 5. Check the summary, then click **Reproject**.
-6. `WEIN069_Reprojected` is added under the card of WEIN069. Click it (or
-   **Show** on its card in the panel): it replaces WEIN069 in the views.
+6. `WEIN069_Reprojected` is added under the card of WEIN069 and replaces it
+   in the views. Click it (or **Hide** on its card in the panel) to see
+   WEIN069 again.
 
 ![WEIN069 on a Galactic grid with channels twice as wide](../images/workbench_reproject_galactic.webp)
 
