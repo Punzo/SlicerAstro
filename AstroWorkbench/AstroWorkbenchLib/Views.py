@@ -417,7 +417,7 @@ class SliceViewBar(ViewBar):
         self.slice3DButton = self.button("sliceIn3D", "Show this slice in the 3D views", True,
                                          f"ViewSliceIn3D_{self.viewName}")
         self.slice3DButton.connect("toggled(bool)", self.setSliceVisibleIn3D)
-        self.fitButton = self.button("viewFit", "Fit the data to the view", objectName=f"ViewFit_{self.viewName}")
+        self.fitButton = self.button("viewFit", "Fit the data to the view (the channel is kept)", objectName=f"ViewFit_{self.viewName}")
         self.fitButton.connect("clicked()", self.fit)
         self.cameraButton = self.figureButton(sliceWidget.sliceView(), f"ViewFigure_{self.viewName}")
         self.maximizeButton = self.button("viewMaximize", "Maximize this view / back to the previous layout",
@@ -574,9 +574,7 @@ class SliceViewBar(ViewBar):
         self.sliceNode.SetSliceVisible(visible)
 
     def fit(self):
-        sliceLogic = slicer.app.applicationLogic().GetSliceLogic(self.sliceNode)
-        if sliceLogic is not None:
-            self.workbench.fittedViews.fit(sliceLogic)
+        self.workbench.fitSliceView(self.sliceNode)
 
     def toggleMaximized(self):
         oneUp = ONE_UP.get(self.viewName)

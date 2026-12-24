@@ -1961,10 +1961,13 @@ class Workbench:
 
     def fitSliceView(self, sliceNode):
         """Fit one view to its data, keeping its orientation (the fit of the
-        application logic resets the orientations of all the views)."""
+        application logic resets the orientations of all the views) and its
+        channel, unless the slice is outside the data."""
         sliceLogic = slicer.app.applicationLogic().GetSliceLogic(sliceNode) if sliceNode is not None else None
         if sliceLogic is not None:
-            self.fittedViews.fit(sliceLogic)
+            bounds = [0.0] * 6
+            sliceLogic.GetSliceBounds(bounds)
+            self.fittedViews.fit(sliceLogic, keepOffset=bounds[4] <= sliceLogic.GetSliceOffset() <= bounds[5])
 
     # ------------------------------------------------------------------
     THREE_VIEWS = 3501

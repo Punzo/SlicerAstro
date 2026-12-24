@@ -4252,6 +4252,30 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
             self.assertEqual(skyBar.axesButton.checked, visible)
             self.assertEqual(skyBar.frame.isCompassVisible(), visible)
 
+        # Fit: zoomed and moved, the data back in the view, on the same channel;
+        # a slice outside the data back on them
+        redLogic = layoutManager.sliceWidget("Red").sliceLogic()
+        scrubber = workbench().scrubberBar.scrubber
+        last = scrubber.count() - 1
+        self.assertGreater(last, 2)
+        skyBar.fitButton.click()
+        self.process()
+        scrubber.currentIndex = last
+        self.process()
+        fitted, offset = redNode.GetFieldOfView()[0], redLogic.GetSliceOffset()
+        redNode.SetFieldOfView(*(0.2 * size for size in redNode.GetFieldOfView()[:2]), redNode.GetFieldOfView()[2])
+        skyBar.fitButton.click()
+        self.process()
+        self.assertAlmostEqual(redNode.GetFieldOfView()[0], fitted, delta=0.01 * fitted)
+        self.assertAlmostEqual(redLogic.GetSliceOffset(), offset, 3)
+        self.assertEqual(scrubber.currentIndex, last)
+        bounds = [0.0] * 6
+        redLogic.GetSliceBounds(bounds)
+        redLogic.SetSliceOffset(bounds[5] + 10.0 * (bounds[5] - bounds[4]))
+        skyBar.fitButton.click()
+        self.process()
+        self.assertTrue(bounds[4] <= redLogic.GetSliceOffset() <= bounds[5])
+
         # the cube dropped on the 3D view: rendered there
         threeD = layoutThreeDWidget()
         workbench().dropNode(workbench().threeDKey(), volume.GetID())
