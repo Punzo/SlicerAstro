@@ -57,10 +57,26 @@
 #include <iostream>
 #include <chrono>
 
-#define DOUBLEPRECISION 1.E-16
-
 namespace
 {
+//----------------------------------------------------------------------------
+/// The sum of the intensities of a pixel is null: no voxel in it, or positive
+/// and negative values that cancel but for the rounding of the 64-bit values.
+/// Relative to the sum of the absolute values (0 for the 32-bit ones: only
+/// an exact zero), whatever the unit of the data.
+bool IsSumNull(double sum, double absoluteSum)
+{
+  return fabs(sum) <= 1.E-14 * absoluteSum;
+}
+
+//----------------------------------------------------------------------------
+/// The first or the second moment of a pixel, sum S v or sum S (v - <v>)^2, is
+/// null: a null sum S, or a moment that is zero but for the rounding.
+bool IsMomentNull(double moment, double sum, double absoluteSum)
+{
+  return IsSumNull(sum, absoluteSum) || fabs(moment) < 1.E-13 * fabs(sum);
+}
+
 //----------------------------------------------------------------------------
 template <typename T> T StringToNumber(const char* num)
 {
@@ -494,6 +510,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
             break;
           }
 
+        double absoluteSum = 0.;
         double SpaceCoordinates[3];
         for (int kk = 0; kk < dims[2]; kk++)
           {
@@ -526,6 +543,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                   continue;
                   }
                 *(outZeroDPixel + elemCnt) += *(inDPixel + posData);
+                absoluteSum += fabs(*(inDPixel + posData));
                 if (forceGenerateFirst)
                   {
                   *(outFirstDPixel + elemCnt) += *(inDPixel + posData) * SpaceCoordinates[2];
@@ -540,8 +558,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outFirstFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outFirstFPixel + elemCnt), *(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outFirstFPixel + elemCnt) = NaN;
                 }
@@ -551,8 +568,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outFirstDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outFirstDPixel + elemCnt), *(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outFirstDPixel + elemCnt) = NaN;
                 }
@@ -599,8 +615,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outSecondFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outSecondFPixel + elemCnt), *(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outSecondFPixel + elemCnt) = NaN;
                 }
@@ -610,8 +625,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outSecondDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outSecondDPixel + elemCnt), *(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outSecondDPixel + elemCnt) = NaN;
                 }
@@ -628,7 +642,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsSumNull(*(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outZeroFPixel + elemCnt) = NaN;
                 }
@@ -638,7 +652,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsSumNull(*(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outZeroDPixel + elemCnt) = NaN;
                 }
@@ -728,6 +742,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
             break;
           }
 
+        double absoluteSum = 0.;
         double SpaceCoordinates[3];
         for (int kk = Zmin; kk <= Zmax; kk++)
           {
@@ -762,6 +777,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                   continue;
                   }
                 *(outZeroDPixel + elemCnt) += *(inDPixel + posData);
+                absoluteSum += fabs(*(inDPixel + posData));
                 if (forceGenerateFirst)
                   {
                   *(outFirstDPixel + elemCnt) += *(inDPixel + posData) * SpaceCoordinates[2];
@@ -776,8 +792,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outFirstFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outFirstFPixel + elemCnt), *(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outFirstFPixel + elemCnt) = NaN;
                 }
@@ -787,8 +802,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outFirstDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outFirstDPixel + elemCnt), *(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outFirstDPixel + elemCnt) = NaN;
                 }
@@ -838,8 +852,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outSecondFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outSecondFPixel + elemCnt), *(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outSecondFPixel + elemCnt) = NaN;
                 }
@@ -849,8 +862,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION ||
-                  fabs(*(outSecondDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsMomentNull(*(outSecondDPixel + elemCnt), *(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outSecondDPixel + elemCnt) = NaN;
                 }
@@ -867,7 +879,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
           switch (DataType)
             {
             case VTK_FLOAT:
-              if (fabs(*(outZeroFPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsSumNull(*(outZeroFPixel + elemCnt), absoluteSum))
                 {
                 *(outZeroFPixel + elemCnt) = NaN;
                 }
@@ -877,7 +889,7 @@ bool vtkSlicerAstroMomentMapsLogic::StartCalculateMomentMaps(vtkMRMLAstroMomentM
                 }
               break;
             case VTK_DOUBLE:
-              if (fabs(*(outZeroDPixel + elemCnt)) < DOUBLEPRECISION)
+              if (IsSumNull(*(outZeroDPixel + elemCnt), absoluteSum))
                 {
                 *(outZeroDPixel + elemCnt) = NaN;
                 }

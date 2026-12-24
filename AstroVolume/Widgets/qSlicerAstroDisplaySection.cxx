@@ -526,7 +526,7 @@ void qSlicerAstroDisplaySection::setNoise(double noise)
     {
     d->NoiseTimer->stop();
     }
-  if (d->Volume && noise > 0. && std::abs(noise - d->noise()) > 1e-12 * std::max(1., noise))
+  if (d->Volume && noise > 0. && std::abs(noise - d->noise()) > 1e-12 * noise)
     {
     d->Volume->SetDisplayThreshold(noise);
     }

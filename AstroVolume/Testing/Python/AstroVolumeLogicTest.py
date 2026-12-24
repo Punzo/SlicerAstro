@@ -91,6 +91,7 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
     def runTest(self):
         for test in (self.test_AxisLabels, self.test_RenderingMethod, self.test_EstimateBeamFromNoise, self.test_Histogram, self.test_SnapROIToVoxelGrid,
                      self.test_SegmentMask, self.test_BeamInInfo, self.test_AllBlankCube, self.test_NoiseWithBlanks,
+                     self.test_NoiseInSmallUnits,
                      self.test_DisplayHistogramAndWindow, self.test_ContoursSection, self.test_InfoSection,
                      self.test_BrightnessUnits):
             self.setUp()
@@ -561,6 +562,51 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         blank[:6] = np.nan
         blank[-5:] = np.nan
         self.assertAlmostEqual(noise("channels", blank) / 0.002, 1.0, delta=0.05)
+
+    def test_NoiseInSmallUnits(self):
+        """The noise and the 3D colours of a cube do not depend on its unit
+        (e.g. values of 1e-19 erg/s/cm2: the noise was replaced by a hundredth
+        of the range, below a fixed value); that hundredth for a cube without noise."""
+        rng = np.random.default_rng(7)
+        data = 0.002 * rng.standard_normal((20, 40, 50))
+        data[8:12, 15:25, 20:30] += 0.05
+
+        def noiseAndOpacity(name, scale):
+            node = self.loadCube(name, (data * scale).astype(np.float32))
+            rendering = self.logic.GetVolumeRenderingDisplayNode(node, True)
+            self.logic.synchronizePresetsToVolumeNode(node)
+            opacity = rendering.GetVolumePropertyNode().GetVolumeProperty().GetScalarOpacity()
+            point, points = [0.] * 4, []
+            for index in range(opacity.GetSize()):
+                opacity.GetNodeValue(index, point)
+                points.append(point[0] / scale)
+            return node.GetDisplayThreshold() / scale, points
+
+        noise, opacity = noiseAndOpacity("unit", 1.)
+        self.assertAlmostEqual(noise / 0.002, 1.0, delta=0.03)
+        for scale in (1.e-17, 1.e6):
+            scaledNoise, scaledOpacity = noiseAndOpacity("unit%g" % scale, scale)
+            self.assertAlmostEqual(scaledNoise / noise, 1.0, places=4)
+            np.testing.assert_allclose(scaledOpacity, opacity, rtol=1e-3, atol=1e-3 * noise)
+
+        # a bad voxel makes the range huge: the noise stays the measured one
+        bad = data.astype(np.float32)
+        bad[10, 5, 5] = 1.e4
+        self.assertAlmostEqual(self.loadCube("bad", bad).GetDisplayThreshold() / noise, 1.0, places=4)
+
+        # the noise set by the Display panel, in a small unit
+        node = self.loadCube("typed", (data * 1.e-17).astype(np.float32))
+        section = slicer.qSlicerAstroDisplaySection()
+        section.setVolumeNode(node)
+        section.setNoise(3.e-20)
+        self.assertAlmostEqual(node.GetDisplayThreshold() / 3.e-20, 1.0, places=6)
+
+        # no noise: a model, with empty channels at its ends
+        model = np.zeros((20, 40, 50), dtype=np.float32)
+        model[8:12, 15:25, 20:30] = 0.05
+        for scale in (1., 1.e-17):
+            node = self.loadCube("model%g" % scale, (model * scale).astype(np.float32))
+            self.assertAlmostEqual(node.GetDisplayThreshold() / scale / 0.0005, 1.0, places=4)
 
     def test_DisplayHistogramAndWindow(self):
         """Histogram of the finite voxels and window of the 2D colours with a

@@ -473,7 +473,10 @@ double vtkMRMLAstroVolumeNode::ComputeNoise(vtkImageData* image, int naxis, cons
 
   noise = (noise1 + noise2) * 0.5;
 
-  if (noise < 1.E-6 && range)
+  // no noise (e.g. the empty channels of a model): below a millionth of the
+  // range of the data, as their unit can be small (e.g. erg/s/cm2, with values
+  // of 1.E-18), and below 1.E-6 (a single bad voxel can make the range huge)
+  if (range && noise <= std::min(1., range[1] - range[0]) * 1.E-6)
     {
     noise = (range[1] - range[0]) * 0.01;
     }

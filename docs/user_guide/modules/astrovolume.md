@@ -35,11 +35,11 @@ If the line, or a strong artefact, reaches these channels, σ is too high and th
 draw a box on an empty part of the cube, and click **Noise** in [3D Display](../workbench/inspector.md#3d-display): the
 standard deviation of its voxels becomes the noise of the data.
 
-Measure σ in this way also in two other cases:
+Measure σ in this way also when the cube has fewer than six channels: the estimate then uses all the voxels, those of the source
+included. In data without noise, such as a model, 1% of the range of the values is taken as σ.
 
-- the values of the data are very small numbers, such as fluxes in erg s⁻¹ cm⁻². If the estimate is below 10⁻⁶ in the unit of
-  the data, 1% of the range of the values is taken in its place;
-- the cube has fewer than six channels. The estimate then uses all the voxels, those of the source included.
+The unit of the data can be small, such as erg s⁻¹ cm⁻². The number fields of the panels show six decimals, so a σ of 10⁻¹⁸ reads
+as zero there: do not type it, set it with **Noise** and a box. Its value is in the *Inspect* tab.
 
 ## 2D display
 

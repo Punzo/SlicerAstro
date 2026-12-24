@@ -3287,7 +3287,7 @@ bool vtkSlicerAstroVolumeLogic::synchronizePresetsToVolumeNode(vtkMRMLNode *node
   double min = StringToDouble(node->GetAttribute("SlicerAstro.DATAMIN")) * 2.;
   double noise = StringToDouble(node->GetAttribute("SlicerAstro.DisplayThreshold"));
 
-  if (noise < 0.000000001 || DoubleIsNaN(noise))
+  if (noise <= 0. || DoubleIsNaN(noise))
     {
     noise = (max - min) / 1000.;
     }

@@ -11,7 +11,10 @@ from slicer.ScriptedLoadableModule import (
     ScriptedLoadableModuleWidget,
 )
 
-DOUBLEPRECISION = 1.e-16
+# a null sum of intensities, relative to the sum of their absolute values (the
+# rounding), and a null first or second moment, relative to the sum
+NULLSUM = 1.e-14
+NULLMOMENT = 1.e-13
 
 
 class AstroMomentMapsSelfTest(ScriptedLoadableModule):
@@ -86,10 +89,10 @@ def referenceMoments(cube, velocities, zmin, zmax, intensityMin, intensityMax, v
         weights = np.where(inside, selected, 0.0)
         m0raw = weights.sum(axis=0)
         m1raw = (weights * vel).sum(axis=0)
-        empty0 = np.abs(m0raw) < DOUBLEPRECISION
-        m1 = np.where(empty0 | (np.abs(m1raw) < DOUBLEPRECISION), np.nan, m1raw / m0raw)
+        empty0 = np.abs(m0raw) <= NULLSUM * np.abs(weights).sum(axis=0)
+        m1 = np.where(empty0 | (np.abs(m1raw) < NULLMOMENT * np.abs(m0raw)), np.nan, m1raw / m0raw)
         m2raw = (weights * (vel - m1) ** 2).sum(axis=0)
-        m2 = np.where(empty0 | ~(np.abs(m2raw) >= DOUBLEPRECISION), np.nan, np.sqrt(m2raw / m0raw))
+        m2 = np.where(empty0 | ~(np.abs(m2raw) >= NULLMOMENT * np.abs(m0raw)), np.nan, np.sqrt(m2raw / m0raw))
         # channel width (moment 0: sum of intensity times channel width)
         dV = abs((velocities[zmax] - velocities[zmin]) / (zmax - zmin)) if zmax > zmin else abs(velocities[1] - velocities[0])
         m0 = np.where(empty0, np.nan, m0raw * dV)
@@ -106,10 +109,10 @@ def referenceMaskedMoments(cube, velocities, mask):
     with np.errstate(invalid="ignore", divide="ignore"):
         m0raw = data.sum(axis=0)
         m1raw = (data * vel).sum(axis=0)
-        empty0 = np.abs(m0raw) < DOUBLEPRECISION
-        m1 = np.where(empty0 | (np.abs(m1raw) < DOUBLEPRECISION), np.nan, m1raw / m0raw)
+        empty0 = np.abs(m0raw) <= NULLSUM * np.abs(data).sum(axis=0)
+        m1 = np.where(empty0 | (np.abs(m1raw) < NULLMOMENT * np.abs(m0raw)), np.nan, m1raw / m0raw)
         m2raw = (data * (vel - m1) ** 2).sum(axis=0)
-        m2 = np.where(empty0 | ~(np.abs(m2raw) >= DOUBLEPRECISION), np.nan, np.sqrt(m2raw / m0raw))
+        m2 = np.where(empty0 | ~(np.abs(m2raw) >= NULLMOMENT * np.abs(m0raw)), np.nan, np.sqrt(m2raw / m0raw))
         m0 = np.where(empty0, np.nan, m0raw * dV)
     return m0, m1, m2
 
@@ -119,7 +122,8 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
         slicer.mrmlScene.Clear(0)
 
     def runTest(self):
-        for test in (self.test_AstroMomentMapsSelfTest, self.test_DoublePrecision, self.test_Mask):
+        for test in (self.test_AstroMomentMapsSelfTest, self.test_DoublePrecision, self.test_SmallUnit,
+                     self.test_CancellingValues, self.test_Mask):
             self.setUp()
             test()
 
@@ -159,6 +163,76 @@ class AstroMomentMapsSelfTestTest(ScriptedLoadableModuleTest):
         maps = self.checkMomentMaps(volumeNode)
         for node in maps:
             self.assertEqual(node.GetImageData().GetScalarType(), vtk.VTK_DOUBLE, node.GetName())
+        self.delayDisplay("Test passed")
+
+    def test_SmallUnit(self):
+        """A cube with small values (e.g. in erg/s/cm2): the same maps, moment
+        0 scaled. They were blank, with sums compared with a fixed value."""
+        import AstroSampleData
+        from vtk.util.numpy_support import vtk_to_numpy
+
+        self.delayDisplay("Loading WEIN069 (values of 1e-19)")
+        volumeNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        self.assertIsNotNone(volumeNode)
+        noise = volumeNode.GetDisplayThreshold()
+        reference = [voxelArray(node)[0].astype(np.float64) for node in self.checkMomentMaps(volumeNode)]
+
+        scale = 1.e-17
+        values = vtk_to_numpy(volumeNode.GetImageData().GetPointData().GetScalars())
+        values *= scale
+        volumeNode.GetImageData().Modified()
+        volumeNode.UpdateRangeAttributes()
+        volumeNode.UpdateDisplayThresholdAttributes()
+        self.assertAlmostEqual(volumeNode.GetDisplayThreshold() / scale / noise, 1.0, places=4)
+        slicer.app.processEvents()
+        parametersNode = slicer.util.getNode("AstroMomentMapsParameters")
+        parametersNode.SetIntensityMax(float(np.nanmax(voxelArray(volumeNode))))
+        maps = [voxelArray(node)[0].astype(np.float64) for node in self.checkMomentMaps(volumeNode)]
+        for name, computed, expected, factor in zip(("moment 0", "moment 1"), maps, reference, (scale, 1.0)):
+            self.assertGreater(np.count_nonzero(~np.isnan(computed)), 1000, name)
+            self.assertMapsClose(computed / factor, expected, f"small unit, {name}")
+        self.delayDisplay("Test passed")
+
+    def test_CancellingValues(self):
+        """64-bit values that cancel in a pixel (0.1 + 0.2 - 0.3 is not exactly
+        zero): a blank pixel, not a velocity of 1e16 km/s."""
+        import AstroSampleData
+        from AstroVolumeLogicTest import doublePrecisionCopy
+
+        self.delayDisplay("Moment maps of values that cancel")
+        floatNode = AstroSampleData.AstroSampleDataLogic().downloadSample("WEIN069")
+        self.assertIsNotNone(floatNode)
+        volumeNode = doublePrecisionCopy(floatNode, "WEIN069_cancel")
+        cube = voxelArray(volumeNode)
+        cube[:] = 0.0
+        cube[40, 30, 50:60], cube[41, 30, 50:60], cube[42, 30, 50:60] = 0.1, 0.2, -0.3
+        cube[40:43, 30, 60:70] = 0.1
+        volumeNode.GetImageData().Modified()
+        volumeNode.UpdateRangeAttributes()
+        self.assertNotEqual(0.1 + 0.2 - 0.3, 0.0)
+
+        mainWindow = slicer.util.mainWindow()
+        mainWindow.moduleSelector().selectModule("AstroVolume")
+        mainWindow.moduleSelector().selectModule("AstroMomentMaps")
+        widget = slicer.modules.astromomentmaps.widgetRepresentation()
+        parametersNode = slicer.util.getNode("AstroMomentMapsParameters")
+        parametersNode.SetInputVolumeNodeID(volumeNode.GetID())
+        parametersNode.SetMaskActive(False)
+        parametersNode.SetGenerateZero(True)
+        parametersNode.SetGenerateFirst(True)
+        parametersNode.SetGenerateSecond(True)
+        slicer.app.processEvents()
+        parametersNode.SetIntensityMin(-1.0)
+        parametersNode.SetIntensityMax(1.0)
+        slicer.util.findChild(widget, "ApplyButton").click()
+        slicer.qSlicerAstroBackgroundRunner().waitForJobs()
+        for nodeID in (parametersNode.GetZeroMomentVolumeNodeID(), parametersNode.GetFirstMomentVolumeNodeID(),
+                       parametersNode.GetSecondMomentVolumeNodeID()):
+            node = slicer.mrmlScene.GetNodeByID(nodeID)
+            self.assertIsNotNone(node)
+            row = voxelArray(node)[0][30]
+            self.assertTrue(np.all(np.isnan(row[50:60])), f"{node.GetName()}: {row[50:60]}")
+            self.assertTrue(np.all(np.isfinite(row[60:70])), f"{node.GetName()}: {row[60:70]}")
         self.delayDisplay("Test passed")
 
     def test_Mask(self):

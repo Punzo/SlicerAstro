@@ -8,8 +8,6 @@ from slicer.ScriptedLoadableModule import (
     ScriptedLoadableModuleWidget,
 )
 
-DOUBLEPRECISION = 1.e-16
-
 
 class AstroProfilesSelfTest(ScriptedLoadableModule):
     def __init__(self, parent):

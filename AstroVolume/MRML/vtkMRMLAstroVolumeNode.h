@@ -141,8 +141,9 @@ class VTK_MRML_ASTRO_EXPORT vtkMRMLAstroVolumeNode : public vtkMRMLScalarVolumeN
    virtual bool UpdateDisplayThresholdAttributes();
   /// Noise of an image with a number of axes (NAXIS): the standard deviation
   /// of 4 of its first and last channels (blank voxels and channels left out),
-  /// or a hundredth of the range of the data without noise, in any thread. Negative if the type of the voxels is
-  /// not one of the data cubes.
+  /// or a hundredth of the range of the data without noise (below a millionth
+  /// of the range and 1.E-6), in any thread. Negative if the type of the voxels
+  /// is not one of the data cubes.
   static double ComputeNoise(vtkImageData* image, int naxis, const double range[2]);
 
   enum

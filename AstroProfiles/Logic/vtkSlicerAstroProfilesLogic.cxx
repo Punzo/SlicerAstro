@@ -56,8 +56,6 @@
 #include <iostream>
 #include <chrono>
 
-#define DOUBLEPRECISION 1.E-16
-
 namespace
 {
 //----------------------------------------------------------------------------
