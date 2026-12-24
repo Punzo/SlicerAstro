@@ -1242,6 +1242,15 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
             self.assertGreaterEqual(len(values), 2)
             self.assertLess(np.abs(values - center).max(), 0.15)
 
+        # the other frames: the names of the FITS header, readable along any axis
+        from vtkAstroCoordinatesPython import vtkAstroFrames as F
+        logic = slicer.modules.astrovolume.logic()
+        for frame, names in ((F.Galactic, {"GLON", "GLAT"}), (F.Supergalactic, {"SLON", "SLAT"}),
+                             (slicer.vtkMRMLAstroVolumeDisplayNode.AsInFile, {"RA", "Dec"})):
+            logic.SetDisplaySkyFrame(volumeNode, frame)
+            self.renderAxes3D(view3D)
+            self.assertEqual({manager.GetTitle(0), manager.GetTitle(1)}, names)
+
         # the unit of the settings of 3D Slicer, changed: at once in the name
         unitNode = slicer.mrmlScene.GetNodeByID("vtkMRMLSelectionNodeSingleton").GetUnitNode("velocity")
         suffix, coefficient = unitNode.GetSuffix(), unitNode.GetDisplayCoefficient()

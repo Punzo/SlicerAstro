@@ -1095,6 +1095,17 @@ void vtkMRMLAstroThreeDAxesDisplayableManager::vtkInternal::BuildTicks(vtkMRMLAs
   if (coordinate < 2)
     {
     axis.Title = coordinate == 0 ? displayNode->GetLongitudeName() : displayNode->GetLatitudeName();
+    // the types of the FITS header for the other frames (GLON, GLAT...), as
+    // for the third axis: a symbol alone cannot be read turned along an axis
+    // (the "l" of the Galactic longitude looks like a dash)
+    struct wcsprm* displayWCS = displayNode->GetDisplayWCSStruct();
+    struct wcsprm* wcs = displayWCS ? displayWCS : displayNode->GetWCSStruct();
+    const int wcsAxis = wcs ? (coordinate == 0 ? wcs->lng : wcs->lat) : -1;
+    if (wcsAxis >= 0 && wcsAxis < wcs->naxis && axis.Title != "RA" && axis.Title != "Dec")
+      {
+      const std::string type = std::string(wcs->ctype[wcsAxis]).substr(0, 4);
+      axis.Title = type.substr(0, type.find('-'));
+      }
     }
   else
     {

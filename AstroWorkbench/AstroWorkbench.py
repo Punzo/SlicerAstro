@@ -508,11 +508,11 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.waitUntil(lambda: abs(scrubber.currentValue() - frequency) < 1e-6)
         self.assertEqual(volume.GetAstroVolumeDisplayNode().GetDisplaySpectralAxis(), D.SpectralAxisAsInFile)
         self.assertFalse(logic.IsOpticalVelocityDefinition(volume))
-        # the sky frame of the panel, in the 3D view too: l and b, and back
+        # the sky frame of the panel, in the 3D view too, and back
         axes3D = self.axes3DManager(view3D)
         skyFrame = slicer.util.findChild(workbench().inspector, "InfoSkyFrame")
         frame = skyFrame.currentIndex
-        for index, names in ((skyFrame.findText("Galactic"), {"l", "b"}), (frame, {"RA", "Dec"})):
+        for index, names in ((skyFrame.findText("Galactic"), {"GLON", "GLAT"}), (frame, {"RA", "Dec"})):
             skyFrame.setCurrentIndex(index)
             self.waitUntil(lambda: view3D.forceRender() or {axes3D.GetTitle(0), axes3D.GetTitle(1)} == names)
             self.assertEqual({axes3D.GetTitle(0), axes3D.GetTitle(1)}, names)
