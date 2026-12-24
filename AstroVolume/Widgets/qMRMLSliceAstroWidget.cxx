@@ -18,6 +18,9 @@
 
 ==============================================================================*/
 
+// STD includes
+#include <cmath>
+
 // Qt includes
 #include <QDebug>
 #include <QVBoxLayout>
@@ -33,10 +36,13 @@
 #include <vtkMRMLSliceViewInteractorStyle.h>
 
 // MRML includes
+#include <vtkMRMLAstroVolumeDisplayNode.h>
+#include <vtkMRMLAstroVolumeNode.h>
 #include <vtkMRMLSliceNode.h>
 #include <vtkMRMLScene.h>
 
 // MRML logic includes
+#include <vtkMRMLSliceLayerLogic.h>
 #include <vtkMRMLSliceLogic.h>
 
 // VTK includes
@@ -45,6 +51,34 @@
 #include <vtkSmartPointer.h>
 #include <vtkWeakPointer.h>
 
+namespace
+{
+//--------------------------------------------------------------------------
+/// True if the view shows a dataset expanded to it (FitSlices): its pixels
+/// are not square
+bool IsExpanded(vtkMRMLSliceLogic* sliceLogic)
+{
+  vtkMRMLSliceNode* sliceNode = sliceLogic ? sliceLogic->GetSliceNode() : nullptr;
+  if (!sliceNode)
+    {
+    return false;
+    }
+  bool fitSlices = false;
+  vtkMRMLSliceLayerLogic* layers[2] = {sliceLogic->GetBackgroundLayer(), sliceLogic->GetForegroundLayer()};
+  for (vtkMRMLSliceLayerLogic* layer : layers)
+    {
+    vtkMRMLAstroVolumeNode* volume = layer ? vtkMRMLAstroVolumeNode::SafeDownCast(layer->GetVolumeNode()) : nullptr;
+    vtkMRMLAstroVolumeDisplayNode* display = volume ? volume->GetAstroVolumeDisplayNode() : nullptr;
+    fitSlices = fitSlices || (display && display->GetFitSlices());
+    }
+  const int* dimensions = sliceNode->GetDimensions();
+  const double* fieldOfView = sliceNode->GetFieldOfView();
+  // (fitted with square pixels since, e.g. with the button of the view: by
+  // more than a pixel, as the size of the view is rounded)
+  return fitSlices && fieldOfView[0] > 0. &&
+         std::fabs(fieldOfView[1] / fieldOfView[0] * dimensions[0] - dimensions[1]) > 1.;
+}
+} // end namespace
 
 //--------------------------------------------------------------------------
 // qMRMLSliceAstroWidgetPrivate methods
@@ -96,6 +130,30 @@ void qMRMLSliceAstroWidgetPrivate::init()
           q, SIGNAL(nodeAboutToBeEdited(vtkMRMLNode*)));
 
   this->updateSliceOffsetSliderOrientation();
+}
+
+// --------------------------------------------------------------------------
+void qMRMLSliceAstroWidgetPrivate::setSliceViewSize(const QSize& size)
+{
+  vtkMRMLSliceLogic* sliceLogic = this->SliceController->sliceLogic();
+  vtkMRMLSliceNode* sliceNode = sliceLogic ? sliceLogic->GetSliceNode() : nullptr;
+  if (!IsExpanded(sliceLogic))
+    {
+    this->Superclass::setSliceViewSize(size);
+    return;
+    }
+  double fieldOfView[3] = {0., 0., 0.};
+  sliceNode->GetFieldOfView(fieldOfView);
+  const int wasModifying = sliceNode->StartModify();
+  this->Superclass::setSliceViewSize(size);
+  sliceNode->SetFieldOfView(fieldOfView[0], fieldOfView[1], fieldOfView[2]);
+  sliceNode->EndModify(wasModifying);
+}
+
+// --------------------------------------------------------------------------
+void qMRMLSliceAstroWidgetPrivate::resetSliceViewSize()
+{
+  this->setSliceViewSize(this->SliceView->size());
 }
 
 // --------------------------------------------------------------------------

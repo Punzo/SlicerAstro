@@ -718,7 +718,11 @@ QImage qSlicerAstroFigureMaker::renderView(QWidget* widget, int widthPixels, dou
     sliceNode->GetFieldOfView(fieldOfView);
     const int wasModifying = sliceNode->StartModify();
     sliceNode->SetDimensions(size.width(), size.height(), sliceDimensions[2]);
-    sliceNode->SetFieldOfView(fieldOfView[0], fieldOfView[0] * size.height() / size.width(), fieldOfView[2]);
+    // the pixels of the figure as those of the view (not square for a dataset
+    // expanded to the view, e.g. a PV diagram)
+    const double pixelRatio = sliceDimensions[0] > 0 && sliceDimensions[1] > 0 && fieldOfView[0] > 0. ?
+      (fieldOfView[1] / sliceDimensions[1]) / (fieldOfView[0] / sliceDimensions[0]) : 1.;
+    sliceNode->SetFieldOfView(fieldOfView[0], fieldOfView[0] * size.height() / size.width() * pixelRatio, fieldOfView[2]);
     sliceNode->EndModify(wasModifying);
     }
   vtkMRMLViewNode* viewNode = threeDView ? threeDView->mrmlViewNode() : nullptr;

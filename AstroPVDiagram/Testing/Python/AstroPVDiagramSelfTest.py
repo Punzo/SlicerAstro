@@ -324,6 +324,28 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         slicer.app.processEvents()
         self.assertEqual(outputVolume.GetImageData().GetDimensions()[0], columns)
 
+        # the view resized (e.g. the window): still filled by the PV diagram,
+        # and followed; its picture shows the same field of view
+        self.assertAlmostEqual(yellow.GetFieldOfView()[0], columns, places=6)
+        view = slicer.app.layoutManager().sliceWidget("Yellow").sliceView()
+        fitted, size = list(yellow.GetFieldOfView()), qt.QSize(view.size)
+        view.resize(size.width() // 2, size.height())
+        self.assertLess(yellow.GetDimensions()[0], size.width() * view.devicePixelRatioF() * 0.75)
+        self.assertEqual(list(yellow.GetFieldOfView()), fitted)
+        self.assertTrue(logic.IsPVDiagramViewAsFitted())
+        view.resize(size)
+        self.assertEqual(list(yellow.GetFieldOfView()), fitted)
+        shown = []
+        observer = yellow.AddObserver(vtk.vtkCommand.ModifiedEvent,
+                                      lambda node, event: shown.append(list(node.GetFieldOfView())))
+        figure = slicer.qSlicerAstroFigureMaker().renderView(view)
+        yellow.RemoveObserver(observer)
+        self.assertFalse(figure.isNull())
+        self.assertTrue(shown)
+        for fieldOfView in shown:
+            self.assertAlmostEqual(fieldOfView[1] / fieldOfView[0], fitted[1] / fitted[0], delta=0.01)
+        self.assertEqual(list(yellow.GetFieldOfView()), fitted)
+
         # the Yellow view shows it; moving a point updates it without fitting
         # the view again (the zoom of the user kept)
         yellowComposite = slicer.mrmlScene.GetNodeByID("vtkMRMLSliceCompositeNodeYellow")

@@ -58,6 +58,14 @@ public:
   virtual ~qMRMLSliceAstroWidgetPrivate();
 
   void init();
+
+public slots:
+  /// New size of the slice view. Slicer keeps the height of the field of view
+  /// and sets its width for square pixels; the view of a dataset expanded to
+  /// the view (FitSlices, e.g. a PV diagram), whose pixels are not square,
+  /// keeps its field of view instead: it stays expanded, and zoomed as it was.
+  void setSliceViewSize(const QSize& size);
+  void resetSliceViewSize();
 };
 
 #endif
