@@ -174,6 +174,22 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
                         labels.append((float(actor.GetInput().split()[0]) * factor, unit, actor.GetPosition()[1]))
         return labels
 
+    def assertAxisLines(self, sliceName="Yellow"):
+        """The two axis lines of a slice view, over its whole width and height."""
+        sliceView = slicer.app.layoutManager().sliceWidget(sliceName).sliceView()
+        sliceView.forceRender()
+        manager = sliceView.displayableManagerByClassName("vtkMRMLAstroTwoDAxesDisplayableManager")
+        actors = manager.vtkMarkerRenderer().GetActors2D()
+        lines = [actors.GetItemAsObject(index) for index in range(actors.GetNumberOfItems())]
+        lines = [actor for actor in lines if not actor.IsA("vtkTextActor")]
+        self.assertTrue(lines)
+        polyData = lines[-1].GetMapper().GetInput()
+        points = [polyData.GetPoint(index) for index in range(polyData.GetNumberOfPoints())]
+        width, height = sliceView.mrmlSliceNode().GetDimensions()[:2]
+        segments = list(zip(points[0::2], points[1::2]))
+        self.assertTrue(any(start[1] == end[1] and end[0] - start[0] > 0.9 * width for start, end in segments))
+        self.assertTrue(any(start[0] == end[0] and end[1] - start[1] > 0.9 * height for start, end in segments))
+
     def assertSpectralAxisOfCube(self, cube, pvDiagram):
         """The rows of the PV diagram (shown in the Yellow view) have the
         values the cube shows, whatever the coordinates chosen for it, on the
@@ -198,6 +214,7 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
             astroLogic.SetDisplaySpectralAxis(cube, option)
             slicer.app.processEvents()
             labels = self.spectralLabels()
+            self.assertAxisLines()
             self.assertGreaterEqual(len(labels), 2, option)
             for shown, unit, y in labels:
                 self.assertEqual(unit, expectedUnit)

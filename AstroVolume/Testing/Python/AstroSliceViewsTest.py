@@ -216,6 +216,29 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         renderWindow.RemoveObserver(tag)
         return renders[0]
 
+    # the axis lines: pixels from the bottom and from the left side of the view
+    AXIS = 5.
+
+    def assertAxisLines(self, view, message):
+        """The two axis lines from their corner to the ends of the view, all
+        the ticks start on them; an outline under lines and ticks."""
+        ticks, _ = self.axesActors(view)
+        width, height = view.mrmlSliceNode().GetDimensions()[:2]
+        points = [ticks.GetPoint(i)[:2] for i in range(ticks.GetNumberOfPoints())]
+        segments = list(zip(points[0::2], points[1::2]))
+        corner = (self.AXIS, self.AXIS)
+        self.assertIn((corner, (float(width), self.AXIS)), segments, f"{message}: horizontal axis")
+        self.assertIn((corner, (self.AXIS, float(height))), segments, f"{message}: vertical axis")
+        for start, _ in segments:
+            self.assertIn(self.AXIS, start, message)
+            self.assertGreaterEqual(min(start), self.AXIS, message)
+        renderer = view.displayableManagerByClassName("vtkMRMLAstroTwoDAxesDisplayableManager").vtkMarkerRenderer()
+        actors = renderer.GetActors2D()
+        lines = [actors.GetItemAsObject(i) for i in range(actors.GetNumberOfItems())]
+        lines = [actor for actor in lines if not actor.IsA("vtkTextActor")]
+        self.assertEqual(len(lines), 2, message)
+        self.assertGreater(lines[0].GetProperty().GetLineWidth(), lines[1].GetProperty().GetLineWidth())
+
     def axesActors(self, view):
         """Polydata of the ticks and visible labels of the WCS axes."""
         displayableManager = view.displayableManagerByClassName("vtkMRMLAstroTwoDAxesDisplayableManager")
@@ -287,12 +310,13 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         bottom, left = self.majorTicks(view)
         _, labels = self.axesActors(view)
         self.assertGreaterEqual(len(labels), 2, message)
+        self.assertAxisLines(view, message)
         self.assertLabelsOnTicks(view, bottom, left, message)
         for side, positions, axis in (("bottom", bottom, horizontalAxis), ("left", left, verticalAxis)):
             self.assertGreaterEqual(len(positions), 2, f"{message}: {side} ticks")
             def value(position):
-                world = self.worldAt(sliceNode, volumeNode, position, 0.) if side == "bottom" \
-                    else self.worldAt(sliceNode, volumeNode, 0., position)
+                world = self.worldAt(sliceNode, volumeNode, position, self.AXIS) if side == "bottom" \
+                    else self.worldAt(sliceNode, volumeNode, self.AXIS, position)
                 return world[axis]
             values = np.array([value(position) for position in positions])
             if axis == 0:
@@ -582,6 +606,7 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
         self.assertGreaterEqual(len(pvBottom), 2, "PV: offset ticks")
         self.assertGreaterEqual(len(pvLeft), 2, "PV: velocity ticks")
         self.assertLabelsOnTicks(view, pvBottom, pvLeft, "PV")
+        self.assertAxisLines(view, "PV")
         sliceNode.SetOrientation("XY")
         widget.sliceLogic().FitSliceToAll()
         self.waitForRenders(view)
@@ -825,10 +850,10 @@ class AstroSliceViewsTestTest(ScriptedLoadableModuleTest):
                                 f"{message}: {first[4]} and {second[4]} overlap")
             centres = [0.5 * (label[2 * side] + label[2 * side + 1]) for label in labels]
             texts = [label[4] for label in labels]
-            world = [self.worldAt(sliceNode, volumeNode, *((centre, 0.) if side == 0 else (0., centre)))[axis]
+            world = [self.worldAt(sliceNode, volumeNode, *((centre, self.AXIS) if side == 0 else (self.AXIS, centre)))[axis]
                      for centre in centres]
-            pixel = abs(self.worldAt(sliceNode, volumeNode, *((centres[0] + 1., 0.) if side == 0 else
-                                                              (0., centres[0] + 1.)))[axis] - world[0])
+            pixel = abs(self.worldAt(sliceNode, volumeNode, *((centres[0] + 1., self.AXIS) if side == 0 else
+                                                              (self.AXIS, centres[0] + 1.)))[axis] - world[0])
             if axis == 2:
                 values = [float(re.match(r"-?[\d.]+", text).group()) for text in texts]
                 unit = "km/s" if "km/s" in texts[0] else "MHz"

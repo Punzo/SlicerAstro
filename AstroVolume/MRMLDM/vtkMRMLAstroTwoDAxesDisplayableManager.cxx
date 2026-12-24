@@ -158,15 +158,18 @@ public:
                            int rulerType, int fontSize);
   /// Axes of the celestial and spectral orientations (XY, XZ, ZY) and of the
   /// PV slices (PVMajor, PVMinor, Reformat containing the spectral axis):
-  /// ticks where the bottom and left sides of the view cross the
-  /// coordinate values. Returns false if not drawn.
+  /// ticks where the axis lines, near the bottom and left sides of the view,
+  /// cross the coordinate values. Returns false if not drawn.
   template <class DisplayNodeType>
   bool UpdateWCSAxes(vtkMRMLSliceNode* sliceNode, vtkMRMLSliceLayerLogic* sliceLayerLogic,
                      DisplayNodeType* displayNode, int viewWidthPixel, int viewHeightPixel,
                      int majorTickMin, int majorTickMax, int minorTickMin, int minorTickMax,
                      int rulerType, int fontSize);
   void AddTick(double x0, double y0, double x1, double y1);
-  void FinishTicks(int rulerType);
+  /// The two axis lines, along the bottom and the left sides of the view at
+  /// axisPosition pixels from them, and the look of the lines and ticks (the
+  /// same for all the views: sky, position-velocity, maps, PV diagrams)
+  void FinishAxes(int viewWidthPixel, int viewHeightPixel, int axisPosition, int rulerType);
   /// Label of a tick: centred below the tick of the horizontal axis (x: tick
   /// position), or right of the vertical axis, centred on the tick (y: tick position)
   void AddAxisLabel(const std::string& text, int x, int y, int fontSize, bool horizontalAxis);
@@ -191,6 +194,9 @@ public:
   vtkSmartPointer<vtkPolyData> twoDAxesPolyData;
   vtkSmartPointer<vtkActor2D> twoDAxesActor;
   vtkSmartPointer<vtkPolyDataMapper2D> twoDAxesMapper;
+  /// (under the lines and ticks)
+  vtkSmartPointer<vtkActor2D> OutlineActor;
+  vtkSmartPointer<vtkPolyDataMapper2D> OutlineMapper;
   vtkSmartPointer<vtkCollection> col;
 
   /// text actors of the labels (in MarkerRenderer); the first
@@ -246,6 +252,8 @@ vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::vtkInternal(vtkMRMLAstroTwo
   this->twoDAxesPolyData = vtkSmartPointer<vtkPolyData>::New();
   this->twoDAxesActor = vtkSmartPointer<vtkActor2D>::New();
   this->twoDAxesMapper = vtkSmartPointer<vtkPolyDataMapper2D>::New();
+  this->OutlineActor = vtkSmartPointer<vtkActor2D>::New();
+  this->OutlineMapper = vtkSmartPointer<vtkPolyDataMapper2D>::New();
   this->col = vtkSmartPointer<vtkCollection>::New();
   this->app = nullptr;
   this->Color = vtkSmartPointer<vtkDoubleArray>::New();
@@ -273,10 +281,12 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::ShowActors(bool show)
     }
   if (show)
     {
+    this->MarkerRenderer->AddViewProp(this->OutlineActor);
     this->MarkerRenderer->AddViewProp(this->twoDAxesActor);
     }
   else
     {
+    this->MarkerRenderer->RemoveViewProp(this->OutlineActor);
     this->MarkerRenderer->RemoveViewProp(this->twoDAxesActor);
     }
   this->ActorsAddedToRenderer = show;
@@ -332,8 +342,11 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::SetupMarkerRenderer()
 //---------------------------------------------------------------------------
 void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::SetupAxes()
 {
-  this->twoDAxesActor->PickableOff();
-  this->twoDAxesActor->DragableOff();
+  for (vtkActor2D* actor : {this->OutlineActor.GetPointer(), this->twoDAxesActor.GetPointer()})
+    {
+    actor->PickableOff();
+    actor->DragableOff();
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -597,8 +610,12 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::AddTick(double x0, dou
 }
 
 //---------------------------------------------------------------------------
-void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::FinishTicks(int rulerType)
+void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::FinishAxes(int viewWidthPixel, int viewHeightPixel,
+                                                                     int axisPosition, int rulerType)
 {
+  this->AddTick(axisPosition, axisPosition, viewWidthPixel, axisPosition);
+  this->AddTick(axisPosition, axisPosition, axisPosition, viewHeightPixel);
+
   this->twoDAxesPoints->Modified();
   this->twoDAxesCellArray->Modified();
   this->twoDAxesPolyData->SetPoints(this->twoDAxesPoints);
@@ -606,19 +623,28 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::FinishTicks(int rulerT
   this->twoDAxesPolyData->Modified();
   this->twoDAxesMapper->SetInputData(this->twoDAxesPolyData);
   this->twoDAxesActor->SetMapper(this->twoDAxesMapper);
-  this->twoDAxesActor->GetProperty()->SetLineWidth(
-    std::max(1., (rulerType == vtkMRMLAbstractViewNode::RulerTypeThick ? 3. : 1.) * this->PixelScale));
-  this->twoDAxesActor->GetProperty()->SetColor(this->Color->GetValue(0),
-                                               this->Color->GetValue(1),
-                                               this->Color->GetValue(2));
+  const double lineWidth =
+    std::max(1., (rulerType == vtkMRMLAbstractViewNode::RulerTypeThick ? 3. : 1.) * this->PixelScale);
+  this->twoDAxesActor->GetProperty()->SetLineWidth(lineWidth);
+  const double* color = this->Color->GetPointer(0);
+  this->twoDAxesActor->GetProperty()->SetColor(color[0], color[1], color[2]);
+
+  // an outline, as the shadow of the labels: lines and ticks are readable over
+  // bright emission too
+  this->OutlineMapper->SetInputData(this->twoDAxesPolyData);
+  this->OutlineActor->SetMapper(this->OutlineMapper);
+  this->OutlineActor->GetProperty()->SetLineWidth(lineWidth + 2. * std::max(1., this->PixelScale));
+  const double outline = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2] > 0.4 ? 0. : 1.;
+  this->OutlineActor->GetProperty()->SetColor(outline, outline, outline);
+  this->OutlineActor->GetProperty()->SetOpacity(0.6);
 }
 
 //---------------------------------------------------------------------------
 namespace
 {
 //---------------------------------------------------------------------------
-/// Values of a coordinate along a side of the view (bottom: y = 0, left:
-/// x = 0), sampled every few pixels: positions (pixels along the side) and
+/// Values of a coordinate along an axis line (near the bottom or the left side
+/// of the view), sampled every few pixels: positions (pixels along the side) and
 /// values (NaN where the WCS is not defined)
 struct SideSamples
 {
@@ -628,13 +654,18 @@ struct SideSamples
 
 const double SIDE_SAMPLING_PIXELS = 8.;
 
+/// Distance of the labels from the bottom (labels of the horizontal axis) and
+/// from the left side (vertical axis) of the view
+const int HORIZONTAL_LABEL_PIXELS = 18;
+const int VERTICAL_LABEL_PIXELS = 23;
+
 //---------------------------------------------------------------------------
 /// Display coordinates (the display options of the coordinates: sky frame,
-/// spectral axis and frame; one call for all the samples) of the points of a
-/// side of the view
+/// spectral axis and frame; one call for all the samples) of the points of an
+/// axis line, axisPosition pixels from the bottom (horizontal) or left side
 template <class DisplayNodeType>
 bool SampleSideWorld(DisplayNodeType* displayNode, vtkGeneralTransform* xyToIJK,
-                     bool horizontal, int lengthPixel,
+                     bool horizontal, int axisPosition, int lengthPixel,
                      std::vector<double>& positions, std::vector<double>& world)
 {
   if (!displayNode->GetDisplayWCSStruct() || lengthPixel <= 0)
@@ -650,7 +681,7 @@ bool SampleSideWorld(DisplayNodeType* displayNode, vtkGeneralTransform* xyToIJK,
     {
     const double position = std::min(sample * SIDE_SAMPLING_PIXELS, static_cast<double>(lengthPixel));
     positions[sample] = position;
-    double xyz[3] = {horizontal ? position : 0., horizontal ? 0. : position, 0.};
+    double xyz[3] = {horizontal ? position : axisPosition, horizontal ? axisPosition : position, 0.};
     double ijk[3] = {0., 0., 0.};
     xyToIJK->TransformPoint(xyz, ijk);
     // IJK (voxel centers from 0) to FITS pixel coordinates (from 1)
@@ -852,13 +883,17 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
       double ijk[3] = {(offset + offsetStep * quarter / 4.) / cdelt1 + crpix1 - 1., rowA, 0.};
       double xy[3] = {0., 0., 0.};
       ijkToXY->TransformPoint(ijk, xy);
+      if (xy[0] < majorTickMin)
+        {
+        continue;
+        }
       this->AddTick(xy[0], quarter == 0 ? majorTickMin : minorTickMin,
                     xy[0], quarter == 0 ? majorTickMax : minorTickMax);
       }
     }
   for (const std::pair<double, std::string>& label : offsetLabels)
     {
-    this->AddAxisLabel(label.second, static_cast<int>(label.first), static_cast<int>(15 * this->PixelScale), fontSize, true);
+    this->AddAxisLabel(label.second, static_cast<int>(label.first), static_cast<int>(HORIZONTAL_LABEL_PIXELS * this->PixelScale), fontSize, true);
     }
 
   double fields[3] = {0., -1., 0.};
@@ -871,6 +906,10 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
       FindCrossings(spectral, value + spectralStep * quarter / 4., crossings);
       for (double position : crossings)
         {
+        if (position < majorTickMin)
+          {
+          continue;
+          }
         this->AddTick(quarter == 0 ? majorTickMin : minorTickMin, position,
                       quarter == 0 ? majorTickMax : minorTickMax, position);
         // labels away from the corners of the view
@@ -878,13 +917,13 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdatePVDiagramAxes(
             position <= viewHeightPixel - fontSize * this->PixelScale / 2.)
           {
           this->AddAxisLabel(spectralDisplay->GetTickLabel(2, value, spectralStep, fields),
-                             static_cast<int>(20 * this->PixelScale), static_cast<int>(position), fontSize, false);
+                             static_cast<int>(VERTICAL_LABEL_PIXELS * this->PixelScale), static_cast<int>(position), fontSize, false);
           }
         }
       }
     }
 
-  this->FinishTicks(rulerType);
+  this->FinishAxes(viewWidthPixel, viewHeightPixel, majorTickMin, rulerType);
   return true;
 }
 
@@ -1014,7 +1053,7 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
 
     std::vector<double> world;
     SideSamples samples;
-    if (!SampleSideWorld(displayNode, xyToIJK, horizontal, lengthPixel, samples.Positions, world))
+    if (!SampleSideWorld(displayNode, xyToIJK, horizontal, majorTickMin, lengthPixel, samples.Positions, world))
       {
       continue;
       }
@@ -1126,6 +1165,10 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
         const double tickMax = quarter == 0 ? majorTickMax : minorTickMax;
         for (double position : crossings)
           {
+          if (position < majorTickMin)
+            {
+            continue;
+            }
           if (horizontal)
             {
             this->AddTick(position, tickMin, position, tickMax);
@@ -1141,8 +1184,8 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
     for (const std::pair<double, std::string>& label : labels)
       {
       const int position = static_cast<int>(label.first);
-      this->AddAxisLabel(label.second, horizontal ? position : static_cast<int>(20 * this->PixelScale),
-                         horizontal ? static_cast<int>(15 * this->PixelScale) : position, fontSize, horizontal);
+      this->AddAxisLabel(label.second, horizontal ? position : static_cast<int>(VERTICAL_LABEL_PIXELS * this->PixelScale),
+                         horizontal ? static_cast<int>(HORIZONTAL_LABEL_PIXELS * this->PixelScale) : position, fontSize, horizontal);
       }
     }
 
@@ -1150,10 +1193,7 @@ bool vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateWCSAxes(
     {
     return false;
     }
-  // axis lines along the two sides
-  this->AddTick(0., majorTickMin, viewWidthPixel, majorTickMin);
-  this->AddTick(majorTickMin, 0., majorTickMin, viewHeightPixel);
-  this->FinishTicks(rulerType);
+  this->FinishAxes(viewWidthPixel, viewHeightPixel, majorTickMin, rulerType);
   return true;
 }
 
@@ -1332,21 +1372,23 @@ void vtkMRMLAstroTwoDAxesDisplayableManager::vtkInternal::UpdateAxes()
       return;
       }
 
+    // from the side of the view: the axis lines (at the minimum) are not under
+    // the frame of the active view
     int MinorTickMin = 0, MinorTickMax = 0, MajorTickMin = 0, MajorTickMax = 0;
     int internalFontSize = this->fontSize;
     switch (type)
       {
       case vtkMRMLAbstractViewNode::RulerTypeThin:
-        MinorTickMin = 2;
-        MinorTickMax = 7;
-        MajorTickMin = 2;
-        MajorTickMax = 12;
+        MinorTickMin = 5;
+        MinorTickMax = 10;
+        MajorTickMin = 5;
+        MajorTickMax = 15;
         break;
       case vtkMRMLAbstractViewNode::RulerTypeThick:
-        MinorTickMin = 3;
-        MinorTickMax = 9;
-        MajorTickMin = 3;
-        MajorTickMax = 14;
+        MinorTickMin = 6;
+        MinorTickMax = 12;
+        MajorTickMin = 6;
+        MajorTickMax = 17;
         internalFontSize *= 1.5;
         break;
       }
