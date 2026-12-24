@@ -191,5 +191,6 @@ developer_guide/continuous_integration
 about/whats_new
 about/roadmap
 about/citing
+about/credits
 about/license
 ```
