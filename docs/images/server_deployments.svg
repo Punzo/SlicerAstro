@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 398" font-family="Lato, Helvetica, Arial, sans-serif" role="img" aria-label="Three ways to run SlicerAstro on a server: one user with one GPU, several users sharing one GPU, several users with one GPU each. Every user has a container">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d4ed8"/></marker>
+    <marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <pattern id="g" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#dbeafe"/><path d="M12 0H0V12" fill="none" stroke="#3b82f6" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="960" height="398" rx="10" fill="#ffffff"/>
+  <text x="168.0" y="30" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700">A. One user</text>
+  <rect x="20" y="136" width="296" height="222" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="480.0" y="30" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700">B. Several users, one GPU</text>
+  <rect x="332" y="136" width="296" height="222" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="792.0" y="30" font-size="17" fill="#0f172a" text-anchor="middle" font-weight="700">C. Several users, several GPUs</text>
+  <rect x="644" y="136" width="296" height="222" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <g transform="translate(136 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M168 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="122" y="158" width="92" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="168.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="168.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">container</text>
+  <path d="M168 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="88" y="244" width="160" height="38" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="168.0" y="268" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">GPU</text>
+  <g transform="translate(354 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M386 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="343" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="386.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="386.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 1</text>
+  <path d="M386 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <g transform="translate(448 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M480 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="437" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="480.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="480.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 2</text>
+  <path d="M480 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <g transform="translate(542 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M574 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="531" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="574.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="574.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 3</text>
+  <path d="M574 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="343" y="244" width="274" height="38" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="480.0" y="268" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">GPU, shared: memory and time</text>
+  <g transform="translate(666 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M698 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="655" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="698.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="698.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 1</text>
+  <path d="M698 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="655" y="244" width="86" height="38" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="698.0" y="268" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">GPU 1</text>
+  <g transform="translate(760 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M792 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="749" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="792.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="792.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 2</text>
+  <path d="M792 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="749" y="244" width="86" height="38" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="792.0" y="268" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">GPU 2</text>
+  <g transform="translate(854 48)"><rect x="5.68" width="52.54" height="35.5" rx="2.84" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="31.95" cy="17.75" rx="15.62" ry="8.52" transform="rotate(-25 31.95 17.75)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="31.95" cy="17.75" rx="9.23" ry="4.26" transform="rotate(-25 31.95 17.75)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 38.34H63.9L59.64 43.31H4.26Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M886 96V152" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <rect x="843" y="158" width="86" height="52" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="886.0" y="180" font-size="13.5" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="886.0" y="198" font-size="12.5" fill="#475569" text-anchor="middle" font-weight="400">user 3</text>
+  <path d="M886 214V238" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="843" y="244" width="86" height="38" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="886.0" y="268" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">GPU 3</text>
+  <rect x="32" y="302" width="272" height="42" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="168.0" y="328" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="400">data folder</text>
+  <rect x="344" y="302" width="272" height="42" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="480.0" y="328" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="400">one data folder, read-only</text>
+  <rect x="656" y="302" width="272" height="42" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="792.0" y="328" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="400">one data folder, read-only</text>
+  <text x="168" y="382" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">a workstation, or a small server</text>
+  <text x="480" y="382" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">for cubes well below the GPU memory</text>
+  <text x="792" y="382" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">for large cubes and many users</text>
+</svg>

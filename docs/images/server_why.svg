@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" font-family="Lato, Helvetica, Arial, sans-serif" role="img" aria-label="Without a server every user copies the 100 GB cube. With a server the cube stays next to SlicerAstro and only the video of the window travels to the browsers">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d4ed8"/></marker>
+    <marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker>
+    <pattern id="g" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#dbeafe"/><path d="M12 0H0V12" fill="none" stroke="#3b82f6" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="960" height="390" rx="10" fill="#ffffff"/>
+  <text x="20" y="32" font-size="19" fill="#0f172a" text-anchor="start" font-weight="700">Without a server: the data travel</text>
+  <text x="500" y="32" font-size="19" fill="#0f172a" text-anchor="start" font-weight="700">With a server: only the pictures travel</text>
+  <path d="M480 18V372" stroke="#e2e8f0" stroke-width="2"/>
+  <rect x="20" y="60" width="180" height="290" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="110" y="86" font-size="15" fill="#0f172a" text-anchor="middle" font-weight="700">Data archive</text>
+  <rect x="62" y="110" width="96" height="96" fill="url(#g)" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="110" y="232" font-size="15" fill="#0f172a" text-anchor="middle" font-weight="400">cube of 100 GB</text>
+  <text x="110" y="300" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">every user needs</text>
+  <text x="110" y="318" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">the disk, the RAM</text>
+  <text x="110" y="336" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">and the GPU for it</text>
+  <path d="M206 150L326 100" fill="none" stroke="#b45309" stroke-width="4" marker-end="url(#a)"/>
+  <rect x="336" y="74" width="44" height="44" fill="url(#g)" stroke="#1d4ed8" stroke-width="2"/>
+  <g transform="translate(388 70)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M206 205L326 200" fill="none" stroke="#b45309" stroke-width="4" marker-end="url(#a)"/>
+  <rect x="336" y="174" width="44" height="44" fill="url(#g)" stroke="#1d4ed8" stroke-width="2"/>
+  <g transform="translate(388 170)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M206 260L326 300" fill="none" stroke="#b45309" stroke-width="4" marker-end="url(#a)"/>
+  <rect x="336" y="274" width="44" height="44" fill="url(#g)" stroke="#1d4ed8" stroke-width="2"/>
+  <g transform="translate(388 270)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <text x="262" y="60" font-size="14" fill="#7c2d12" text-anchor="middle" font-weight="400">a copy of 100 GB</text>
+  <text x="262" y="78" font-size="14" fill="#7c2d12" text-anchor="middle" font-weight="400">for each user</text>
+  <rect x="500" y="60" width="250" height="290" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="625" y="86" font-size="15" fill="#0f172a" text-anchor="middle" font-weight="700">Server next to the data</text>
+  <rect x="516" y="118" width="84" height="84" fill="url(#g)" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="558" y="222" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="400">cube of 100 GB</text>
+  <path d="M604 160H632" fill="none" stroke="#b45309" stroke-width="3" marker-end="url(#a)"/>
+  <rect x="638" y="118" width="96" height="84" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="686" y="144" font-size="14" fill="#0f172a" text-anchor="middle" font-weight="700">SlicerAstro</text>
+  <text x="686" y="163" font-size="13" fill="#7c2d12" text-anchor="middle" font-weight="400">RAM, CPU</text>
+  <text x="686" y="181" font-size="13" fill="#7c2d12" text-anchor="middle" font-weight="400">and GPU</text>
+  <text x="625" y="300" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">the cube is read, analysed</text>
+  <text x="625" y="318" font-size="14" fill="#475569" text-anchor="middle" font-weight="400">and drawn here</text>
+  <path d="M740 160L848 96" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <g transform="translate(858 70)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M740 160L848 196" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <g transform="translate(858 170)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <path d="M740 160L848 296" fill="none" stroke="#1d4ed8" stroke-width="2" marker-end="url(#b)"/>
+  <g transform="translate(858 270)"><rect x="7.04" width="65.12" height="44" rx="3.52" fill="#1e1b4b" stroke="#334155" stroke-width="2"/><ellipse cx="39.6" cy="22.0" rx="19.36" ry="10.56" transform="rotate(-25 39.6 22.0)" fill="#60a5fa" fill-opacity=".55"/><ellipse cx="39.6" cy="22.0" rx="11.44" ry="5.28" transform="rotate(-25 39.6 22.0)" fill="#fbbf24" fill-opacity=".85"/><path d="M0 47.52H79.2L73.92 53.68H5.28Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.5"/></g>
+  <text x="800" y="300" font-size="14" fill="#1d4ed8" text-anchor="middle" font-weight="400">video</text>
+  <text x="800" y="318" font-size="14" fill="#1d4ed8" text-anchor="middle" font-weight="400">of the</text>
+  <text x="800" y="336" font-size="14" fill="#1d4ed8" text-anchor="middle" font-weight="400">window</text>
+</svg>

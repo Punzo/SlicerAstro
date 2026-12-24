@@ -1,0 +1,11 @@
+/* The theme keeps every cell of a table on one line: long tables are cut at
+   the right border of the page. */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+    white-space: normal;
+}
+
+/* (options of a command, one per line) */
+.wy-table-responsive table td:first-child code.literal {
+    white-space: nowrap;
+}
