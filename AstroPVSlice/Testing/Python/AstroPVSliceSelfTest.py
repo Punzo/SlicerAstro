@@ -226,6 +226,13 @@ class AstroPVSliceSelfTestTest(ScriptedLoadableModuleTest):
         along /= np.linalg.norm(along)
         self.assertLess(abs(float(np.dot(normal, along))), 1e-3, (normal, along))
         self.assertLess(abs(normal[1]), 1e-3, normal)
+        # the line is drawn on the map and in 3D, not in the slices it cuts
+        # (it would be a bar over their image and axis)
+        lineDisplay = line.GetDisplayNode()
+        self.assertTrue(lineDisplay.IsDisplayableInView("vtkMRMLSliceNodeRed"))
+        self.assertTrue(lineDisplay.IsDisplayableInView("vtkMRMLViewNode1"))
+        self.assertFalse(lineDisplay.IsDisplayableInView("vtkMRMLSliceNodeYellow"))
+        self.assertFalse(lineDisplay.IsDisplayableInView("vtkMRMLSliceNodeGreen"))
 
         # cameras of the 3D view: sky, along the line, facing the PV plane
         self.delayDisplay("3D view")

@@ -733,8 +733,9 @@ bool vtkSlicerAstroPVDiagramLogic::PreparePath(vtkMRMLAstroPVDiagramParametersNo
     display->SetSelectedColor(0., 0.66, 1.);
     display->EndModify(wasModifyingDisplay);
     }
-  // on the maps of the cube: not drawn on a PV diagram (also in Red or Green)
-  vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(path);
+  // on the maps of the cube: not drawn on a PV diagram nor in the
+  // position-velocity views (also in Red or Green)
+  vtkSlicerAstroVolumeLogic::SetMapMarkups(path);
   this->UpdatePathCurveType(pnode);
   this->ConstrainPath(pnode);
   return true;

@@ -534,10 +534,38 @@ std::set<std::string> PVDiagramViewNodeIDs(vtkMRMLScene* scene, vtkMRMLNode* rem
   return views;
 }
 
-// The views of a markups display node for the slice views showing a PV
-// diagram (pvViews): the views wanted by the owner of the markups (those it
-// set, or those set here and the views removed), without the PV diagram
-// views for markups in the space of the cubes
+// The plane of the slice view contains the spectral axis (A): XZ, ZY and the
+// PV slices
+bool ContainsSpectralAxis(vtkMRMLSliceNode* sliceNode)
+{
+  vtkMatrix4x4* sliceToRAS = sliceNode->GetSliceToRAS();
+  const double normal[3] = {sliceToRAS->GetElement(0, 2), sliceToRAS->GetElement(1, 2),
+                            sliceToRAS->GetElement(2, 2)};
+  return std::abs(normal[1]) < 1.e-3 * vtkMath::Norm(normal);
+}
+
+// IDs of the slice views whose plane contains the spectral axis
+std::set<std::string> SpectralViewNodeIDs(vtkMRMLScene* scene)
+{
+  std::set<std::string> views;
+  std::vector<vtkMRMLNode*> sliceNodes;
+  scene->GetNodesByClass("vtkMRMLSliceNode", sliceNodes);
+  for (vtkMRMLNode* node : sliceNodes)
+    {
+    vtkMRMLSliceNode* sliceNode = vtkMRMLSliceNode::SafeDownCast(node);
+    if (sliceNode && sliceNode->GetID() && ContainsSpectralAxis(sliceNode))
+      {
+      views.insert(sliceNode->GetID());
+      }
+    }
+  return views;
+}
+
+// The views of a markups display node without some slice views (pvViews:
+// those showing a PV diagram, also the position-velocity slices for markups
+// of a map): the views wanted by the owner of the markups (those it set, or
+// those set here and the views removed), without these views for markups in
+// the space of the cubes
 void ApplyPVDiagramViews(vtkMRMLDisplayNode* display, bool cubeSpace, const std::set<std::string>& pvViews)
 {
   vtkMRMLScene* scene = display->GetScene();
@@ -644,8 +672,16 @@ void ApplyPVDiagramViews(vtkMRMLDisplayNode* display, bool cubeSpace, const std:
 // guard: the changes of the views modify the display nodes, observed
 bool UpdatingPVDiagramViews = false;
 
-void UpdateMarkupsViews(vtkMRMLMarkupsNode* markupsNode, const std::set<std::string>& pvViews)
+// pvDiagramViews: the slice views showing a PV diagram; spectralViews: those
+// containing the spectral axis
+void UpdateMarkupsViews(vtkMRMLMarkupsNode* markupsNode, const std::set<std::string>& pvDiagramViews,
+                        const std::set<std::string>& spectralViews)
 {
+  std::set<std::string> pvViews = pvDiagramViews;
+  if (markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetMapMarkupsAttributeName()))
+    {
+    pvViews.insert(spectralViews.begin(), spectralViews.end());
+    }
   const bool cubeSpace =
     markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetCubeSpaceMarkupsAttributeName()) != nullptr;
   for (int index = 0; index < markupsNode->GetNumberOfDisplayNodes(); index++)
@@ -667,14 +703,15 @@ void UpdateAllMarkupsViews(vtkMRMLScene* scene, vtkMRMLNode* removed)
     return;
     }
   UpdatingPVDiagramViews = true;
-  const std::set<std::string> pvViews = PVDiagramViewNodeIDs(scene, removed);
+  const std::set<std::string> pvDiagramViews = PVDiagramViewNodeIDs(scene, removed);
+  const std::set<std::string> spectralViews = SpectralViewNodeIDs(scene);
   std::vector<vtkMRMLNode*> markupsNodes;
   scene->GetNodesByClass("vtkMRMLMarkupsNode", markupsNodes);
   for (vtkMRMLNode* node : markupsNodes)
     {
     if (vtkMRMLMarkupsNode* markupsNode = vtkMRMLMarkupsNode::SafeDownCast(node))
       {
-      UpdateMarkupsViews(markupsNode, pvViews);
+      UpdateMarkupsViews(markupsNode, pvDiagramViews, spectralViews);
       }
     }
   UpdatingPVDiagramViews = false;
@@ -696,9 +733,23 @@ void vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(vtkMRMLMarkupsNode* markupsN
   if (scene && !UpdatingPVDiagramViews)
     {
     UpdatingPVDiagramViews = true;
-    UpdateMarkupsViews(markupsNode, PVDiagramViewNodeIDs(scene));
+    UpdateMarkupsViews(markupsNode, PVDiagramViewNodeIDs(scene), SpectralViewNodeIDs(scene));
     UpdatingPVDiagramViews = false;
     }
+}
+
+//----------------------------------------------------------------------------
+void vtkSlicerAstroVolumeLogic::SetMapMarkups(vtkMRMLMarkupsNode* markupsNode)
+{
+  if (!markupsNode)
+    {
+    return;
+    }
+  if (!markupsNode->GetAttribute(vtkSlicerAstroVolumeLogic::GetMapMarkupsAttributeName()))
+    {
+    markupsNode->SetAttribute(vtkSlicerAstroVolumeLogic::GetMapMarkupsAttributeName(), "1");
+    }
+  vtkSlicerAstroVolumeLogic::SetCubeSpaceMarkups(markupsNode);
 }
 
 //----------------------------------------------------------------------------
@@ -731,16 +782,20 @@ void vtkSlicerAstroVolumeLogic::ObserveViewsOfMarkups(vtkMRMLNode* node)
     {
     // GetNodesByClass empties the list it fills: one list per class
     std::vector<vtkMRMLNode*> markupsNodes;
+    std::vector<vtkMRMLNode*> sliceNodes;
     scene->GetNodesByClass("vtkMRMLSliceCompositeNode", nodes);
+    scene->GetNodesByClass("vtkMRMLSliceNode", sliceNodes);
     scene->GetNodesByClass("vtkMRMLMarkupsNode", markupsNodes);
+    nodes.insert(nodes.end(), sliceNodes.begin(), sliceNodes.end());
     nodes.insert(nodes.end(), markupsNodes.begin(), markupsNodes.end());
     }
   for (vtkMRMLNode* observed : nodes)
     {
     std::vector<unsigned long> wanted;
-    if (vtkMRMLSliceCompositeNode::SafeDownCast(observed))
+    if (vtkMRMLSliceCompositeNode::SafeDownCast(observed) || vtkMRMLSliceNode::SafeDownCast(observed))
       {
-      // the volumes shown in the slice views (a PV diagram or not)
+      // the volumes shown in the slice views (a PV diagram or not) and their
+      // orientations
       wanted = {vtkCommand::ModifiedEvent};
       }
     else if (vtkMRMLMarkupsNode::SafeDownCast(observed))
@@ -765,6 +820,7 @@ void vtkSlicerAstroVolumeLogic::ObserveViewsOfMarkups(vtkMRMLNode* node)
     }
   if (!scene->IsImporting() && !scene->IsBatchProcessing())
     {
+    this->SpectralViews = SpectralViewNodeIDs(scene);
     vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(scene);
     }
 }
@@ -1654,9 +1710,9 @@ void vtkSlicerAstroVolumeLogic::OnMRMLSceneNodeAdded(vtkMRMLNode* node)
     vtkSlicerAstroVolumeLogic::UpdateAstroMeasurements(markupsNode);
     }
   // markups in the space of the cubes not drawn in the slice views showing a
-  // PV diagram (their views follow the volumes of the slice views; a new view
-  // is added to the markups shown in all the views)
-  if (node->IsA("vtkMRMLMarkupsNode") || node->IsA("vtkMRMLSliceCompositeNode"))
+  // PV diagram (their views follow the volumes and the orientations of the
+  // slice views; a new view is added to the markups shown in all the views)
+  if (node->IsA("vtkMRMLMarkupsNode") || node->IsA("vtkMRMLSliceCompositeNode") || node->IsA("vtkMRMLSliceNode"))
     {
     this->ObserveViewsOfMarkups(node);
     }
@@ -7481,6 +7537,21 @@ void vtkSlicerAstroVolumeLogic::ProcessMRMLNodesEvents(vtkObject* caller, unsign
   if (volumePropertyNode && event == vtkCommand::ModifiedEvent)
     {
     this->EnsureVolumePropertyTransferFunctionGaps(volumePropertyNode);
+    return;
+    }
+  // a slice view turned (its node is modified often, e.g. while panning: only
+  // when it starts or stops to contain the spectral axis): markups of a map
+  // not drawn in the position-velocity views
+  vtkMRMLSliceNode* sliceNode = vtkMRMLSliceNode::SafeDownCast(caller);
+  if (sliceNode && event == vtkCommand::ModifiedEvent)
+    {
+    vtkMRMLScene* scene = this->GetMRMLScene();
+    if (scene && !scene->IsImporting() && !scene->IsBatchProcessing() && sliceNode->GetID() &&
+        ContainsSpectralAxis(sliceNode) != (this->SpectralViews.count(sliceNode->GetID()) > 0))
+      {
+      this->SpectralViews = SpectralViewNodeIDs(scene);
+      vtkSlicerAstroVolumeLogic::UpdateMarkupsInPVDiagramViews(scene);
+      }
     return;
     }
   // a slice view shows another volume (a PV diagram or not), or the views of

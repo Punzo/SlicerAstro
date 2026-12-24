@@ -483,6 +483,34 @@ class AstroPVDiagramSelfTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(list(roiDisplay.GetViewNodeIDs()), [yellowID])
         self.assertTrue(roiDisplay.GetShowInAllViewsByDefault())
 
+        # markups of a map (a line, a path): not in the views containing the
+        # spectral axis either, back when they are turned to the sky; the box
+        # stays there
+        roiDisplay.RemoveAllViewNodeIDs()
+        line = scene.AddNewNodeByClass("vtkMRMLMarkupsLineNode", "line")
+        line.CreateDefaultDisplayNodes()
+        astroLogic.SetMapMarkups(line)
+        lineDisplay = line.GetDisplayNode()
+        yellowOrientation = yellow.GetOrientation()
+        red = scene.GetNodeByID(redID)
+        redOrientation = red.GetOrientation()
+        red.SetOrientation("XY")
+        for orientation, spectral in (("XZ", True), ("XY", False), ("ZY", True), ("XY", False)):
+            yellow.SetOrientation(orientation)
+            slicer.app.processEvents()
+            self.assertEqual(lineDisplay.IsDisplayableInView(yellowID), not spectral, orientation)
+            self.assertTrue(roiDisplay.IsDisplayableInView(yellowID), orientation)
+            for viewID in (redID, threeDID):
+                self.assertTrue(lineDisplay.IsDisplayableInView(viewID), (orientation, viewID))
+        # on a PV diagram neither, whatever the orientation of the view
+        showInYellow(pvDiagram)
+        self.assertFalse(lineDisplay.IsDisplayableInView(yellowID))
+        showInYellow(cube)
+        self.assertTrue(lineDisplay.IsDisplayableInView(yellowID))
+        scene.RemoveNode(line)
+        yellow.SetOrientation(yellowOrientation)
+        red.SetOrientation(redOrientation)
+
         # the owner changes the views meanwhile (all the views): its choice,
         # without the PV diagram view
         showInYellow(pvDiagram)

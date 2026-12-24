@@ -30,6 +30,7 @@
 // Slicer includes
 #include <atomic>
 #include <functional>
+#include <set>
 #include <string>
 #include <vtkSlicerVolumesLogic.h>
 #include <vtkCommand.h>
@@ -458,11 +459,21 @@ public:
   /// longer show a PV diagram (the views set by the owner of the markups are
   /// kept otherwise).
   static void SetCubeSpaceMarkups(vtkMRMLMarkupsNode* markupsNode);
+  /// Attribute of the markups drawn on a map of a data cube (the line of the
+  /// PV slice, the path of the PV diagram)
+  static const char* GetMapMarkupsAttributeName() { return "SlicerAstro.MapMarkups"; }
+  /// Mark markups as drawn on a map: as SetCubeSpaceMarkups, and not drawn
+  /// either in the slice views containing the spectral axis (XZ, ZY, PV
+  /// slices). The markups lie in the plane of the map, at one spectral value
+  /// without meaning: seen from its side they are only a bar over the image
+  /// and the axis. They are given back to the views turned to the sky.
+  static void SetMapMarkups(vtkMRMLMarkupsNode* markupsNode);
   /// Return true if the slice view shows a PV diagram (its background volume
   /// has DATAMODEL PVDIAGRAM)
   static bool IsPVDiagramView(vtkMRMLSliceNode* sliceNode);
   /// The views of the display nodes of all the markups of the scene updated
-  /// for the slice views showing a PV diagram (see SetCubeSpaceMarkups).
+  /// for the slice views showing a PV diagram (see SetCubeSpaceMarkups) and,
+  /// for markups of a map, those with the spectral axis (see SetMapMarkups).
   /// Called by the logic when the views change.
   static void UpdateMarkupsInPVDiagramViews(vtkMRMLScene* scene);
 
@@ -1262,7 +1273,10 @@ protected:
   /// Measurements of the markups computed again when the active volume
   /// changes (its WCS is used)
   void UpdateAllAstroMeasurements();
-  /// Observe the slice composite nodes and the markups (all of them, or only
+  /// Slice views containing the spectral axis at the last update of the views
+  /// of the markups
+  std::set<std::string> SpectralViews;
+  /// Observe the slice views and the markups (all of them, or only
   /// node) for the views of the markups in the space of the cubes (see
   /// SetCubeSpaceMarkups), and update these views
   void ObserveViewsOfMarkups(vtkMRMLNode* node = nullptr);
