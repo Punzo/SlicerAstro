@@ -49,6 +49,8 @@
 #include <vtkCommand.h>
 #include <vtkDoubleArray.h>
 #include <vtkImageData.h>
+#include <vtkImageMapToColors.h>
+#include <vtkImageMapToWindowLevelAddon.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
@@ -61,8 +63,90 @@ const double vtkMRMLAstroVolumeDisplayNode::CONTOURSCOLOR_INVALID[3] = {1., 0.73
 vtkMRMLNodeNewMacro(vtkMRMLAstroVolumeDisplayNode);
 
 //----------------------------------------------------------------------------
+namespace
+{
+// Set the entry 0 of the colour table for the blank (NaN) pixels, and at
+// least the entry 1 for the valid ones
+template <class T>
+void KeepFirstEntryForBlanks(vtkImageData* input, vtkImageData* output, int extent[6])
+{
+  const int components = input->GetNumberOfScalarComponents();
+  for (int z = extent[4]; z <= extent[5]; z++)
+    {
+    for (int y = extent[2]; y <= extent[3]; y++)
+      {
+      const T* value = static_cast<const T*>(input->GetScalarPointer(extent[0], y, z));
+      unsigned char* entry = static_cast<unsigned char*>(output->GetScalarPointer(extent[0], y, z));
+      for (int x = extent[0]; x <= extent[1]; x++, value += components, entry++)
+        {
+        if (std::isnan(*value))
+          {
+          *entry = 0;
+          }
+        else if (*entry == 0)
+          {
+          *entry = 1;
+          }
+        }
+      }
+    }
+}
+
+// Entries of the colour table for the values of the image. The values below
+// the range of the colours have the lowest colour, never the one of the blank
+// pixels (the first entry, dark in the table of the velocity fields): data
+// are not shown as missing.
+class vtkAstroImageMapToWindowLevel : public vtkImageMapToWindowLevelAddon
+{
+public:
+  static vtkAstroImageMapToWindowLevel* New();
+  vtkTypeMacro(vtkAstroImageMapToWindowLevel, vtkImageMapToWindowLevelAddon);
+
+protected:
+  vtkAstroImageMapToWindowLevel() = default;
+  ~vtkAstroImageMapToWindowLevel() override = default;
+
+  void ThreadedRequestData(vtkInformation* request, vtkInformationVector** inputVector,
+                           vtkInformationVector* outputVector, vtkImageData*** inData,
+                           vtkImageData** outData, int outExt[6], int id) override
+  {
+    this->Superclass::ThreadedRequestData(request, inputVector, outputVector, inData, outData, outExt, id);
+    vtkImageData* input = inData[0][0];
+    vtkImageData* output = outData[0];
+    if (this->GetLookupTable() || output->GetNumberOfScalarComponents() != 1)
+      {
+      return;
+      }
+    if (input->GetScalarType() == VTK_FLOAT)
+      {
+      KeepFirstEntryForBlanks<float>(input, output, outExt);
+      }
+    else if (input->GetScalarType() == VTK_DOUBLE)
+      {
+      KeepFirstEntryForBlanks<double>(input, output, outExt);
+      }
+  }
+
+private:
+  vtkAstroImageMapToWindowLevel(const vtkAstroImageMapToWindowLevel&) = delete;
+  void operator=(const vtkAstroImageMapToWindowLevel&) = delete;
+};
+vtkStandardNewMacro(vtkAstroImageMapToWindowLevel);
+} // end of anonymous namespace
+
+//----------------------------------------------------------------------------
 vtkMRMLAstroVolumeDisplayNode::vtkMRMLAstroVolumeDisplayNode()
 {
+  // the filter of the superclass, with the first colour only for the blanks
+  vtkImageMapToWindowLevelAddon* mapToWindowLevel = vtkAstroImageMapToWindowLevel::New();
+  mapToWindowLevel->SetOutputFormat(this->MapToWindowLevelColors->GetOutputFormat());
+  mapToWindowLevel->SetWindow(this->MapToWindowLevelColors->GetWindow());
+  mapToWindowLevel->SetLevel(this->MapToWindowLevelColors->GetLevel());
+  mapToWindowLevel->SetMappingMode(this->MapToWindowLevelColors->GetMappingMode());
+  this->MapToColors->SetInputConnection(mapToWindowLevel->GetOutputPort());
+  this->MapToWindowLevelColors->Delete();
+  this->MapToWindowLevelColors = mapToWindowLevel;
+
   this->SpaceQuantities = vtkStringArray::New();
   this->SpaceQuantities->SetName("Tokens");
   this->SpaceQuantities->SetNumberOfValues(3);

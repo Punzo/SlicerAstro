@@ -582,6 +582,26 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertEqual(displayNode.GetColorNode().GetName(), "Observatory")
         velocityField = self.loadCube("display_mom1", data[:1], extraCards=[("DATAMODEL", "FIRSTMOMENTMAP")])
         self.assertEqual(velocityField.GetDisplayNode().GetColorNode().GetName(), "Doppler")
+        # the first (dark) colour only for the blank pixels: the values below the
+        # range of the colours have the lowest colour, not shown as missing
+        from vtk.util.numpy_support import vtk_to_numpy
+        for node in (velocityField, volume):
+            fieldDisplay = node.GetDisplayNode()
+            window = (fieldDisplay.GetWindow(), fieldDisplay.GetLevel())
+            fieldDisplay.SetWindowLevel(1.0, 0.5)
+            table = fieldDisplay.GetColorNode().GetLookupTable()
+            # the node got its colours before it was in the scene: its image has
+            # the table only from here (the views do it for their own copy)
+            fieldDisplay.SetAndObserveColorNodeID(fieldDisplay.GetColorNodeID())
+            fieldDisplay.GetOutputImageDataConnection().GetProducer().Update()
+            image = fieldDisplay.GetOutputImageData()
+            colours = vtk_to_numpy(image.GetPointData().GetScalars()).copy()
+            voxels = vtk_to_numpy(node.GetImageData().GetPointData().GetScalars())
+            entries = [np.round(255 * np.array(table.GetTableValue(index)[:3])) for index in (0, 1, 255)]
+            for pixels, entry in ((np.isnan(voxels), 0), (voxels <= 0.0, 1), (voxels >= 1.0, 2)):
+                self.assertTrue(pixels.any())
+                np.testing.assert_allclose(colours[pixels][:, :3], np.tile(entries[entry], (pixels.sum(), 1)), atol=1)
+            fieldDisplay.SetWindowLevel(*window)
         self.assertAlmostEqual(displayNode.GetWindow(), loadedWindow[1] - loadedWindow[0], places=5)
         self.assertAlmostEqual(displayNode.GetLevel(), (loadedWindow[1] + loadedWindow[0]) / 2, places=5)
         centres, counts = vtk.vtkDoubleArray(), vtk.vtkDoubleArray()

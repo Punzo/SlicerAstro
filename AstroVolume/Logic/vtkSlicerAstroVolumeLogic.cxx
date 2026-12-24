@@ -1055,8 +1055,8 @@ struct ColorMapDefinition
   const char* Description;
   const ColorMapStop* Stops;
   int NumberOfStops;
-  /// first entry dark: blank (NaN) pixels of maps, shown with the lowest
-  /// colour of the table, stay in the background
+  /// first entry dark: only for the blank (NaN) pixels of maps (see
+  /// vtkMRMLAstroVolumeDisplayNode), they stay in the background
   bool DarkFirstEntry;
 };
 
