@@ -125,14 +125,14 @@ def zoom3D(factor=1.4, azimuth=0.0, elevation=0.0, index=0):
 def hideRendering(wb):
     """Only the volume rendering hidden (the eye of the 3D view bar): the
     masks stay in the 3D view."""
-    bar = wb.views.bars.get("3D0")
+    bar = wb.views.bars.get(threeDKey())
     if bar is not None and bar.visibilityButton.checked:
         bar.visibilityButton.click()
     wait(0.5)
 
 
-def arrange(wb, channel=44):
-    """The channel maps on a channel with emission (44: the two galaxies and
+def arrange(wb, channel=41):
+    """The channel maps on a channel with emission (41: the two galaxies and
     the tail of WEIN069) and every slice view fitted to its data."""
     wb.scrubberBar.scrubber.currentIndex = channel
     wait(0.5)
@@ -409,6 +409,21 @@ def drawLasso(view, center, radius, steps=48, beforeRelease=None, path=None):
     wait(1.0)
 
 
+def segmentVoxels(mask, segmentID, cube):
+    """The voxels of a segment on the grid of its cube (the function of
+    slicer.util leaves warnings in the error log, whose button is in the
+    pictures)."""
+    import numpy as np
+    from vtk.util.numpy_support import vtk_to_numpy
+    voxels = np.zeros(cube.GetImageData().GetDimensions()[::-1], bool)
+    image = slicer.vtkOrientedImageData()
+    if mask.GetBinaryLabelmapRepresentation(segmentID, image) and image.GetNumberOfPoints():
+        i0, i1, j0, j1, k0, k1 = image.GetExtent()
+        part = vtk_to_numpy(image.GetPointData().GetScalars()).reshape(k1 - k0 + 1, j1 - j0 + 1, i1 - i0 + 1)
+        voxels[k0:k1 + 1, j0:j1 + 1, i0:i1 + 1] = part != 0
+    return voxels
+
+
 def shot_cloudlasso():
     """The Cloud Lasso: a lasso drawn in the 3D view around the largest
     galaxy of WEIN069 (the cube seen along the spectral axis: all its
@@ -432,7 +447,7 @@ def shot_cloudlasso():
     largest, largestCount = None, -1
     for index in range(segmentation.GetNumberOfSegments()):
         segmentID = segmentation.GetNthSegmentID(index)
-        voxels = slicer.util.arrayFromSegmentBinaryLabelmap(mask, segmentID, cube)
+        voxels = segmentVoxels(mask, segmentID, cube)
         if int(voxels.sum()) > largestCount:
             largest, largestCount, largestVoxels = segmentID, int(voxels.sum()), voxels
     # its voxels (the segments share one labelmap, whose bounds are the
@@ -451,15 +466,15 @@ def shot_cloudlasso():
     wait(1.0)
     arrange(wb)
     # the 3D view along the velocity axis, the sky as in the channel maps
-    # (east on the left): Look from > From z of its bar
+    # (east on the left): Look from > the end of the spectral axis, in its bar
     view = threeDView()
     bar = wb.views.bars.get(threeDKey())
     bar.fillAxesMenu()
-    fromZ = [action for action in bar.axesMenu.actions() if action.text == "From z"]
-    fromZ[0].trigger()
+    name = f"From {bar.viewNode.GetAxisLabel(3)}"
+    next(action for action in bar.axesMenu.actions() if action.text == name).trigger()
     view.resetCamera()
     camera = view.cameraNode().GetCamera()
-    camera.Dolly(2.2)
+    camera.Dolly(1.6)
     view.cameraNode().ResetClippingRange()
     view.cameraNode().Modified()
     render(2.0)
@@ -482,7 +497,7 @@ def shot_cloudlasso():
         render(1.0)
         save("workbench_cloudlasso_3d")
     drawLasso(view, None, None, beforeRelease=drawn3D, path=outline)
-    print("ASTRO-SHOT-LASSO voxels", int(slicer.util.arrayFromSegmentBinaryLabelmap(mask, added, cube).sum()),
+    print("ASTRO-SHOT-LASSO voxels", int(segmentVoxels(mask, added, cube).sum()),
           "SoFiA", largestCount)
     # the segment alone in 3D: no volume rendering
     hideRendering(wb)
@@ -514,7 +529,7 @@ def shot_cloudlasso():
         segmentID = segmentation.GetNthSegmentID(index)
         if segmentID in (largest, added, second):
             continue
-        voxels = slicer.util.arrayFromSegmentBinaryLabelmap(mask, segmentID, cube)
+        voxels = segmentVoxels(mask, segmentID, cube)
         j, i = np.nonzero(voxels[channel])
         if len(i) == 0:
             continue
@@ -562,22 +577,87 @@ def shot_measure():
     wb.setViewLayout(1)
     wait(1.0)
     arrange(wb)
+    # both points in the channel shown, on the emission peaks of the galaxies
+    import numpy as np
+    from vtk.util.numpy_support import vtk_to_numpy
     red = slicer.app.layoutManager().sliceWidget("Red").mrmlSliceNode()
-    bounds = [0.0] * 6
-    cube.GetRASBounds(bounds)
-    z = red.GetSliceOffset()
-    width = bounds[1] - bounds[0]
-    height = bounds[3] - bounds[2]
+    toIJK, toRAS = vtk.vtkMatrix4x4(), vtk.vtkMatrix4x4()
+    cube.GetRASToIJKMatrix(toIJK)
+    cube.GetIJKToRASMatrix(toRAS)
+    centre = red.GetSliceToRAS()
+    channel = round(toIJK.MultiplyPoint([centre.GetElement(axis, 3) for axis in range(3)] + [1.0])[2])
+    image = cube.GetImageData()
+    nx, ny, nz = image.GetDimensions()
+    plane = np.nan_to_num(vtk_to_numpy(image.GetPointData().GetScalars()).reshape(nz, ny, nx)[channel])
     line = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLMarkupsLineNode", "Separation")
-    line.AddControlPoint(vtk.vtkVector3d(bounds[1] - 0.18 * width, bounds[2] + 0.55 * height, z))
-    line.AddControlPoint(vtk.vtkVector3d(bounds[0] + 0.06 * width, bounds[2] + 0.45 * height, z))
+    for first, last in ((0, nx // 2), (nx // 2, nx)):
+        y, x = np.unravel_index(np.argmax(plane[:, first:last]), (ny, last - first))
+        line.AddControlPoint(vtk.vtkVector3d(*toRAS.MultiplyPoint([float(x + first), float(y), float(channel), 1.0])[:3]))
     wb.inspector.tabs["Measure"].click()
     wait(1.0)
     wb.inspector.onMeasureSelected(line)
-    arrange(wb)
-    zoom3D(1.8, azimuth=10, elevation=20)
+    zoom3D(1.15, azimuth=10, elevation=20)
     render(2.0)
     save("workbench_measure")
+
+
+def shot_measurements():
+    """A path, a region and an angle in channel maps of NGC 2403, with their
+    values in the Measure tab."""
+    import numpy as np
+    from vtk.util.numpy_support import vtk_to_numpy
+    wb = fresh()
+    cube, = openDataset(wb, "NGC2403")
+    wb.setViewLayout(0)
+    wait(1.0)
+    wb.inspector.tabs["Measure"].click()
+    toRAS = vtk.vtkMatrix4x4()
+    cube.GetIJKToRASMatrix(toRAS)
+    image = cube.GetImageData()
+    nx, ny, nz = image.GetDimensions()
+    voxels = vtk_to_numpy(image.GetPointData().GetScalars()).reshape(nz, ny, nx)
+
+    # the outline of the emission of a channel, from its centre
+    channel = 17
+    plane = np.nan_to_num(voxels[channel])
+    noise = 1.48 * np.median(np.abs(np.nan_to_num(voxels[:3])))
+    y, x = np.nonzero(plane > 12.0 * noise)
+    x0, y0 = np.median(x), np.median(y)
+    angles, radii = np.arctan2(y - y0, x - x0), np.hypot(x - x0, y - y0)
+    outline = []
+    for angle in np.linspace(-np.pi, np.pi, 16, endpoint=False):
+        near = np.abs((angles - angle + np.pi) % (2.0 * np.pi) - np.pi) < 0.15
+        radius = np.percentile(radii[near], 97) + 2.0
+        outline.append((x0 + radius * np.cos(angle), y0 + radius * np.sin(angle)))
+
+    for name, className, channel, points in (
+            ("Path", "vtkMRMLMarkupsCurveNode", 45,
+             ((76, 146), (116, 133), (149, 123), (167, 102), (169, 72), (160, 40))),
+            ("Region", "vtkMRMLMarkupsClosedCurveNode", 17, outline),
+            ("Angle", "vtkMRMLMarkupsAngleNode", 82, ((191, 197), (172, 127), (265, 108)))):
+        wb.scrubberBar.scrubber.currentIndex = channel
+        wait(0.5)
+        wb.fitSliceView(slicer.app.layoutManager().sliceWidget("Red").mrmlSliceNode())
+        node = slicer.mrmlScene.AddNewNodeByClass(className, name)
+        for point in points:
+            node.AddControlPoint(vtk.vtkVector3d(*toRAS.MultiplyPoint([*map(float, point), float(channel), 1.0])[:3]))
+        wait(1.0)
+        wb.inspector.onMeasureSelected(node)
+        # closer, on the markup; the picture: the view and the Measure tab
+        red = slicer.app.layoutManager().sliceWidget("Red").mrmlSliceNode()
+        fieldOfView = red.GetFieldOfView()
+        red.SetFieldOfView(0.62 * fieldOfView[0], 0.62 * fieldOfView[1], fieldOfView[2])
+        bounds = [0.0] * 6
+        node.GetRASBounds(bounds)
+        red.JumpSliceByCentering(*(0.5 * (bounds[2 * axis] + bounds[2 * axis + 1]) for axis in range(3)))
+        render(1.0)
+        window = slicer.util.mainWindow()
+        views = slicer.app.layoutManager().viewport()
+        corner = views.mapTo(window, qt.QPoint(0, 0))
+        path = os.path.join(OUT, f"workbench_measure_{name.lower()}.png")
+        window.grab(qt.QRect(corner.x(), corner.y(), window.width - corner.x(), views.height)).save(path)
+        print(f"ASTRO-SHOT workbench_measure_{name.lower()} {path}")
+        node.GetDisplayNode().SetVisibility(False)
 
 
 def hidePVLine():
@@ -594,7 +674,7 @@ def computeMoments(wb, cube, mask=None):
     the Workbench, as a user: the maps are shown in its views (not with the
     panel of the Moment maps module, which arranges the views its own way)."""
     wb.inspector.tabs["Process"].click()
-    wb.inspector.showStep(2)
+    wb.inspector.stepButtons[2].click()
     wait(1.0)
     panel = find("PipelinePanel_AstroMomentMaps")
     parameters = (find("ParametersNodeComboBox", panel).currentNode()
@@ -643,7 +723,7 @@ def shot_profiles():
     wb = fresh()
     cube, = openDataset(wb, "WEIN069")
     wb.inspector.tabs["Process"].click()
-    wb.inspector.showStep(3)
+    wb.inspector.stepButtons[3].click()
     wait(1.0)
     # the panel of the step in the inspector (its spectrum shows the result)
     panel = find("PipelinePanel_AstroProfiles")
@@ -864,7 +944,7 @@ def shot_contoursdss():
 
 
 CONTOURS_CUBE_LEVELS = "3, 6, 12"
-CONTOURS_CUBE_CHANNEL = 44
+CONTOURS_CUBE_CHANNEL = 41
 CONTOURS_NHI_LEVELS = "25, 50, 100, 200, 300"
 
 
@@ -894,6 +974,56 @@ def shot_scenes():
     save("workbench_scenes")
 
 
+def shot_figures():
+    """The WCS axes and the colour bars of the 2D and 3D views, the
+    coordinates chosen in Inspect, the Export tab."""
+    wb = fresh()
+    cube, = openDataset(wb, "WEIN069")
+    wb.setViewLayout(2)
+    wait(1.0)
+    arrange(wb)
+    bars = wb.views.bars
+    axes = bars[threeDKey()].wcsAxesButton
+    if not axes.checked:
+        axes.click()
+    wb.setActiveView(threeDKey())
+    zoom3D(1.0, azimuth=-35, elevation=15)
+    render(2.0)
+    wb.inspector.tabs["Export"].click()
+    panel = wb.inspector.exportPanel
+    panel.kind.setCurrentIndex(panel.MOVIE)
+    panel.cameraPath.setCurrentIndex(2)
+    wait(1.0)
+    save("workbench_export")
+
+    # the slice and the 3D view side by side, with their colour bars
+    for bar in (bars[threeDKey()], bars["Red"]):
+        if not bar.colorBar.checked:
+            bar.colorBar.click()
+    zoom3D(0.88, azimuth=-20, elevation=15)
+    render(2.0)
+    views = slicer.app.layoutManager().viewport()
+    path = os.path.join(OUT, "workbench_axes.png")
+    views.grab(qt.QRect(0, 0, views.width, views.height // 2)).save(path)
+    print(f"ASTRO-SHOT workbench_axes {path}")
+    for bar in (bars[threeDKey()], bars["Red"]):
+        bar.colorBar.click()
+
+    # other coordinates chosen in Inspect
+    wb.inspector.tabs["Inspect"].click()
+    for name, choice in (("InfoSkyFrame", "Galactic"), ("InfoSpectralAxis", "Optical velocity")):
+        control = find(name, wb.inspector)
+        index = control.findText(choice)
+        if index < 0:
+            raise RuntimeError(f"{name}: no {choice}")
+        control.setCurrentIndex(index)
+    # (longer numbers: more room around the cube)
+    zoom3D(0.75, azimuth=-20, elevation=15)
+    wait(1.0)
+    render(1.0)
+    save("workbench_coordinates")
+
+
 def shot_light():
     """The light theme."""
     wb = fresh("light")
@@ -904,6 +1034,90 @@ def shot_light():
     render(3.0)
     save("workbench_light")
     fresh("dark")
+
+
+def repeatedCube(source, target, times):
+    """A FITS cube repeated along its first two axes: a larger one."""
+    with open(source, "rb") as file:
+        header = b""
+        while not header.rstrip(b" ").endswith(b" END"):
+            header += file.read(2880)
+        cards = [header[i:i + 80] for i in range(0, len(header), 80)]
+        sizes = {card[:8].strip(): int(card[10:30]) for card in cards if card[:5] == b"NAXIS" and card[5:6] != b" "}
+        nx, ny, nz = (sizes[b"NAXIS%d" % axis] for axis in (1, 2, 3))
+        data = np.fromfile(file, ">f4", nx * ny * nz).reshape(nz, ny, nx)
+    for i, card in enumerate(cards):
+        for axis, size in ((1, nx), (2, ny)):
+            if card[:8] == b"NAXIS%d  " % axis:
+                cards[i] = (b"NAXIS%d  = %20d" % (axis, size * times)).ljust(80)
+    with open(target, "wb") as file:
+        file.write(b"".join(cards))
+        for plane in data:
+            file.write(np.tile(plane, (times, times)).tobytes())
+        file.write(b"\0" * (-(data.nbytes * times ** 2) % 2880))
+
+
+def shot_bricks():
+    """Cubes larger than the graphics memory: the row of the settings,
+    NGC2403 rendered from bricks, and the progress of the preparation for a
+    larger cube (NGC2403 repeated, 600 MB, with 0.5 GB set)."""
+    wb = fresh()
+    page = slicer.app.property("SlicerAstroPageHost").showSettings(mainWindow())
+    wait(1.0)
+    row = find("SettingsGPUMemory")
+    area = row.parent()
+    while area is not None and not hasattr(area, "ensureWidgetVisible"):
+        area = area.parent()
+    if area is not None:
+        area.ensureWidgetVisible(row, 0, 200)
+    wait(0.5)
+    saveRegion("workbench_settings_memory", [row.parent()], margin=10)
+    page.closePage()
+    wait(0.5)
+
+    slicer.app.layoutManager().setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutOneUp3DView)
+    openDataset(wb, "NGC2403")
+    bar = wb.views.bars.get(threeDKey())
+    mapper = bar.volumeMapper()
+    zoom3D(1.5, azimuth=30, elevation=25)
+    render(0.5)
+    # after the changes of the view, which set it back to automatic
+    mapper.SetOutOfCoreMode(mapper.OutOfCoreOn)
+    begin = time.time()
+    while (not mapper.GetOutOfCoreActive() or mapper.GetOutOfCoreBuilding()
+           or mapper.GetOutOfCoreRefinementPending()) and time.time() - begin < 60:
+        render(0.1)
+    render(1.0)
+    save("workbench_bricks")
+
+    path = os.path.join(slicer.app.temporaryPath, "Survey.fits")
+    settings = slicer.qSlicerAstroSettingsPage()
+    shots = []
+
+    def watch(caller, event):
+        if not shots and bar.buildProgress is not None and 0.3 < bar.buildProgress < 0.9:
+            shots.append(bar.grab())
+    window = bar.threeDWidget.threeDView().renderWindow()
+    # after the bar, which follows the same event
+    tag = window.AddObserver(vtk.vtkCommand.EndEvent, watch, -1.0)
+    try:
+        settings.setGPUMemoryMegabytes(512)
+        cache = slicer.mrmlScene.GetCacheManager().GetRemoteCacheDirectory()
+        repeatedCube(os.path.join(cache, "NGC2403.fits"), path, 4)
+        slicer.util.loadVolume(path)
+        begin = time.time()
+        while not shots and time.time() - begin < 30:
+            wait(0.05)
+        if not shots:
+            raise RuntimeError("the preparation of the bricks was not seen")
+        target = os.path.join(OUT, "workbench_bricks_progress.png")
+        shots[0].save(target)
+        print(f"ASTRO-SHOT workbench_bricks_progress {target}")
+    finally:
+        window.RemoveObserver(tag)
+        settings.setGPUMemoryMegabytes(0)
+        if os.path.exists(path):
+            os.remove(path)
 
 
 def shot_about():
@@ -917,19 +1131,6 @@ def shot_about():
     wait(1.0)
     save("workbench_about_shortcuts", dialog)
     dialog.close()
-
-
-def shot_open():
-    """Open: a part of a FITS file (extension, pixel and channel ranges)."""
-    wb = fresh()
-    sample("WEIN069")
-    slicer.mrmlScene.Clear(0)
-    wb.refresh()
-    wait(0.5)
-    path = os.path.join(os.path.expanduser(CACHE or ""), "WEIN069.fits")
-    wb.drawer.openPart(path)
-    wait(2.0)
-    save("workbench_open")
 
 
 def clickWidget(widget, point):
@@ -1134,7 +1335,7 @@ def smoothCube(wb, cube):
     """Process > Smooth with the default filter (intensity-driven gradient):
     a smoothed copy of the cube, a product of the dataset."""
     wb.inspector.tabs["Process"].click()
-    wb.inspector.showStep(0)
+    wb.inspector.stepButtons[0].click()
     wait(1.0)
     # the panel of the step in the inspector (the module panel would
     # arrange the views to compare the input and the output)
@@ -1194,10 +1395,36 @@ def shot_products():
     save("workbench_product_drag")
 
 
+def shot_two3dviews():
+    """The layout with two 3D views: WEIN069 and its smoothed copy, with the
+    same camera."""
+    wb = fresh()
+    cube, _ = openDataset(wb, "WEIN069", "WEIN069_MASK")
+    smoothed = smoothCube(wb, cube)
+    wb.onDatasetClicked(cube)
+    wait(1.0)
+    wb.setMaskShown(theMask(cube), False)
+    wb.setViewLayout(5)
+    wait(1.0)
+    first, second = wb.threeDKeys()
+    wb.dropNode(second, smoothed.GetID())
+    arrange(wb)
+    logic = slicer.vtkSlicerAstroVolumeLogic
+    for key in (first, second):
+        camera = logic.GetThreeDViewCameraNode(slicer.mrmlScene, wb.viewNodeID(key))
+        camera.GetCamera().Zoom(1.15)
+        camera.GetCamera().Azimuth(20)
+        camera.GetCamera().Elevation(20)
+        camera.GetCamera().OrthogonalizeViewUp()
+        camera.ResetClippingRange()
+    render(3.0)
+    save("workbench_two_3d_views", slicer.app.layoutManager().viewport())
+
+
 def reprojectPanel(wb):
     """Process > Reproject in the inspector, and its parameters."""
     wb.inspector.tabs["Process"].click()
-    wb.inspector.showStep(6)
+    wb.inspector.stepButtons[6].click()
     wait(1.5)
     panel = find("PipelinePanel_AstroReproject")
     parameters = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLAstroReprojectParametersNode")
@@ -1234,9 +1461,9 @@ def shot_reprojectgalactic():
     parameters.SetSpectralResampleFactor(2.0)
     wait(1.0)
     result = runReprojection(wb, panel, cube)
-    if result is not None:
-        wb.showProduct(result.GetID())
-        wait(1.0)
+    # (the result is shown in place of its input when it is ready)
+    assert result is not None
+    wait(1.0)
     arrange(wb, channel=22)
     zoom3D(1.8, azimuth=20, elevation=25)
     render(3.0)
@@ -1276,9 +1503,9 @@ def shot_reprojectmosaic():
     print("ASTRO-SHOT-GRID", find("GridSummaryLabel", panel).text)
     wait(1.0)
     result = runReprojection(wb, panel, north)
-    if result is not None:
-        wb.showProduct(result.GetID())
-        wait(1.0)
+    # (the result is shown in place of its input when it is ready)
+    assert result is not None
+    wait(1.0)
     arrange(wb, channel=17)
     zoom3D(1.6, azimuth=20, elevation=25)
     render(3.0)
@@ -1485,9 +1712,9 @@ def shot_samp():
         print(f"ASTRO-SHOT samp_screen {screen}")
 
 
-SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_cloudlasso, shot_sources, shot_measure, shot_moments, shot_profiles,
-         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_light, shot_about, shot_subcube, shot_vr, shot_vrmask,
-         shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_reprojectgalactic,
+SHOTS = [shot_home, shot_overview, shot_hero, shot_mask, shot_cloudlasso, shot_sources, shot_measure, shot_measurements, shot_moments, shot_profiles,
+         shot_pvslice, shot_contours, shot_contourscube, shot_contoursdss, shot_scenes, shot_figures, shot_light, shot_bricks, shot_about, shot_subcube, shot_vr, shot_vrmask,
+         shot_vrbutton, shot_errorlog, shot_vrpanel, shot_model, shot_products, shot_two3dviews, shot_reprojectgalactic,
          shot_reprojectmosaic, shot_skysearch, shot_skycutout, shot_skyimages, shot_skypages, shot_samp]
 
 
