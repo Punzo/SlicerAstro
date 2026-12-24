@@ -916,11 +916,10 @@ public:
   ///   previous contours of the target are replaced)
   /// \param colors optional RGB (0-1, 3 components) of each level (of each
   ///   band); by default the contours colour of the source display node
-  /// \param visible3D contours also shown in 3D
   /// \return number of contour segments created; GetLastContoursMessage
   ///   explains a failure (0) or the levels left out (outside the data)
   int CreateContours(vtkMRMLAstroVolumeNode* target, vtkMRMLAstroVolumeNode* source, vtkDoubleArray* levels,
-                     bool bands, bool overlay, vtkDoubleArray* colors = nullptr, bool visible3D = false);
+                     bool bands, bool overlay, vtkDoubleArray* colors = nullptr);
 #ifndef __VTK_WRAP__
   /// CreateContours without blocking the user interface: the reprojection of
   /// other data and the levels are computed in the background (progress and
@@ -930,7 +929,7 @@ public:
   /// Synchronous if synchronous is true. The contours are not made if the
   /// target or the source is removed meanwhile.
   void StartCreateContours(vtkMRMLAstroVolumeNode* target, vtkMRMLAstroVolumeNode* source, vtkDoubleArray* levels,
-                           bool bands, bool overlay, vtkDoubleArray* colors, bool visible3D,
+                           bool bands, bool overlay, vtkDoubleArray* colors,
                            const std::function<void(int created)>& done, bool synchronous = false);
 #endif
   std::string GetLastContoursMessage() { return this->LastContoursMessage; }
@@ -999,10 +998,11 @@ public:
   /// source representation (the segmentation is marked as contours).
   static void PrepareContoursUpdate(vtkMRMLSegmentationNode* segmentationNode);
 
-  /// After adding the contour levels: binary labelmaps (source
-  /// representation) shown in the 2D and 3D views; the closed surfaces are
-  /// removed (slow for large data, see SetContoursSmooth2D). The segmentation
-  /// is marked as contours (not listed as a mask).
+  /// Display of contours, set before the levels are added: binary labelmaps
+  /// (source representation) shown in the slice views only, never in 3D (only
+  /// the masks are shown in 3D); the closed surfaces are removed (slow for
+  /// large data, see SetContoursSmooth2D). The segmentation is marked as
+  /// contours (not listed as a mask).
   static void SetContoursDisplay(vtkMRMLSegmentationNode* segmentationNode);
 
   /// 2D display of contours: closed surfaces (smooth lines, if the segments

@@ -8466,10 +8466,10 @@ double vtkSlicerAstroVolumeLogic::GetHIColumnDensityFactor(vtkMRMLVolumeNode* ma
 //----------------------------------------------------------------------------
 int vtkSlicerAstroVolumeLogic::CreateContours(vtkMRMLAstroVolumeNode* target, vtkMRMLAstroVolumeNode* source,
                                               vtkDoubleArray* levels, bool bands, bool overlay,
-                                              vtkDoubleArray* colors, bool visible3D)
+                                              vtkDoubleArray* colors)
 {
   int created = 0;
-  this->StartCreateContours(target, source, levels, bands, overlay, colors, visible3D,
+  this->StartCreateContours(target, source, levels, bands, overlay, colors,
                             [&created](int count) { created = count; }, true);
   return created;
 }
@@ -8499,7 +8499,7 @@ struct ContoursJob
 //----------------------------------------------------------------------------
 void vtkSlicerAstroVolumeLogic::StartCreateContours(vtkMRMLAstroVolumeNode* target, vtkMRMLAstroVolumeNode* source,
                                                     vtkDoubleArray* levels, bool bands, bool overlay,
-                                                    vtkDoubleArray* colors, bool visible3D,
+                                                    vtkDoubleArray* colors,
                                                     const std::function<void(int created)>& done, bool synchronous)
 {
   this->LastContoursMessage.clear();
@@ -8532,7 +8532,7 @@ void vtkSlicerAstroVolumeLogic::StartCreateContours(vtkMRMLAstroVolumeNode* targ
   // grid of the target: temporary volume) in the background, the segments
   // in the GUI thread
   std::function<void(vtkMRMLAstroVolumeNode*, vtkMRMLAstroVolumeNode*)> contoursOfData =
-    [this, weakTarget, weakSource, sourceID, sourceName, levelValues, colorValues, bands, overlay, visible3D,
+    [this, weakTarget, weakSource, sourceID, sourceName, levelValues, colorValues, bands, overlay,
      finished, synchronous](vtkMRMLAstroVolumeNode* data, vtkMRMLAstroVolumeNode* temporaryVolume)
     {
     vtkMRMLScene* scene = this->GetMRMLScene();
@@ -8619,7 +8619,7 @@ void vtkSlicerAstroVolumeLogic::StartCreateContours(vtkMRMLAstroVolumeNode* targ
 
     // the segments of the contours, in the GUI thread
     std::function<void()> finish = [this, job, weakTarget, weakSource, sourceID, sourceName, colorValues, overlay,
-                                    visible3D, ijkToRAS, removeTemporary, skippedMessage, finished]()
+                                    ijkToRAS, removeTemporary, skippedMessage, finished]()
       {
       removeTemporary();
       vtkMRMLScene* scene = this->GetMRMLScene();
@@ -8649,6 +8649,9 @@ void vtkSlicerAstroVolumeLogic::StartCreateContours(vtkMRMLAstroVolumeNode* targ
         {
         contours->CreateDefaultDisplayNodes();
         }
+      // before the segments are added: Slicer shows a new segment in 3D too,
+      // and a 3D view rendered meanwhile would compute its surface
+      vtkSlicerAstroVolumeLogic::SetContoursDisplay(contours);
 
       // the new contours replace the previous ones: all of them, or with
       // overlay only those of the same data (contours of other data stay)
@@ -8725,14 +8728,12 @@ void vtkSlicerAstroVolumeLogic::StartCreateContours(vtkMRMLAstroVolumeNode* targ
         for (const std::string& segmentID : segmentIDs)
           {
           displayNode->SetSegmentVisibility(segmentID, true);
-          displayNode->SetSegmentVisibility3D(segmentID, visible3D);
+          displayNode->SetSegmentVisibility3D(segmentID, false);
           displayNode->SetSegmentVisibility2DFill(segmentID, false);
           displayNode->SetSegmentVisibility2DOutline(segmentID, true);
           }
         }
 
-      // closed surfaces in 2D, binary labelmaps in 3D (not a mask)
-      vtkSlicerAstroVolumeLogic::SetContoursDisplay(contours);
       if (contours->GetDisplayNode())
         {
         contours->GetDisplayNode()->SetVisibility(true);
@@ -9846,6 +9847,8 @@ void vtkSlicerAstroVolumeLogic::SetContoursDisplay(vtkMRMLSegmentationNode* segm
     {
     displayNode->SetPreferredDisplayRepresentationName2D(labelmapName);
     displayNode->SetPreferredDisplayRepresentationName3D(labelmapName);
+    // contours are lines of the slice views: only the masks are shown in 3D
+    displayNode->SetVisibility3D(false);
     }
 }
 

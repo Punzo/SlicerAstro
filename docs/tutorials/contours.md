@@ -23,11 +23,12 @@ shown, so the two need not have the same pixels, only overlapping sky.
 
 ![Contours of WEIN069 at 3σ, 6σ and 12σ over its channel map](../images/workbench_contours_cube.webp)
 
-The contours are drawn in 3D through the cube: move through the channels
-(the scrubber, or the mouse wheel in the view) and they follow the emission
-from channel to channel. They are a product of WEIN069 in **Datasets**,
+The contours are drawn in every channel of the cube, in the slice views (not
+in the 3D view, which shows the masks): move through the channels (the
+scrubber, or the mouse wheel in the view) and they follow the emission from
+channel to channel. They are a product of WEIN069 in **Datasets**,
 **HI contours · self** (3 levels): a click shows or hides them, a drag onto
-a view showing WEIN069 shows them there, and the list below **Draw
+a slice view showing WEIN069 shows them there, and the list below **Draw
 contours** has an eye per source.
 
 Other settings of the section:

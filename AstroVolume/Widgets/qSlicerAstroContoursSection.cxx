@@ -601,7 +601,7 @@ int qSlicerAstroContoursSection::drawContours()
   // synchronous (scripts): the progress in the run button of the section
   d->DrawButton->runAsActive([this, d, &levels, &colours, &created]()
     {
-    AstroVolumeLogic()->StartCreateContours(d->Volume, d->sourceVolume(), levels, false, true, colours, false,
+    AstroVolumeLogic()->StartCreateContours(d->Volume, d->sourceVolume(), levels, false, true, colours,
                                             [&created](int count) { created = count; }, true);
     });
   this->showContoursResult(created);
@@ -625,7 +625,7 @@ bool qSlicerAstroContoursSection::startDrawContours()
   QPointer<qSlicerAstroContoursSection> self(this);
   d->DrawButton->runAsActive([this, d, &levels, &colours, self]()
     {
-    AstroVolumeLogic()->StartCreateContours(d->Volume, d->sourceVolume(), levels, false, true, colours, false,
+    AstroVolumeLogic()->StartCreateContours(d->Volume, d->sourceVolume(), levels, false, true, colours,
       [self](int count)
       {
       if (self)

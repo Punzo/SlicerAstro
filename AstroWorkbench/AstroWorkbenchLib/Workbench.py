@@ -1558,15 +1558,15 @@ class Workbench:
 
     def dropContours(self, key, productID):
         """Contours (a product of a card) dragged onto a view: as a mask,
-        also in that view if it shows their dataset; the contours of the
-        dataset hidden: in that view only; shown in all the views: as they
-        are. The contours of a dataset share their views."""
+        also in that view if it is a slice view showing their dataset; the
+        contours of the dataset hidden: in that view only; shown in all the
+        views: as they are. The contours of a dataset share their views."""
         volume, contours, sourceID = Contours.fromProductID(productID)
         viewNodeID = self.viewNodeID(key)
         if contours is None or viewNodeID is None or key.startswith("Plot"):
             return
         if not self.visibility.isAllowedIn(contours, viewNodeID):
-            self.statusBar.showMessage(f"Contours over {volume.GetName()}: drop them on a view showing "
+            self.statusBar.showMessage(f"Contours over {volume.GetName()}: drop them on a slice view showing "
                                        f"{volume.GetName()}.")
             return
         shown = self.isMaskShown(contours)

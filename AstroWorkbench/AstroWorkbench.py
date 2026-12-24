@@ -4877,6 +4877,7 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         if others:
             wb.dropNode(others[0], productID)
             self.assertNotIn(wb.viewNodeID(others[0]), contours.GetDisplayNode().GetViewNodeIDs())
+        self.assertFalse(contours.GetDisplayNode().GetVisibility3D())
 
         # dragged: the icon of its row (the data: their preview)
         card = slicer.util.findChild(wb.drawer, f"DatasetCard_{image.GetID()}")
@@ -4897,8 +4898,28 @@ class AstroWorkbenchTest(ScriptedLoadableModuleTest):
         self.process()
         section.setSourceNode(None)
         section.setLevels("3, 6", section.Sigma)
+        # contours only in the slice views: never in 3D, not even while their
+        # segments are added (a 3D view rendered then computes their surface)
+        ownContours = astroLogic.GetContoursSegmentationForVolume(cube, True)
+        in3D = []
+        segmentation = ownContours.GetSegmentation()
+        tag = segmentation.AddObserver(
+            slicer.vtkSegmentation.SegmentAdded,
+            lambda caller, event: in3D.append(bool(ownContours.GetDisplayNode().GetVisibility3D())))
         self.assertEqual(section.drawContours(), 2)
+        segmentation.RemoveObserver(tag)
+        self.assertEqual(in3D, [False, False])
         self.process()
+        # dropped on a 3D view showing the cube: not accepted, they stay in
+        # the slice views
+        threeDKey = wb.threeDKey()
+        self.waitUntil(lambda: threeDKey in wb.shownViews().get(cube.GetID(), set()))
+        self.assertIn(threeDKey, wb.shownViews()[cube.GetID()])
+        ownID = Contours.productID(cube, cube.GetID())
+        wb.dropNode(threeDKey, ownID)
+        self.process()
+        self.assertNotIn(threeDKey, wb.shownViews()[ownID])
+        self.assertNotIn(wb.viewNodeID(threeDKey), ownContours.GetDisplayNode().GetViewNodeIDs())
         own = Contours.contourSources(astroLogic.GetContoursSegmentationForVolume(cube, False))
         self.assertEqual(own.get(cube.GetID()), 2)
         self.assertIn("2 levels drawn", section.status())

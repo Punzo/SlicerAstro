@@ -147,7 +147,7 @@ datasets by name, object or line.
 | click a profile | in the plot, or out of it |
 | right-click a product | rename or delete it (with the products made from it) |
 | the arrow of a card | its products shown or hidden, the dataset not opened |
-| drag a card or a product onto a view | shown in that view only (3D view: a cube rendered; plot view: the spectrum of a cube; a mask or contours: in that view too, if it shows their dataset) |
+| drag a card or a product onto a view | shown in that view only (3D view: a cube rendered; plot view: the spectrum of a cube; a mask: in that view too, if it shows its dataset; contours: the same, but slice views only) |
 
 The **Show** buttons of the result cards in the Process panels do the same
 as a click on the product; they say **Hide** while the product is in a

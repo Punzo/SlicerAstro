@@ -202,7 +202,7 @@ class AstroVolumeSelfTestTest(unittest.TestCase):
     self.assertIsNotNone(contoursNode)
     self.assertEqual(contoursNode.GetName(), "WEIN069_Contours")
     self.assertGreater(contoursNode.GetSegmentation().GetNumberOfSegments(), 0)
-    # Contours: binary labelmaps in 2D and 3D (closed surfaces only with Smooth; 3D hidden by default), not masks
+    # Contours: binary labelmaps (closed surfaces only with Smooth) in the slice views only, never in 3D; not masks
     surfaceName = slicer.vtkSegmentationConverter.GetClosedSurfaceRepresentationName()
     labelmapName = slicer.vtkSegmentationConverter.GetBinaryLabelmapRepresentationName()
     contours = contoursNode.GetSegmentation()
@@ -212,6 +212,7 @@ class AstroVolumeSelfTestTest(unittest.TestCase):
     contoursDisplay = contoursNode.GetDisplayNode()
     self.assertEqual(contoursDisplay.GetPreferredDisplayRepresentationName2D(), labelmapName)
     self.assertEqual(contoursDisplay.GetPreferredDisplayRepresentationName3D(), labelmapName)
+    self.assertFalse(contoursDisplay.GetVisibility3D())
     for segmentID in contours.GetSegmentIDs():
       self.assertFalse(contoursDisplay.GetSegmentVisibility3D(segmentID))
     storageNode = contoursNode.GetStorageNode()

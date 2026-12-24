@@ -254,8 +254,8 @@ class ProgressRing(qt.QWidget):
 
 def visibleBoundsIn3DView(viewNode):
     """RAS bounds of the data shown in a 3D view: the volumes rendered there,
-    the masks and contours, the points (catalogues) and the models visible
-    in it. None if it shows nothing."""
+    the masks, the points (catalogues) and the models visible in it. None if
+    it shows nothing."""
     viewID = viewNode.GetID()
     bounds = [float("inf"), float("-inf")] * 3
 
@@ -1482,9 +1482,9 @@ class ViewVisibility:
     nodes (ShowInAllViewsByDefault off: a display node without views is
     shown nowhere, not everywhere):
 
-    - masks and contours (segmentations) are shown in the views that show
-      their cube (as background or foreground of a slice view, or rendered
-      in a 3D view), plus the views they were dropped on;
+    - masks (segmentations) are shown in the views that show their cube (as
+      background or foreground of a slice view, or rendered in a 3D view),
+      plus the views they were dropped on; contours in the slice views only;
     - a cube dropped on a 3D view is rendered there only.
 
     Leaving the Workbench restores the display nodes (shown in all views)."""
@@ -1609,7 +1609,16 @@ class ViewVisibility:
     def allowedViews(self, segmentation, showing=None):
         """The views a mask can be shown in: those showing its cube or data
         of the same dataset on its grid (e.g. its smoothed copy); all the
-        views for a mask without cube."""
+        views for a mask without cube. Contours: slice views only (only the
+        masks are shown in 3D)."""
+        views = self.viewsOfItsData(segmentation, showing)
+        if slicer.vtkSlicerAstroVolumeLogic.IsContoursSegmentation(segmentation):
+            views -= {node.GetID() for node in slicer.util.getNodesByClass("vtkMRMLViewNode")}
+        return views
+
+    def viewsOfItsData(self, segmentation, showing=None):
+        """The views showing the cube of a segmentation, or data of the same
+        dataset on its grid (all the views without cube)."""
         showing = self.viewsShowing() if showing is None else showing
         reference = segmentation.GetNodeReference(
             slicer.vtkMRMLSegmentationNode.GetReferenceImageGeometryReferenceRole())
