@@ -2,11 +2,19 @@
 
 **Interactive 3D visualization and analysis of astronomical data cubes.**
 
-A spectral-line observation is a cube: two axes on the sky and one in velocity. The gas of a galaxy is
-coherent in this space: a disk, a tidal tail or a filament continues from channel to channel, and the
-noise does not. In a 3D view this emission is easier to recognise and to select; its
-kinematics are then measured with a model. SlicerAstro is built on this idea. It was made for neutral hydrogen (HI) and works with every spectral line in FITS format:
-CO, Hα, the cubes of integral-field spectrographs.
+An observation of a spectral line is a data cube, with two positional dimensions and one spectral dimension. The 3D
+view of a galaxy shows the distribution of its gas and its kinematics at the same time, and gives an immediate
+overview of the structures in the data and of their coherence ([Punzo et al. 2017](https://arxiv.org/abs/1703.06651)).
+A tidal tail is easy to recognise in this view, because its emission is coherent in all three dimensions. The third
+axis is velocity: the view mixes morphology, kinematics and geometry
+([Punzo et al. 2015](https://arxiv.org/abs/1505.06976)); a model is needed to separate them.
+
+Tails, filaments and extraplanar gas are often close to the noise, and they are important to understand how galaxies
+evolve ([Punzo et al. 2016](https://arxiv.org/abs/1609.03782)). Automated pipelines are necessary for large surveys;
+visual inspection remains essential to control their results and to study the complex cases. SlicerAstro is made for
+this work: linked 1D, 2D and 3D views, with interactive filtering, masking and modelling. It was developed for neutral
+hydrogen (HI) and works with any spectral line in FITS format, such as CO, Hα and the cubes of integral-field
+spectrographs.
 
 SlicerAstro is free and open source. It is built on [3D Slicer](https://www.slicer.org) and runs on
 Linux, Windows and macOS, on a server, and in virtual reality.
