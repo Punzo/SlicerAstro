@@ -698,14 +698,14 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         self.assertTrue(logic.GetContourFamilyColors("Amber", 3, colours))
         self.assertEqual((colours.GetNumberOfTuples(), colours.GetNumberOfComponents()), (3, 3))
         np.testing.assert_allclose([colours.GetTuple3(i) for i in range(3)],
-                                   np.array([(255, 236, 196), (242, 178, 76), (184, 104, 16)]) / 255.0, atol=1e-12)
+                                   np.array([(255, 200, 87), (232, 138, 26), (160, 72, 6)]) / 255.0, atol=1e-12)
         self.assertTrue(logic.GetContourFamilyColors("Amber", 9, colours))
-        np.testing.assert_allclose(colours.GetTuple3(1), (np.array((255, 236, 196)) + (246, 194, 108)) / 2 / 255.0,
+        np.testing.assert_allclose(colours.GetTuple3(1), (np.array((255, 200, 87)) + (250, 170, 50)) / 2 / 255.0,
                                    atol=1e-12)
         # an unknown family gives the first one
         unknown = vtk.vtkDoubleArray()
         self.assertTrue(logic.GetContourFamilyColors("No such family", 3, unknown))
-        self.assertEqual(unknown.GetTuple3(2), (184 / 255.0, 104 / 255.0, 16 / 255.0))
+        self.assertEqual(unknown.GetTuple3(2), (160 / 255.0, 72 / 255.0, 6 / 255.0))
         self.assertFalse(logic.GetContourFamilyColors("Amber", 0, unknown))
 
         rng = np.random.default_rng(5)
@@ -725,10 +725,13 @@ class AstroVolumeLogicTestTest(ScriptedLoadableModuleTest):
         logic.GetContourSources(contours, sourceIDs, levels)
         self.assertEqual((sourceIDs.GetNumberOfValues(), sourceIDs.GetValue(0), levels.GetValue(0)),
                          (1, volume.GetID(), 3))
+        # lines of 2 points, whatever the scale of the screen
+        self.assertEqual(contours.GetDisplayNode().GetSliceIntersectionThickness(),
+                         int(2.0 * section.devicePixelRatioF() + 0.5))
         # one colour of the default family (Amber) per level, lowest first
         segmentation = contours.GetSegmentation()
         np.testing.assert_allclose([segmentation.GetNthSegment(i).GetColor() for i in range(3)],
-                                   np.array([(255, 236, 196), (242, 178, 76), (184, 104, 16)]) / 255.0, atol=1e-6)
+                                   np.array([(255, 200, 87), (232, 138, 26), (160, 72, 6)]) / 255.0, atol=1e-6)
         self.assertTrue(logic.GetContourSourceVisibility(contours, volume.GetID()))
 
         # the source row toggles its contours, the delete button removes them

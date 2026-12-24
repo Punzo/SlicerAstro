@@ -7277,6 +7277,10 @@ vtkMRMLSegmentationNode* vtkSlicerAstroVolumeLogic::GetContoursSegmentationForVo
     scene->AddNode(newContours);
     newContours->CreateDefaultDisplayNodes();
     vtkSlicerAstroVolumeLogic::SetContoursDisplay(newContours);
+    if (newContours->GetDisplayNode())
+      {
+      newContours->GetDisplayNode()->SetSliceIntersectionThickness(2);
+      }
     contours = newContours;
     }
   if (contours)
@@ -8265,9 +8269,10 @@ struct ContourFamily
   const char* Name;
   unsigned char Stops[5][3];
 };
+// Lowest level first. Amber and Cyan read on dark noise and on a white source
 const ContourFamily ContourFamilies[5] = {
-  {"Amber", {{255, 236, 196}, {246, 194, 108}, {242, 178, 76}, {217, 140, 36}, {184, 104, 16}}},
-  {"Cyan", {{198, 244, 250}, {128, 226, 238}, {79, 209, 224}, {38, 166, 190}, {16, 120, 150}}},
+  {"Amber", {{255, 200, 87}, {250, 170, 50}, {232, 138, 26}, {200, 104, 12}, {160, 72, 6}}},
+  {"Cyan", {{96, 226, 240}, {60, 204, 222}, {34, 174, 198}, {20, 142, 170}, {10, 104, 136}}},
   {"Deep blue", {{140, 170, 255}, {90, 130, 240}, {53, 80, 176}, {38, 56, 138}, {24, 36, 100}}},
   {"White", {{255, 255, 255}, {230, 234, 242}, {200, 208, 222}, {170, 180, 198}, {140, 150, 170}}},
   {"Observatory ramp", {{43, 63, 140}, {31, 143, 166}, {127, 211, 196}, {242, 178, 76}, {255, 243, 214}}}};

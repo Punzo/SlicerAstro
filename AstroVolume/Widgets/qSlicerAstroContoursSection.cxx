@@ -66,6 +66,7 @@
 #include <qSlicerApplication.h>
 #include <qSlicerModuleManager.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <string>
@@ -567,6 +568,15 @@ void qSlicerAstroContoursSection::showContoursResult(int created)
   const QString message = logic ? QString::fromStdString(logic->GetLastContoursMessage()) : QString();
   if (created > 0)
     {
+    // lines of 2 points, whatever the scale of the screen (thicker ones,
+    // chosen in the Segmentations module, are kept)
+    vtkMRMLSegmentationNode* contours = d->contoursNode(false);
+    if (contours && contours->GetDisplayNode())
+      {
+      vtkMRMLDisplayNode* displayNode = contours->GetDisplayNode();
+      displayNode->SetSliceIntersectionThickness(
+        std::max(displayNode->GetSliceIntersectionThickness(), qRound(2. * this->devicePixelRatioF())));
+      }
     d->Status->setText((created == 1 ? tr("1 level drawn") : tr("%1 levels drawn").arg(created)) +
                        (message.isEmpty() ? QString() : QString::fromUtf8(" · ") + message));
     }
