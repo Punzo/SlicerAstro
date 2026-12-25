@@ -61,7 +61,9 @@ for the visualization. There are two ways to do it:
 
 - **Out-of-core processing.** One node reads the data from the disk and processes them in
   parts. This is a major rework, because 3D Slicer assumes that the whole volume is loaded in
-  the RAM (in a `vtkImageData` object).
+  the RAM (in a `vtkImageData` object). The FITS format is also a limit: it stores a cube
+  channel by channel, so a small 3D block is spread over a large part of the file. See
+  [Cubes larger than the RAM](../user_guide/large_cubes/how_it_works.md#cubes-larger-than-the-ram).
 - **High-performance computing (HPC).** Many processors and GPUs work on the data in parallel.
 
 The best choice depends on the data and on the task. A good combination of the two makes the

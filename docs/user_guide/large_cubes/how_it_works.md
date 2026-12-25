@@ -96,13 +96,10 @@ They differ in two points: where the volume is kept, and who chooses the bricks.
 
 For SlicerAstro this means:
 
-- a cube must fit in the RAM. For a larger one, [open a part of it](open_a_part.md);
+- a cube must fit in the RAM. For a larger one, [open a part of it](open_a_part.md), or see
+  [what reading from the disk would need](#cubes-larger-than-the-ram);
 - with an opaque colour function, a part of the memory of the card goes to bricks that you do not see. This does not
   happen with the maximum or the minimum intensity, where every voxel along the line of sight counts.
-
-SlicerAstro could be extended to read the bricks from the hard disk too, for cubes larger than the RAM. This is a major rework:
-3D Slicer, on which SlicerAstro is built, assumes that the whole volume is loaded in the RAM, in one `vtkImageData` object, and
-its views and tools read the data from there. See the [roadmap](../../about/roadmap.md).
 
 In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too, but it also tests which ones are hidden.
 
@@ -113,5 +110,30 @@ In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too
 - Gobbetti, E., Marton, F., Iglesias Guitián, J. A. 2008, *A single-pass GPU ray casting framework for interactive out-of-core
   rendering of massive volumetric datasets*, The Visual Computer, 24, 797,
   doi:[10.1007/s00371-008-0261-9](https://doi.org/10.1007/s00371-008-0261-9).
+
+## Cubes larger than the RAM
+
+SlicerAstro could be extended to read the bricks from the hard disk, directly from the FITS file and without a second copy of the
+cube. There are two obstacles.
+
+**3D Slicer.** 3D Slicer, on which SlicerAstro is built, assumes that the whole volume is loaded in the RAM, in one `vtkImageData`
+object, and its views and tools read the data from there. To change this is a major rework.
+
+**The FITS format.** A FITS image is stored row by row and channel by channel. This is good to read one channel, but not to read a
+brick, whose voxels are far from each other in the file.
+
+:::{admonition} The limit of FITS: one brick is spread over the file
+:class: important
+
+A brick of 128 × 128 × 128 voxels is only 8 MB, but in a FITS file it is made of **16,384 separate pieces** of 512 bytes. In the
+cube of the [SKA Science Data Challenge 2](https://arxiv.org/abs/2303.07943) (5851 × 5851 × 6668 voxels, 0.9 TB) these pieces are
+spread over **17 GB** of the file. A view needs hundreds of bricks.
+:::
+
+Formats that can store a cube in blocks, such as HDF5, Zarr and the CASA image, do not have this limit: a block is read in one
+piece. A compressed FITS file can be stored in blocks too, but by default each block is a single row.
+
+With FITS, the bricks would have to be read in large groups, many channels at a time. The coarser levels also need one complete
+read of the file. See the [roadmap](../../about/roadmap.md).
 
 Next: [Masks of large cubes](masks.md).
