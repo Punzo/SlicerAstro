@@ -3,5 +3,5 @@
 \ingroup SlicerAstro_QtModules
 AstroProfiles module generates datacube profiles given a selection or segmentation. <br> <br>
 Users documents are available at the following
-<a href="https://github.com/Punzo/SlicerAstro/wiki/AstroProfiles-Module">link</a>.
+<a href="https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astroprofiles.html">link</a>.
 */

@@ -3,5 +3,5 @@
 \ingroup SlicerAstro_QtModules
 AstroMomentMaps module generates 0th, 1st and 2nd moment maps given a selection or segmentation. <br> <br>
 Users documents are available at the following
-<a href="https://github.com/Punzo/SlicerAstro/wiki/AstroMomentMaps-Module">link</a>.
+<a href="https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astromomentmaps.html">link</a>.
 */

@@ -74,7 +74,7 @@ QString qSlicerAstroModelingModule::helpText()const
          "(https://github.com/editeodoro/Bbarolo, Di Teodoro & Fraternali 2015). "
          "SlicerAstro uses a branch of 3DBarolo 1.8 (https://github.com/Punzo/Bbarolo, "
          "branch slicerastro-1.8). "
-         "Documentation: https://slicerastro.readthedocs.io/en/latest/user_guide/modules/astromodeling.html";
+         "Documentation: https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astromodeling.html";
 }
 
 //-----------------------------------------------------------------------------

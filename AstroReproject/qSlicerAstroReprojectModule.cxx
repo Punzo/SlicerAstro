@@ -99,7 +99,7 @@ QString qSlicerAstroReprojectModule::helpText()const
     "reproject is Python, CASA is too big to add as a dependency, and Montage works with command-line "
     "programs on FITS files, for optical and infrared mosaics. The exact overlap uses the code of astropy "
     "reproject, derived from Montage (BSD-3).</p>"
-    "<p>Documentation: https://slicerastro.readthedocs.io/en/latest/user_guide/modules/astroreproject.html</p>");
+    "<p>Documentation: https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astroreproject.html</p>");
 }
 
 //-----------------------------------------------------------------------------

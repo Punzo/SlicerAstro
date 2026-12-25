@@ -3,5 +3,5 @@
 \ingroup SlicerAstro_QtModules
 The AstroVolume Module loads and adjusts display parameters of astronomical datasets (FITS file). <br> <br>
 Users documents are available at the following
-<a href="https://github.com/Punzo/SlicerAstro/wiki/AstroVolume-Module">link</a>.
+<a href="https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astrovolume.html">link</a>.
 */

@@ -9,7 +9,7 @@ import vtk
 
 import slicer
 
-DOCUMENTATION_URL = "https://slicerastro.readthedocs.io"
+DOCUMENTATION_URL = "https://www.davidepunzo.com/SlicerAstro/"
 ISSUES_URL = "https://github.com/Punzo/SlicerAstro/issues"
 SOURCE_URL = "https://github.com/Punzo/SlicerAstro"
 
@@ -221,7 +221,7 @@ class AboutDialog(qt.QDialog):
         footerLayout = qt.QHBoxLayout(footer)
         footerLayout.setContentsMargins(22, 12, 22, 12)
         for text, url, icon, tip in (
-                ("Documentation", DOCUMENTATION_URL, "help", "Open the user guide and the tutorials in the web browser"),
+                ("Documentation", DOCUMENTATION_URL, "help", "Open the user guide, with its examples, in the web browser"),
                 ("Report an issue", ISSUES_URL, "warning",
                  "Report a bug or ask for a feature on GitHub (copy the versions above into the report)"),
                 ("Source", SOURCE_URL, "link", "Open the source code of SlicerAstro on GitHub")):

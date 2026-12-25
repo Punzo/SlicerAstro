@@ -7,5 +7,5 @@ tool with a PVSlice linked both with the 2D and 3D views.
 For creating a PV Diagram (i.e., a curvilinear PV and able to save it as
 fits file), please navigate to the AstroPVDiagram module. <br> <br>
 Users documents are available at the following
-<a href="https://github.com/Punzo/SlicerAstro/wiki/AstroPVSlice-Module">link</a>.
+<a href="https://www.davidepunzo.com/SlicerAstro/user_guide/modules/astropvslice.html">link</a>.
 */
