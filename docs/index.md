@@ -19,6 +19,9 @@ spectrographs.
 SlicerAstro is free and open source. It is built on [3D Slicer](https://www.slicer.org) and runs on
 Linux, Windows and macOS, on a server, and in virtual reality.
 
+These pages are also an [ebook](https://www.davidepunzo.com/SlicerAstro/SlicerAstro.epub) (EPUB), to read them without a
+connection.
+
 ![The AstroWorkbench of SlicerAstro](_static/AstroWorkbench.png)
 
 ::::{grid} 1 1 3 3

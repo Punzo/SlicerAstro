@@ -1,12 +1,22 @@
-# Build the documentation (Sphinx, warnings are errors) on changes. The
-# documentation is published by Read the Docs (.readthedocs.yaml).
+# Build the documentation (Sphinx, warnings are errors) on changes, and publish
+# the one of main on GitHub Pages: the web pages and the ebook
+# (https://www.davidepunzo.com/SlicerAstro/).
 name: Documentation
 
 on:
   push:
-    paths: ["docs/**", ".readthedocs.yaml", ".github/workflows/docs.yml"]
+    # (docs/conf.py reads the version, the colours, the fonts and the icons of SlicerAstro)
+    paths: &paths
+      - "docs/**"
+      - "CMakeLists.txt"
+      - "SlicerAstroIcon.png"
+      - "AstroVolume/Widgets/qSlicerAstroTheme.cxx"
+      - "AstroVolume/Widgets/Resources/Fonts/**"
+      - "AstroVolume/Widgets/Resources/Icons/Astro/**"
+      - "AstroVolume/Widgets/Resources/Logo/**"
+      - ".github/workflows/docs.yml"
   pull_request:
-    paths: ["docs/**", ".readthedocs.yaml", ".github/workflows/docs.yml"]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -15,12 +25,36 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
       - run: pip install -r docs/requirements.txt
-      # the formats that Read the Docs builds (web pages, ebook)
       - run: sphinx-build -W --keep-going -d docs/_build/doctrees -b html docs docs/_build/html
-      - run: sphinx-build -W --keep-going -d docs/_build/doctrees -b epub docs docs/_build/epub
+      - run: sphinx-build -W --keep-going -d docs/_build/doctrees-epub -b epub docs docs/_build/epub
+      - run: cp docs/_build/epub/SlicerAstro.epub docs/_build/html/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build/html
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

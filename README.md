@@ -105,8 +105,8 @@ Documentation
   3D view and make movies from Python.
 
 The documentation (concepts, user guide, modules, developer guide) is in
-[`docs/`](docs/index.md) and published on Read the Docs:
-<https://slicerastro.readthedocs.io>.
+[`docs/`](docs/index.md) and published at
+<https://www.davidepunzo.com/SlicerAstro/>.
 
 ```bash
 pip install -r docs/requirements.txt

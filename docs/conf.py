@@ -26,7 +26,7 @@ myst_enable_extensions = [
 myst_heading_anchors = 4
 source_suffix = {".md": "markdown"}
 root_doc = "index"
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "requirements.txt"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "requirements.txt", "404.html"]
 
 # The pages look like SlicerAstro: its fonts, and its colours in the light
 # (Daylight) and dark (Observatory) modes, read from the theme of the widgets.
@@ -80,9 +80,11 @@ def _variables(mode):
 
 
 html_theme = "furo"
+html_baseurl = "https://www.davidepunzo.com/SlicerAstro/"
 html_title = "SlicerAstro %s" % version
 html_logo = "../AstroVolume/Widgets/Resources/Logo/SlicerAstroLogo.svg"
 html_favicon = "../SlicerAstroIcon.png"
+html_extra_path = ["404.html"]  # the page of the addresses that do not exist
 html_static_path = ["_static", "../AstroVolume/Widgets/Resources/Fonts"]
 html_css_files = ["custom.css"]
 html_theme_options = {
@@ -92,10 +94,10 @@ html_theme_options = {
     "source_branch": "main",
     "source_directory": "docs/",
 }
-# the ebook (Read the Docs builds it too, warnings are errors): it has no type
+# the ebook (published with the pages, warnings are errors): it has no type
 # for the text files next to the fonts, their licence is in the fonts as well
 epub_exclude_files = ["_static/" + name for name in os.listdir(os.path.join(_widgets, "Resources", "Fonts"))
-                      if name.endswith(".txt")]
+                      if name.endswith(".txt")] + ["404.html"]
 pygments_style = "a11y-light"
 pygments_dark_style = "a11y-dark"
 

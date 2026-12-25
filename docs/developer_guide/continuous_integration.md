@@ -23,7 +23,7 @@ They are in `.github/workflows/`, and the scripts they run in `.github/ci/`. The
 | `extension.yml` | builds 3D Slicer and SlicerAstro, and runs all the tests ([details](continuous_integration/extension_linux.md)) |
 | `dependencies.yml` | builds CFITSIO, WCSLIB, ERFA, FFTW and 3DBarolo on the three systems, when their version or their build changes |
 | `vo-services.yml` | asks the [archives of the sky search](../user_guide/modules/astrovo/archives.md#the-weekly-check), every week: an archive can change without notice |
-| `docs.yml` | builds these pages, with each warning as an error. Read the Docs publishes them |
+| `docs.yml` | builds these pages and the ebook, with each warning as an error, and publishes those of `main` on GitHub Pages |
 
 The two jobs of `extension.yml` follow the machines of Kitware: the Linux packages are built there with Qt 5.15 in the image
 `slicer/buildenv-qt5-almalinux8-gcc14`, the macOS and Windows packages with Qt 6. The Qt 5 job uses the same image.
