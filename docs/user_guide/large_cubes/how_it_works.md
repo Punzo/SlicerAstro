@@ -100,6 +100,10 @@ For SlicerAstro this means:
 - with an opaque colour function, a part of the memory of the card goes to bricks that you do not see. This does not
   happen with the maximum or the minimum intensity, where every voxel along the line of sight counts.
 
+SlicerAstro could be extended to read the bricks from the hard disk too, for cubes larger than the RAM. This is a major rework:
+3D Slicer, on which SlicerAstro is built, assumes that the whole volume is loaded in the RAM, in one `vtkImageData` object, and
+its views and tools read the data from there. See the [roadmap](../../about/roadmap.md).
+
 In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too, but it also tests which ones are hidden.
 
 **References**
