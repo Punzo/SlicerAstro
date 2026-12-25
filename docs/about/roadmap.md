@@ -72,6 +72,19 @@ best use of the available hardware.
 Like the collaborative work above, this is a long-term goal. The plan will follow the needs of
 the community as the SKA data arrive.
 
+## Other file formats
+
+SlicerAstro reads and writes astronomical data as FITS, the standard format of astronomy, and
+FITS will stay its main format. Support for other formats could be added:
+
+- **CASA images**, to open the products of CASA without exporting them to FITS first;
+- **HDF5** and **Zarr**, which can store a cube in blocks, and also at several resolutions. This
+  suits the [cubes larger than the RAM](../user_guide/large_cubes/how_it_works.md#cubes-larger-than-the-ram).
+
+These formats do not all describe the coordinates, the units and the beam in the same way as
+FITS. SlicerAstro has to read them correctly from each format, so that the measurements are the
+same. The order of the work depends on the formats that the community uses.
+
 ## Simulations
 
 Support for simulations could be added if the community needs it: particles and grids of
