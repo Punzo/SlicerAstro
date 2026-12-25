@@ -41,7 +41,7 @@ segmentations) and save a new scene.
 ## The bar of the 3D view says *not enough RAM for 3D*
 
 A cube larger than the memory of the graphics card needs 7% to 33% more RAM to be shown in 3D. Close other data and show the
-cube again, or [open a part of it](../tutorials/large_cubes.md). [Memory](large_cubes/memory.md) has the numbers for each task.
+cube again, or [open a part of it](large_cubes/open_a_part.md). [Memory](large_cubes/memory.md) has the numbers for each task.
 
 ## Slow interaction on Linux with Wayland
 

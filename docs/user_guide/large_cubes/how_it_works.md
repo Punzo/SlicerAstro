@@ -69,7 +69,7 @@ The bar of the 3D view shows the state:
 | If | Then |
 |---|---|
 | the picture stays coarse after a zoom | the memory of the card is full. Check its value in the settings, or crop the rendering to a box around the source |
-| the bar shows *not enough RAM for 3D* | the coarser levels do not fit in the free RAM, of which up to a tenth is left for other work. The slices still work. Close other data and show the cube again, or [open a part of it](../../tutorials/large_cubes.md) |
+| the bar shows *not enough RAM for 3D* | the coarser levels do not fit in the free RAM, of which up to a tenth is left for other work. The slices still work. Close other data and show the cube again, or [open a part of it](open_a_part.md) |
 | another program uses the card | the cube is drawn with coarser bricks. The detail returns when the memory is free |
 | you show cubes in several 3D views | the views share the card, and each one can be less detailed. Hidden cubes give their part back |
 | you change from a colour function to the maximum intensity | the coarser levels are computed again. The previous ones are drawn, and stay in the RAM, until the new ones are ready |

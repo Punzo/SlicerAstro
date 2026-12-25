@@ -1261,7 +1261,7 @@ def saveRegion(name, widgets, margin=12):
 
 
 def shot_subcube():
-    """Tutorial: a part of a cube (NGC 3198) chosen in the Open page by
+    """The docs: a part of a cube (NGC 3198) chosen in the Open page by
     clicks and typed ranges, then loaded."""
     wb = fresh()
     # a folder of downloaded cubes (links to the cached sample data)

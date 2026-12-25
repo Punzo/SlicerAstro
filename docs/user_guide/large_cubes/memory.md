@@ -51,4 +51,4 @@ need additional RAM.
 ## Cubes larger than the RAM
 
 SlicerAstro does not use the disk as additional memory. If a cube does not fit in RAM,
-[open only the part you need](../../tutorials/large_cubes.md).
+[open only the part you need](open_a_part.md).

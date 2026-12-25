@@ -97,13 +97,14 @@ The modules are in the **Astronomy** category of the module selector.
 Documentation
 -------------
 
-- [Tutorials](docs/tutorials/index.md): step by step on WEIN069, from the
-  first cube to the moment maps, 3DBarolo and virtual reality.
-- [The AstroWorkbench](docs/user_guide/workbench.md), part by part.
+- [Getting started](docs/user_guide/getting_started.md): from an empty window
+  to the first maps, in ten minutes.
+- [The AstroWorkbench](docs/user_guide/workbench.md), part by part, with
+  examples to follow step by step.
 - [Python scripting](docs/user_guide/scripting.md): run the modules, turn the
   3D view and make movies from Python.
 
-The documentation (tutorials, user guide, modules, developer guide) is in
+The documentation (concepts, user guide, modules, developer guide) is in
 [`docs/`](docs/index.md) and published on Read the Docs:
 <https://slicerastro.readthedocs.io>.
 

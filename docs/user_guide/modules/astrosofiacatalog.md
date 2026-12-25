@@ -31,4 +31,4 @@ In the AstroWorkbench it is the tab **Sources** of the [inspector](../workbench/
 first one.
 
 Catalogues can also come from TOPCAT or Aladin with [SAMP](astrovo/samp.md).
-Tutorial: [Sources, masks and measurements](../../tutorials/sources_and_masks.md).
+Example: [Masks and sources](../workbench/selection.md#sources).

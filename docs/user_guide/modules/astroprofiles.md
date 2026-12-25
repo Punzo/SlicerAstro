@@ -41,4 +41,4 @@ The beam is needed for data in Jy/beam. If the header does not have it, set it i
 [Inspect](../workbench/inspector.md#inspect).
 
 The profile is a spectrum listed under the cube, and a curve in the plot.
-Tutorial: [Moment maps and spectra](../../tutorials/moments_and_profiles.md).
+Example: [Moment maps and spectra](../workbench/moments_and_spectra.md#example-the-integrated-spectrum).

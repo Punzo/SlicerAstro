@@ -19,8 +19,8 @@ The disk and these structures are coherent in position and velocity, so a 3D vie
 and how they move is found with measurements and with a model. The analysis of a cube follows this path: from the
 voxels to the structures, and from the structures to masses, velocities and orbits.
 
-These pages explain the ideas behind each step. The [tutorials](../tutorials/index.md) show the steps in practice, and
-the other sections describe the window and the methods in detail.
+These pages explain the ideas behind each step. The pages of [the AstroWorkbench](../user_guide/workbench.md)
+show the steps in practice, with examples, and the [modules](../user_guide/modules/index.md) describe the methods in detail.
 
 ::::{grid} 1 1 2 2
 :gutter: 3

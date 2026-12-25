@@ -23,7 +23,7 @@ smearing* is included. What the model assumes, and where it stops being unique, 
 5. **Compare.** Before you use the rotation curve, put the contours of the model over the data, channel by channel, and look at the
    emission outside the model.
 
-Tutorial: [Kinematics](../../tutorials/kinematics.md#a-tilted-ring-model-with-3dbarolo).
+Example: [Kinematics](../workbench/kinematics.md#example-a-tilted-ring-model).
 
 ## Parameters
 

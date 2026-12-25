@@ -2,8 +2,8 @@
 
 Masks work with large cubes as they do with small ones. You can load a SoFiA mask,
 display its sources in 3D over the cube, change their opacity, edit them in the
-Segment Editor and export the result. For the steps, see the tutorial
-[Sources, masks and measurements](../../tutorials/sources_and_masks.md).
+Segment Editor and export the result. For the steps, see
+[Masks and sources](../workbench/selection.md).
 
 ![A cube rendered from bricks, with its mask opaque, at 50% opacity, and with one source partly erased](../../images/large_cubes_mask.webp)
 
@@ -51,6 +51,6 @@ All the tools of the Segment Editor are available. On very large masks, note tha
 - **Deleting a source is fast**, and does not copy the mask.
 
 If you want to edit only one source of a very large cube, it is faster to
-[open just the part of the cube](../../tutorials/large_cubes.md) around it.
+[open just the part of the cube](open_a_part.md) around it.
 
 Next: [Memory](memory.md).

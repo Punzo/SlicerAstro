@@ -61,7 +61,7 @@ network:
 | Your situation | Suggestion |
 | --- | --- |
 | The cube fits in the memory of your computer | The [application](installation.md): simpler, and faster to respond |
-| You need only a part of a large cube | The application, and [open only that part](../tutorials/large_cubes.md) |
+| You need only a part of a large cube | The application, and [open only that part](large_cubes/open_a_part.md) |
 | The cube does not fit, or takes too long to download | A server |
 | Several people study the same data | A server, with one copy of the data |
 | The data must not leave the archive | A server |

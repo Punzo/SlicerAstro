@@ -77,7 +77,7 @@ v = c (f₀ − f) / f, with f₀ the rest frequency.
 
 Galactic coordinates in Inspect write *l* and *b* on the axes, but the image
 does not turn. To have new voxels, on another grid, use **Reproject** (the
-*Reproject* step of [Process](workbench/analysis.md#process)). It computes a new
+*Reproject* step of [Process](workbench/inspector.md#process)). It computes a new
 dataset, and the input stays as it is.
 
 | To | Use |
@@ -89,8 +89,8 @@ dataset, and the input stays as it is.
 | join several fields in a mosaic | Reproject |
 
 See [AstroReproject](modules/astroreproject.md) for its options and
-algorithms, and the tutorial
-[Reprojection and mosaics](../tutorials/reproject.md).
+algorithms, and
+[Reprojection and mosaics](workbench/reprojection.md) for examples.
 
 ```{toctree}
 :hidden:

@@ -116,6 +116,42 @@ def _icon(style):
     return role
 
 
+# The old addresses of pages that moved: each one opens the new page.
+_moved = {
+    "tutorials/index": "user_guide/workbench",
+    "tutorials/first_cube": "user_guide/getting_started",
+    "tutorials/datasets_and_views": "user_guide/workbench/datasets",
+    "tutorials/sources_and_masks": "user_guide/workbench/selection",
+    "tutorials/cloud_lasso": "user_guide/workbench/selection",
+    "tutorials/moments_and_profiles": "user_guide/workbench/moments_and_spectra",
+    "tutorials/contours": "user_guide/workbench/contours",
+    "tutorials/kinematics": "user_guide/workbench/kinematics",
+    "tutorials/sky_search": "user_guide/workbench/sky_search",
+    "tutorials/reproject": "user_guide/workbench/reprojection",
+    "tutorials/large_cubes": "user_guide/large_cubes/open_a_part",
+    "tutorials/samp": "user_guide/workbench/samp",
+    "tutorials/astrovr": "user_guide/virtual_reality",
+    "user_guide/workbench/analysis": "user_guide/workbench/inspector",
+}
+
+
+def _redirects(app, exception):
+    if exception or app.builder.name != "html":
+        return
+    for old, new in _moved.items():
+        if new not in app.env.found_docs:
+            raise ValueError("no page %s for the old address %s" % (new, old))
+        page = os.path.join(app.outdir, *old.split("/")) + ".html"
+        address = os.path.relpath(new, os.path.dirname(old)).replace(os.sep, "/") + ".html"
+        os.makedirs(os.path.dirname(page), exist_ok=True)
+        with open(page, "w", encoding="utf-8") as file:
+            file.write('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>SlicerAstro</title>'
+                       '<meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url=%s"></head>'
+                       '<body><p>This page moved: <a href="%s">open the new page</a>.</p></body></html>\n'
+                       % (address, address))
+
+
 def setup(app):
+    app.connect("build-finished", _redirects)
     app.add_role("icon", _icon("icon"))
     app.add_role("tile", _icon("tile"))

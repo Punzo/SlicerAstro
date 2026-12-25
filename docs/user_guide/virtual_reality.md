@@ -67,11 +67,6 @@ Edit a mask and measure with your hands.
 What to do when the headset does not start.
 :::
 
-:::{grid-item-card} {tile}`volume ui` Tutorial
-:link: ../tutorials/astrovr
-:link-type: doc
-A first session with WEIN069.
-:::
 ::::
 
 ## Start and leave
@@ -87,6 +82,24 @@ The views of the desktop keep working. Points that you place on the desktop are 
 
 If the headset does not start, the button gets a warning badge and a message says what to do: see
 [Problems](virtual_reality/problems.md).
+
+## Example: a first session
+
+1. On the desktop, load **WEIN069** and **WEIN069_MASK** from the Home page. Start the headset and its runtime, then click the
+   headset button of the 3D view.
+2. **Look around.** Press a grip to take the cube and move it, and both grips to zoom and turn it. The left stick steps through the
+   channels, and **B** hides the mask. **Y** goes back to the start.
+
+   ![The SoFiA mask of WEIN069 in the orb](../images/astrovr_mask.webp)
+
+3. **Paint.** Open the panel with the menu button, tab **Mask**. Choose **Paint** and a segment, hold the right trigger and move
+   through the emission. **Undo the last stroke** takes it back.
+4. **Measure.** In the tab **Measure**, choose the type **Line** and the tool **Place**. Pull the trigger at the centre of the largest
+   galaxy, then at the source to the west. The panel gives their separation on the sky and their velocity difference.
+5. Take off the headset. The mask and the line are in the **Mask** and **Measure** tabs, ready for the moment maps.
+
+With bare hands: a fist takes the cube, two fists zoom and turn it, the left palm towards the eyes shows the panel, and a pinch of the
+right hand paints. See [Controls](virtual_reality/controls.md).
 
 ## The settings
 

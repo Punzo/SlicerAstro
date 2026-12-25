@@ -46,4 +46,4 @@ The markup chosen in the headset is the one selected in the **Measure** tab
 of the inspector (and the active markup of the Markups module), and the other
 way round. **Delete the last point** and **Delete the markup** act on it.
 
-Practice: [The tutorial of AstroVR](../../tutorials/astrovr.md).
+To try both: [A first session](../virtual_reality.md#example-a-first-session).

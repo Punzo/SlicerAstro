@@ -46,7 +46,7 @@ their rows in the other application (`table.highlight.row`,
 The files received from a web address and those written for the other
 applications are kept in the folder `SAMP` of the VO folder.
 
-Tutorial: [TOPCAT and Aladin with SAMP](../../../tutorials/samp.md).
+Example: [TOPCAT and Aladin](../../workbench/samp.md).
 
 ## Python
 

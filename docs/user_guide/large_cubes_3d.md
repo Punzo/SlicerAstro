@@ -48,7 +48,7 @@ How much RAM a cube needs.
 :::
 
 :::{grid-item-card} {tile}`crop logic` Open a part
-:link: ../tutorials/large_cubes
+:link: large_cubes/open_a_part
 :link-type: doc
 For a cube larger than the RAM.
 :::
@@ -60,4 +60,5 @@ For a cube larger than the RAM.
 large_cubes/how_it_works
 large_cubes/masks
 large_cubes/memory
+large_cubes/open_a_part
 ```

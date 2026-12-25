@@ -25,4 +25,4 @@ Why the choice matters is shown in [Signal and masks](../../concepts/masks.md). 
 
 The velocities have the definition chosen for the cube in [Inspect](../coordinates.md#choose-the-coordinates-in-inspect).
 
-Tutorial: [Moment maps and spectra](../../tutorials/moments_and_profiles.md).
+Example: [Moment maps and spectra](../workbench/moments_and_spectra.md).

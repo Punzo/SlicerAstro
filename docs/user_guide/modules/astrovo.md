@@ -22,7 +22,7 @@ in the background.
 | **Other archives** | the registry, [RegTAP](https://www.ivoa.net/documents/RegTAP/) |
 | **Other programs** | [SAMP](astrovo/samp.md) |
 
-Tutorial: [The Antennae in the Virtual Observatory](../../tutorials/sky_search.md).
+Examples: [Sky search](../workbench/sky_search.md).
 
 ## Searching
 

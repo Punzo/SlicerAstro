@@ -95,5 +95,5 @@ not describe tidal tails or strongly non-circular orbits, for example those in a
 This remaining gas still has two axes on the sky and one in velocity. The 3D view shows where it is in the cube, not
 where it is in space.
 
-In practice: [Moment maps and spectra](../tutorials/moments_and_profiles.md) and
-[Kinematics](../tutorials/kinematics.md).
+In practice: [Moment maps and spectra](../user_guide/workbench/moments_and_spectra.md) and
+[Kinematics](../user_guide/workbench/kinematics.md).

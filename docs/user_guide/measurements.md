@@ -81,5 +81,3 @@ sky).
 - In 3D Slicer without the Workbench, the measurements are the markups of the
   *Markups* module and of its toolbar (line, open curve, closed curve, angle):
   the values are in the *Measurements* section of the module.
-
-Tutorial: [Measure on the sky](../tutorials/sources_and_masks.md#measure-on-the-sky).

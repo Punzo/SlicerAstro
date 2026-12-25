@@ -11,16 +11,16 @@ The inspector works on the active dataset. Its ten tabs follow the order of an a
 :::{grid-item-card} 2 · Look
 {icon}`tabDisplay ui` [2D Display](#2d-display)<br>
 {icon}`tabRendering ui` [3D Display](#3d-display)<br>
-{icon}`tabContours ui` [Contours](#contours)
+{icon}`tabContours ui` [Contours](contours.md)
 :::
 :::{grid-item-card} 3 · Select
 {icon}`tabMask ui` [Mask](selection.md#mask)<br>
 {icon}`tabSources ui` [Sources](selection.md#sources)
 :::
 :::{grid-item-card} 4 · Measure
-{icon}`tabMeasure ui` [Measure](analysis.md#measure)<br>
-{icon}`tabProcess ui` [Process](analysis.md#process)<br>
-{icon}`tabModel ui` [Model](analysis.md#model)
+{icon}`tabMeasure ui` [Measure](#measure)<br>
+{icon}`tabProcess ui` [Process](#process)<br>
+{icon}`tabModel ui` [Model](kinematics.md)
 :::
 ::::
 
@@ -78,17 +78,38 @@ To undo the changes, choose the colour function again.
 ![3D Display: the Advanced part](../../images/panel_rendering.webp)
 :::
 
-## Contours
+## Measure
 
 :::{div} panel-row
-Levels in units of σ, in HI column density or in data values, drawn in the slice views.
+Distances, angles, positions, paths, regions and boxes, measured on the sky with the coordinates of the data.
 
-The **source** is the dataset itself or another one, for example HI over an optical image. The other data are then
-reprojected on the grid of the image.
+- Choose a tool, then click in a view.
+- A click on a measurement shows its values; a double click moves the views to it.
 
-Tutorial: [Contours](../../tutorials/contours.md).
+What each one computes, with examples: [Measurements on the sky](../measurements.md).
 
-![Contours: three levels of WEIN069](../../images/panel_contours.webp)
+![Measure: the separation of two galaxies](../../images/panel_measure.webp)
 :::
 
-Next: select the emission, in [Masks and sources](selection.md).
+## Process
+
+:::{div} panel-row
+The steps of the analysis. Each one opens its options, and the dot turns green when the dataset has its product. The result
+is listed under the dataset, and the next steps can use it.
+
+A step runs in the background. Its button shows the progress and can cancel it.
+
+![Process: the steps of the analysis](../../images/panel_process.webp)
+:::
+
+| Step | Result | Method |
+|---|---|---|
+| {icon}`module-smoothing logic` **Smooth** | a cube with lower noise | [AstroSmoothing](../modules/astrosmoothing.md) |
+| {icon}`module-masking logic` **Crop / blank** | a part of the cube, or the cube without some voxels | [AstroMasking](../modules/astromasking.md) |
+| {icon}`module-moment-maps logic` **Moments** | integrated intensity, velocity field, dispersion: [example](moments_and_spectra.md) | [AstroMomentMaps](../modules/astromomentmaps.md) |
+| {icon}`module-profiles logic` **Profiles** | integrated spectrum, flux, W50, W20: [example](moments_and_spectra.md#example-the-integrated-spectrum) | [AstroProfiles](../modules/astroprofiles.md) |
+| {icon}`module-pv-slice logic` **PV slice** | position-velocity along a straight line: [example](kinematics.md) | [AstroPVSlice](../modules/astropvslice.md) |
+| {icon}`module-pv-diagram logic` **PV diagram** | position-velocity along a curve | [AstroPVDiagram](../modules/astropvdiagram.md) |
+| {icon}`module-reproject logic` **Reproject** | the data on another grid, or a mosaic: [example](reprojection.md) | [AstroReproject](../modules/astroreproject.md) |
+
+Next: [Contours](contours.md).

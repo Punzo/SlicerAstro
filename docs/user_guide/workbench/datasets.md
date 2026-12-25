@@ -19,7 +19,7 @@ catalogues, pictures and scenes. You can choose them all together: they are load
 
 **A part of a file.** Choose one FITS file, and a panel beside it offers its extensions (for example DATA and
 STAT of a MUSE cube) and a range of pixels and channels, with the memory that they need. Only these voxels are
-read. Large files offer this by themselves. See [A part of a large cube](../../tutorials/large_cubes.md).
+read. Large files offer this by themselves. See [Open a part of a cube](../large_cubes/open_a_part.md).
 
 **A folder or a package.** **Import the folder** loads all the files that SlicerAstro reads. A tar or zip
 package is unpacked beside itself, and a page lets you choose among its files.
@@ -62,4 +62,29 @@ and the slice views take everything, contours included.
 A new result is shown as soon as it is ready, in the same way as with a click. If you have opened other data in the
 meantime, the views stay on them. The button **Show** on the card of a result does the same as the click.
 
-Practice: [Datasets, products and views](../../tutorials/datasets_and_views.md).
+## Example: a cube and its products
+
+1. Load **WEIN069** and **WEIN069_MASK** from the Home page.
+2. **Process › Smooth**: keep the filter **Intensity** and click **Smooth**. The smoothed cube takes the place of WEIN069 in the
+   views.
+3. **Process › Moments**: choose **Mask** in **Which voxels**, and click **Compute 3 maps**. Each map appears in a slice view.
+4. Click the card of WEIN069: the cube is back in every view.
+
+![The card of WEIN069 and its products](../../images/workbench_cards.webp)
+
+**Compare two cubes.** Click `WEIN069_Filtered_Gradient_1`, and click it again. The channel, the zoom and the camera stay the same, so
+you see what the filter changed.
+
+![The smoothed cube in place of WEIN069: channel map, PV view and 3D view](../../images/workbench_product_cube.webp)
+
+**A map beside the cube.** Click the card of WEIN069, then `WEIN069_mom1`. The velocity field takes one view, and the cube stays in the
+others.
+
+![The velocity field bottom right, WEIN069 in the other views](../../images/workbench_product_map.webp)
+
+**One thing in each view.** Drag the smoothed cube onto the 3D view, and `WEIN069_mom2` onto the view at the bottom left. The channel
+map still shows WEIN069. In the same way you can put an optical image beside the channel maps.
+
+![Dropped on single views: the smoothed cube rendered in 3D, the velocity dispersion bottom left](../../images/workbench_product_drag.webp)
+
+Next: [Views](views.md).

@@ -22,7 +22,7 @@ In the AstroWorkbench this is the step {icon}`module-reproject logic` **Reprojec
 
 The result is a new dataset, `<input>_Reprojected` or `<input>_Mosaic`. The same inputs replace their previous result.
 
-Tutorial: [Reprojection and mosaics](../../tutorials/reproject.md).
+Examples: [Reprojection and mosaics](../workbench/reprojection.md).
 
 ## Common tasks
 

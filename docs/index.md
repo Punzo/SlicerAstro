@@ -37,9 +37,9 @@ From an empty window to the first maps, in ten minutes.
 :::
 
 :::{grid-item-card} {tile}`module-welcome ui` Learn
-:link: tutorials/index
+:link: user_guide/workbench
 :link-type: doc
-Tutorials from the first cube to kinematics and virtual reality.
+The AstroWorkbench, part by part, with examples to follow.
 :::
 ::::
 
@@ -147,7 +147,6 @@ user_guide/troubleshooting
 :maxdepth: 2
 
 concepts/index
-tutorials/index
 ```
 
 ```{toctree}

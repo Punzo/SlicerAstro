@@ -89,3 +89,26 @@ frequency, and the channel. Click or drag on it to go to a channel, then use the
 
 The line at the bottom of the window gives the sky position, the velocity or frequency and the value of the voxel under
 the cursor, and the beam of the data.
+
+## Example: walk through a cube
+
+1. Load **WEIN069** from the Home page. Its file has a frequency axis: to see velocities, set **Inspect › Coordinates › Spectrum** to
+   **Radio velocity**.
+2. Drag on the **channel scrubber**. The galaxies appear between about 2700 and 3000 km/s. Press `Space` to play the channels.
+3. Hold `Shift` and move the mouse over a galaxy: the other views move to the same position. In the position-velocity view, the
+   emission of a rotating galaxy is tilted, or has the shape of an "S".
+4. Double-click the 3D view to enlarge it, and drag to turn the cube. The surfaces are at 3σ, 7σ and 15σ of the noise.
+5. Click **Look from** to see the cube from the north, from the east or along the velocity. In **3D Display**, the **Quality**
+   **Maximum** gives the finest picture.
+
+![WEIN069 in 3D at the maximum quality](../../images/hero_3d.webp)
+
+The largest galaxy is on the left (east), with gas extending away from its disk. Two smaller sources are to the west. The faint blobs
+around them are noise above 3σ: a [mask](selection.md) separates the sources from the noise.
+
+:::{important}
+The third axis is the velocity, not the distance. The view shows what is connected in position and velocity, not the shape of the
+galaxies in space: [The third axis is velocity](../../concepts/visualization.md#the-third-axis-is-velocity).
+:::
+
+Next: [Inspector](inspector.md).

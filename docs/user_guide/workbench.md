@@ -69,6 +69,10 @@ The application opens on the Workbench. In 3D Slicer, open it with `Ctrl+Shift+W
 
 ## In detail
 
+Each page describes a part of the window, and then has an **example** to follow step by step. The examples use the
+[sample data](sample_data.md) of the Home page, one click away. Most of them use **WEIN069**, an HI cube of a galaxy group behind the
+Milky Way, with a tidal tail (Ramatsoku et al. 2016).
+
 ::::{grid} 1 2 3 3
 :gutter: 3
 
@@ -81,25 +85,55 @@ Open files, and choose what each view shows.
 :::{grid-item-card} {tile}`layout4 ui` Views
 :link: workbench/views
 :link-type: doc
-The buttons of the views, colour bars, two 3D views, the scrubber.
+Channel maps, position-velocity, 3D, and the scrubber.
 :::
 
 :::{grid-item-card} {tile}`tabInspect ui` Inspector
 :link: workbench/inspector
 :link-type: doc
-The ten tabs. Read the header, choose colours, 3D and contours.
+Read the header, choose the colours and the 3D, start an analysis.
+:::
+
+:::{grid-item-card} {tile}`contour data` Contours
+:link: workbench/contours
+:link-type: doc
+A cube with its levels, or HI over an optical image.
 :::
 
 :::{grid-item-card} {tile}`tabMask ui` Masks and sources
 :link: workbench/selection
 :link-type: doc
-Choose the voxels that belong to a source.
+Check a mask, or select a galaxy in 3D with the Cloud Lasso.
 :::
 
-:::{grid-item-card} {tile}`tabProcess logic` Analysis
-:link: workbench/analysis
+:::{grid-item-card} {tile}`module-moment-maps logic` Moment maps and spectra
+:link: workbench/moments_and_spectra
 :link-type: doc
-Measurements, products of a cube, models.
+Flux, velocity field, dispersion, line widths.
+:::
+
+:::{grid-item-card} {tile}`module-modelling logic` Kinematics
+:link: workbench/kinematics
+:link-type: doc
+Position-velocity slices, and a model of the rotation.
+:::
+
+:::{grid-item-card} {tile}`module-reproject logic` Reprojection and mosaics
+:link: workbench/reprojection
+:link-type: doc
+Another frame, wider channels, several fields in one.
+:::
+
+:::{grid-item-card} {tile}`module-sky-search-vo data` Sky search
+:link: workbench/sky_search
+:link-type: doc
+Find cubes and images in the public archives.
+:::
+
+:::{grid-item-card} {tile}`share data` TOPCAT and Aladin
+:link: workbench/samp
+:link-type: doc
+Share data, positions and selections.
 :::
 
 :::{grid-item-card} {tile}`tabExport ui` Figures and movies
@@ -127,14 +161,22 @@ All the keys and the actions of the mouse.
 :::
 ::::
 
+Examples are also in [Measurements on the sky](measurements.md), [Open a part of a cube](large_cubes/open_a_part.md),
+[Virtual reality](virtual_reality.md#example-a-first-session) and [Python](scripting.md).
+
 ```{toctree}
 :hidden:
 
 workbench/datasets
 workbench/views
 workbench/inspector
+workbench/contours
 workbench/selection
-workbench/analysis
+workbench/moments_and_spectra
+workbench/kinematics
+workbench/reprojection
+workbench/sky_search
+workbench/samp
 workbench/export
 workbench/scenes
 workbench/settings

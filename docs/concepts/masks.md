@@ -48,4 +48,4 @@ coordinates of the cube, one number for each source.
 :::
 
 Next: [From voxels to physics](products.md). In practice:
-[Sources, masks and measurements](../tutorials/sources_and_masks.md).
+[Masks and sources](../user_guide/workbench/selection.md).

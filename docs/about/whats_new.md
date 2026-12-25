@@ -50,7 +50,7 @@ Qt 6) and comes as an application of its own.
   the channels and of the 3D views, masks as 3D models (GLB, OBJ).
 - [Two 3D views](../user_guide/workbench/views.md#two-3d-views) side by side, to
   compare two cubes.
-- [Contours](../user_guide/workbench/inspector.md#contours) of a dataset over another
+- [Contours](../user_guide/workbench/contours.md) of a dataset over another
   one, matched by the WCS, e.g. HI over an optical image.
 - 3D colour functions with readable names, colour-blind safe surfaces,
   magma and viridis; their curves, projection and light editable.

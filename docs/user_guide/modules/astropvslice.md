@@ -33,4 +33,4 @@ camera of the 3D view to the same slice:
 | **Along line** | the plane of the slice, seen from its edge |
 | **Face-on** | the plane of the slice, seen from the front, velocity up |
 
-For a curved structure use [AstroPVDiagram](astropvdiagram.md). Tutorial: [Kinematics](../../tutorials/kinematics.md).
+For a curved structure use [AstroPVDiagram](astropvdiagram.md). Example: [Kinematics](../workbench/kinematics.md#example-a-position-velocity-slice).
