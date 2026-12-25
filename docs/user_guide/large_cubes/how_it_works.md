@@ -74,4 +74,16 @@ The bar of the 3D view shows the state:
 | you show cubes in several 3D views | the views share the card, and each one can be less detailed. Hidden cubes give their part back |
 | you change from a colour function to the maximum intensity | the coarser levels are computed again. The previous ones are drawn, and stay in the RAM, until the new ones are ready |
 
+## Related work
+
+Rendering a volume from bricks at several resolutions, with only a part of them on the graphics card, is a known method. An
+example is GigaVoxels (Crassin et al. 2009). SlicerAstro differs in how it chooses the bricks:
+
+- in GigaVoxels the rays, while they are cast on the card, tell which bricks are needed;
+- in SlicerAstro the processor chooses them before each frame, from the position of the camera and the colour functions. It
+  does not know which bricks are hidden behind others, so it can load some that are not visible.
+
+Reference: Crassin, C., Neyret, F., Lefebvre, S., Eisemann, E. 2009, *GigaVoxels: ray-guided streaming for efficient and
+detailed voxel rendering*, Proc. I3D 2009, 15, doi:[10.1145/1507149.1507152](https://doi.org/10.1145/1507149.1507152).
+
 Next: [Masks of large cubes](masks.md).
