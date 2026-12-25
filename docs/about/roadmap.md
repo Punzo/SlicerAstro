@@ -59,8 +59,8 @@ The main limit today is the RAM: the cube, or the part of it that you open, must
 memory of one node. The long-term goal is to remove this limit, for the analysis as well as
 for the visualization. There are two ways to do it:
 
-- **Out-of-core processing.** One node reads the data from the disk and processes them in
-  parts. This is a major rework, because 3D Slicer assumes that the whole volume is loaded in
+- **Out-of-core processing.** The data stay on the disk. One node reads and processes them in
+  parts, and only the parts in use are in the RAM. This is a major rework, because 3D Slicer assumes that the whole volume is loaded in
   the RAM (in a `vtkImageData` object). The bricks also have to be read efficiently from the
   FITS file, which is stored channel by channel. See
   [Cubes larger than the RAM](../user_guide/large_cubes/how_it_works.md#cubes-larger-than-the-ram).

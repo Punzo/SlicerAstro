@@ -113,8 +113,17 @@ In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too
 
 ## Cubes larger than the RAM
 
-SlicerAstro could be extended to read the bricks from the hard disk, directly from the FITS file and without a second copy of the
-cube. This needs work in two places.
+*Out-of-core* means that the data are larger than the memory that has to process them, and are processed in parts. There are two
+cases:
+
+| | The cube is larger than | The bricks are read from | In SlicerAstro |
+| --- | --- | --- | --- |
+| **Out-of-core for the graphics card** | the memory of the card | the RAM | yes, as described in this page |
+| **Out-of-core for the RAM** | the RAM | the hard disk | not yet |
+
+SlicerAstro could be extended with an out-of-core solution for the RAM. Only the bricks in use would be in the RAM, and the others
+would stay on the hard disk. They would be read directly from the FITS file, without a second copy of the cube. This needs work in
+two places.
 
 **3D Slicer.** 3D Slicer, on which SlicerAstro is built, assumes that the whole volume is loaded in the RAM, in one `vtkImageData`
 object, and its views and tools read the data from there. To change this is a major rework.
