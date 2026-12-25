@@ -2,7 +2,8 @@
 
 ## From the file to the picture
 
-1. **Load.** The FITS file is read into the RAM, like any other cube.
+1. **Load.** The whole cube is read from the disk into the RAM, like any other cube. The rendering does not
+   use the disk after this step.
 2. **Divide.** The cube is divided into bricks of 128 × 128 × 128 voxels, about 8 MB each. The data are not copied: the bricks
    at full resolution are read from the cube.
 3. **Coarser levels.** The cube at 1/2, 1/4, 1/8, ... of its resolution is computed in the background, on all the processor
@@ -11,7 +12,8 @@
    that the colour function makes transparent are skipped, so the empty regions of a survey cost very little.
 5. **Transfer.** The bricks that are not on the card yet are copied to it, the coarse ones first and at most 128 MB per frame. The
    view stays responsive, and sharpens over the next frames.
-6. **Render.** The card renders the bricks by ray casting, with the same colour functions, light and quality as for a small cube.
+6. **Render.** The card renders the bricks by ray casting, one after the other, from the farthest to the nearest. The colour
+   functions, the light and the quality are the same as for a small cube.
 
 The bricks stay on the card after use, so a rotation usually needs no new transfer. They can fill three quarters of its memory,
 12 GB or about 1400 bricks on a card with 16 GB; then the least recently used ones are replaced. The rest is left to the display,
@@ -74,16 +76,38 @@ The bar of the 3D view shows the state:
 | you show cubes in several 3D views | the views share the card, and each one can be less detailed. Hidden cubes give their part back |
 | you change from a colour function to the maximum intensity | the coarser levels are computed again. The previous ones are drawn, and stay in the RAM, until the new ones are ready |
 
-## Related work
+## Where the method comes from
 
-Rendering a volume from bricks at several resolutions, with only a part of them on the graphics card, is a known method. An
-example is GigaVoxels (Crassin et al. 2009). SlicerAstro differs in how it chooses the bricks:
+The method is known in computer graphics. A well-known example is *GigaVoxels* (Crassin et al. 2009). SlicerAstro and GigaVoxels
+have the same principle:
 
-- in GigaVoxels the rays, while they are cast on the card, tell which bricks are needed;
-- in SlicerAstro the processor chooses them before each frame, from the position of the camera and the colour functions. It
-  does not know which bricks are hidden behind others, so it can load some that are not visible.
+- the volume is divided into bricks at several resolutions, and only a part of them is on the graphics card;
+- a brick is fine enough when its voxels are not larger than a pixel of the screen;
+- while a fine brick is missing, a coarser one is drawn;
+- when the card is full, the least recently used bricks are replaced.
 
-Reference: Crassin, C., Neyret, F., Lefebvre, S., Eisemann, E. 2009, *GigaVoxels: ray-guided streaming for efficient and
-detailed voxel rendering*, Proc. I3D 2009, 15, doi:[10.1145/1507149.1507152](https://doi.org/10.1145/1507149.1507152).
+They differ in two points: where the volume is kept, and who chooses the bricks.
+
+| | GigaVoxels | SlicerAstro |
+| --- | --- | --- |
+| **Where the volume is kept** | in the RAM or, if it is too large, on the hard disk. The RAM then holds a part of the bricks | in the RAM, always whole |
+| **Who chooses the bricks** | the rays. While the card draws a frame, each ray reports the bricks that it used and those that it missed; the missing ones are loaded for the next frames | the processor. Before each frame, it computes from the camera which bricks are in view and at which resolution, and skips those that the colour function makes transparent |
+| **Bricks hidden behind opaque ones** | not loaded, because no ray reaches them | loaded, because the processor does not know that they are hidden |
+
+For SlicerAstro this means:
+
+- a cube must fit in the RAM. For a larger one, [open a part of it](open_a_part.md);
+- with an opaque colour function, a part of the memory of the card goes to bricks that you do not see. This does not
+  happen with the maximum or the minimum intensity, where every voxel along the line of sight counts.
+
+In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too, but it also tests which ones are hidden.
+
+**References**
+
+- Crassin, C., Neyret, F., Lefebvre, S., Eisemann, E. 2009, *GigaVoxels: ray-guided streaming for efficient and detailed voxel
+  rendering*, Proc. I3D 2009, 15, doi:[10.1145/1507149.1507152](https://doi.org/10.1145/1507149.1507152).
+- Gobbetti, E., Marton, F., Iglesias Guitián, J. A. 2008, *A single-pass GPU ray casting framework for interactive out-of-core
+  rendering of massive volumetric datasets*, The Visual Computer, 24, 797,
+  doi:[10.1007/s00371-008-0261-9](https://doi.org/10.1007/s00371-008-0261-9).
 
 Next: [Masks of large cubes](masks.md).

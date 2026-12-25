@@ -8,8 +8,10 @@ the current view needs.
 
 It works like an online map. The cube is divided into small blocks, the **bricks**, and stored at several resolutions. Seen
 from far it is drawn with a few coarse bricks; where you zoom in, finer ones replace them, up to the full resolution. This is
-called *out-of-core, multi-resolution* volume rendering. Here *out-of-core* means larger than the memory of the graphics
-card: the bricks come from the RAM, and the disk is read only to load the cube.
+called *out-of-core, multi-resolution* volume rendering.
+
+*Out-of-core* often means that the data stay on the hard disk. **In SlicerAstro they stay in the RAM**: the disk is read once, to
+load the cube, and the bricks go from the RAM to the graphics card.
 
 With this method a card with 16 GB can render a cube of 80 GB: the whole cube at half its resolution or less, and the galaxy you zoom in on
 with all its voxels.
