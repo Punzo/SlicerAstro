@@ -114,26 +114,21 @@ In an earlier method (Gobbetti et al. 2008) the processor chooses the bricks too
 ## Cubes larger than the RAM
 
 SlicerAstro could be extended to read the bricks from the hard disk, directly from the FITS file and without a second copy of the
-cube. There are two obstacles.
+cube. This needs work in two places.
 
 **3D Slicer.** 3D Slicer, on which SlicerAstro is built, assumes that the whole volume is loaded in the RAM, in one `vtkImageData`
 object, and its views and tools read the data from there. To change this is a major rework.
 
-**The FITS format.** A FITS image is stored row by row and channel by channel. This is good to read one channel, but not to read a
-brick, whose voxels are far from each other in the file.
+**Reading the FITS file.** FITS is the standard format of astronomy, and SlicerAstro is built around it. An image is stored row by
+row and channel by channel, which is efficient to read a channel, a range of channels or the whole cube. For this feature only, it
+has a few limitations:
 
-:::{admonition} The limit of FITS: one brick is spread over the file
-:class: important
+- **The voxels of a brick are not together in the file.** A brick of 128 × 128 × 128 voxels (8 MB) is made of 16,384 separate
+  pieces of 512 bytes. In the cube of the [SKA Science Data Challenge 2](https://arxiv.org/abs/2303.07943)
+  (5851 × 5851 × 6668 voxels, 0.9 TB) they are spread over 17 GB of the file.
+- **The coarser levels are not in the file.** To compute them, the whole file must be read once.
 
-A brick of 128 × 128 × 128 voxels is only 8 MB, but in a FITS file it is made of **16,384 separate pieces** of 512 bytes. In the
-cube of the [SKA Science Data Challenge 2](https://arxiv.org/abs/2303.07943) (5851 × 5851 × 6668 voxels, 0.9 TB) these pieces are
-spread over **17 GB** of the file. A view needs hundreds of bricks.
-:::
-
-Formats that can store a cube in blocks, such as HDF5, Zarr and the CASA image, do not have this limit: a block is read in one
-piece. A compressed FITS file can be stored in blocks too, but by default each block is a single row.
-
-With FITS, the bricks would have to be read in large groups, many channels at a time. The coarser levels also need one complete
-read of the file. See the [roadmap](../../about/roadmap.md).
+A solution is to read many bricks together, a range of channels at a time. A compressed FITS file can also be stored in blocks, as
+HDF5, Zarr and the CASA image can: then a block is read in one piece. See the [roadmap](../../about/roadmap.md).
 
 Next: [Masks of large cubes](masks.md).
